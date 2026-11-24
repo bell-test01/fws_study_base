@@ -6,6 +6,7 @@ Description:
 Attachment:
     なし
 """
+import fnmatch
 import shutil
 import os
 from pathlib import Path
@@ -208,6 +209,103 @@ def string_to_path(target_path:str) -> Path:
     # 前後の空白、ダブルクォーテーション、シングルクォーテーションを除去
     cleaned_str = str(target_path).strip().strip('"\'')
     return Path(cleaned_str)
+
+def _matches_dir_segment(dir_name_lower: str, segment_pattern: str) -> bool:
+    """
+    Summary:
+        単一ディレクトリ名がセグメントパターンに一致するか判定します。
+    Description:
+        パターンにワイルドカード（* または ?）が含まれる場合は fnmatchcase で一致判定を行い、
+        含まれない場合は小文字化済みの部分一致で判定します。
+    Args:
+        dir_name_lower: str - 小文字化済みのディレクトリ名。
+        segment_pattern: str - 小文字化済みのパターン文字列。
+    Returns:
+        bool - 一致する場合は True、一致しない場合は False。
+    """
+    if "*" in segment_pattern or "?" in segment_pattern:
+        return fnmatch.fnmatchcase(dir_name_lower, segment_pattern)
+    return segment_pattern in dir_name_lower
+
+
+def _matches_dir_patterns(rel_parts: tuple[str, ...], patterns: list[str]) -> bool:
+    """
+    Summary:
+        起点からの相対ディレクトリパス列が階層パターン列に一致するか判定します。
+    Description:
+        対象ディレクトリ名（rel_parts[-1]）が最終パターン（patterns[-1]）に一致し、
+        かつ親階層パス列（rel_parts[:-1]）に patterns[:-1] が出現順序通り含まれるかを判定します。
+    Args:
+        rel_parts: tuple[str, ...] - 起点ディレクトリからの相対パスパーツ列。
+        patterns: list[str] - 小文字化済みの階層パターン文字列リスト。
+    Returns:
+        bool - 条件に一致する場合は True、一致しない場合は False。
+    """
+    if not _matches_dir_segment(rel_parts[-1].lower(), patterns[-1]):
+        return False
+
+    parent_patterns: list[str] = patterns[:-1]
+    if not parent_patterns:
+        return True
+
+    pattern_idx: int = 0
+    for part in rel_parts[:-1]:
+        if _matches_dir_segment(part.lower(), parent_patterns[pattern_idx]):
+            pattern_idx += 1
+            if pattern_idx == len(parent_patterns):
+                return True
+    return False
+
+
+def search_dirs_by_keyword(
+    root_dir: str | Path,
+    keyword: str,
+    max_depth: int = 1,
+) -> list[Path]:
+    """
+    Summary:
+        起点ディレクトリ配下からキーワード（階層区切り・ワイルドカード対応）に一致するディレクトリを指定階層まで探索します。
+    Description:
+        起点ディレクトリ直下を深さ 1 として max_depth 階層までのディレクトリを対象に、
+        区切り文字（\\ または /）で分割したパターン列（ワイルドカード * / ? または部分一致、大文字小文字無視）で検索し、
+        昇順ソート済みの Path リストを返却します。
+        有効なパターンが空の場合、max_depth が 1 未満の場合、または起点ディレクトリが存在しない場合は空リストを返却します。
+    Args:
+        root_dir: str | Path - 探索の起点ディレクトリパス。
+        keyword: str - 検索キーワード文字列（\\ または / 区切りおよび * / ? ワイルドカード指定可）。
+        max_depth: int - 探索する最大階層数（起点直下が 1）。デフォルトは 1。
+    Returns:
+        list[Path] - 条件に一致したディレクトリの昇順ソート済み Path リスト。
+    """
+    patterns: list[str] = [
+        part.strip().lower()
+        for part in keyword.replace("/", "\\").split("\\")
+        if part.strip()
+    ]
+    root_path: Path = Path(root_dir)
+    if not patterns or max_depth < 1 or not root_path.is_dir():
+        return []
+
+    matched_dirs: list[Path] = []
+    current_dirs: list[Path] = [root_path]
+    for _ in range(max_depth):
+        next_dirs: list[Path] = []
+        for current_dir in current_dirs:
+            try:
+                entries = current_dir.iterdir()
+            except OSError:
+                continue
+            for entry in entries:
+                if entry.is_dir():
+                    next_dirs.append(entry)
+                    rel_parts: tuple[str, ...] = entry.relative_to(root_path).parts
+                    if _matches_dir_patterns(rel_parts, patterns):
+                        matched_dirs.append(entry)
+        if not next_dirs:
+            break
+        current_dirs = next_dirs
+
+    return sorted(matched_dirs)
 
 #endregion PablicMethod
 

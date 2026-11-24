@@ -32,7 +32,7 @@ class FwsLogicLibEventExceptionUtil:
     #region Constructor
     def __init__(
         self,
-        fws_logger_util_obj: fws_logger_util.FwsLoggerUtil = fws_logger_util.FwsLoggerUtil(),
+        fws_logger_util_obj: fws_logger_util.FwsLoggerUtil,
         error_dialog_title: str = "例外エラー",
     ) -> None:
         """

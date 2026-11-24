@@ -7,34 +7,31 @@ Attachment:
     docs_fws_chat_template/implementation_plan.md
 """
 #region imports
-from datetime import datetime
-from pathlib import Path
-from typing import Any
-
-from fws_lib.common import (
+from datetime                                                       import datetime
+from pathlib                                                        import Path
+from typing                                                         import Any
+from fws_lib.common                                                 import (
     fws_file_util,
     fws_process_util,
 )
-
-from fws_apps.tkinter.fws_chat_template.businesses.database_access import (
-    fws_database_access_chat_template_device_model,
-    fws_database_access_chat_template_task_template,
-    fws_database_access_chat_template_ticket,
-    fws_database_access_chat_template_ticket_description,
-    fws_database_access_chat_template_ticket_device,
-    fws_database_access_chat_template_ticket_timeline_checklist,
-    fws_database_access_chat_template_ticket_timeline_task,
+from fws_apps.tkinter.fws_chat_template.businesses.database_access  import (
+    fws_database_access_chat_template_common_reference,
+    fws_database_access_chat_template_ticket_operation,
+    fws_database_access_chat_template_timeline_operation,
 )
-from fws_apps.tkinter.fws_chat_template.businesses.entity import (
+from fws_apps.tkinter.fws_chat_template.businesses.entity           import (
+    fws_entity_chat_template_r_spare_master,
     fws_entity_chat_template_task_checklist_template,
     fws_entity_chat_template_task_template,
     fws_entity_chat_template_ticket,
-    fws_entity_chat_template_ticket_description,
     fws_entity_chat_template_ticket_device,
-    fws_entity_chat_template_ticket_timeline_checklist,
+    fws_entity_chat_template_ticket_onsite_engineer,
+    fws_entity_chat_template_ticket_onsite_spare,
+    fws_entity_chat_template_ticket_planned_part,
+    fws_entity_chat_template_ticket_r_spare,
     fws_entity_chat_template_ticket_timeline_task,
 )
-from fws_apps.tkinter.fws_chat_template.constant import fws_const_chat_template
+from fws_apps.tkinter.fws_chat_template.constant                    import fws_const_chat_template
 #endregion
 
 #region classes
@@ -58,40 +55,20 @@ class FwsBusinessChatTemplate:
         Returns:
             None - 戻り値なし。
         """
-        self._fws_database_access_chat_template_device_model_obj: (
-            fws_database_access_chat_template_device_model.FwsDatabaseAccessChatTemplateDeviceModel
-        ) = fws_database_access_chat_template_device_model.FwsDatabaseAccessChatTemplateDeviceModel()
-        """fws_database_access_chat_template_device_model.FwsDatabaseAccessChatTemplateDeviceModel - 機器機種マスタDAOインスタンス"""
+        self._fws_database_access_chat_template_common_reference_obj: (
+            fws_database_access_chat_template_common_reference.FwsDatabaseAccessChatTemplateCommonReference
+        ) = fws_database_access_chat_template_common_reference.FwsDatabaseAccessChatTemplateCommonReference()
+        """fws_database_access_chat_template_common_reference.FwsDatabaseAccessChatTemplateCommonReference - 共通参照DAOインスタンス"""
 
-        self._fws_database_access_chat_template_task_template_obj: (
-            fws_database_access_chat_template_task_template.FwsDatabaseAccessChatTemplateTaskTemplate
-        ) = fws_database_access_chat_template_task_template.FwsDatabaseAccessChatTemplateTaskTemplate()
-        """fws_database_access_chat_template_task_template.FwsDatabaseAccessChatTemplateTaskTemplate - タスクテンプレートDAOインスタンス"""
+        self._fws_database_access_chat_template_ticket_operation_obj: (
+            fws_database_access_chat_template_ticket_operation.FwsDatabaseAccessChatTemplateTicketOperation
+        ) = fws_database_access_chat_template_ticket_operation.FwsDatabaseAccessChatTemplateTicketOperation()
+        """fws_database_access_chat_template_ticket_operation.FwsDatabaseAccessChatTemplateTicketOperation - チケット操作DAOインスタンス"""
 
-        self._fws_database_access_chat_template_ticket_obj: (
-            fws_database_access_chat_template_ticket.FwsDatabaseAccessChatTemplateTicket
-        ) = fws_database_access_chat_template_ticket.FwsDatabaseAccessChatTemplateTicket()
-        """fws_database_access_chat_template_ticket.FwsDatabaseAccessChatTemplateTicket - チケット基本情報DAOインスタンス"""
-
-        self._fws_database_access_chat_template_ticket_description_obj: (
-            fws_database_access_chat_template_ticket_description.FwsDatabaseAccessChatTemplateTicketDescription
-        ) = fws_database_access_chat_template_ticket_description.FwsDatabaseAccessChatTemplateTicketDescription()
-        """fws_database_access_chat_template_ticket_description.FwsDatabaseAccessChatTemplateTicketDescription - チケット詳細テキストDAOインスタンス"""
-
-        self._fws_database_access_chat_template_ticket_device_obj: (
-            fws_database_access_chat_template_ticket_device.FwsDatabaseAccessChatTemplateTicketDevice
-        ) = fws_database_access_chat_template_ticket_device.FwsDatabaseAccessChatTemplateTicketDevice()
-        """fws_database_access_chat_template_ticket_device.FwsDatabaseAccessChatTemplateTicketDevice - チケット機器明細情報DAOインスタンス"""
-
-        self._fws_database_access_chat_template_ticket_timeline_task_obj: (
-            fws_database_access_chat_template_ticket_timeline_task.FwsDatabaseAccessChatTemplateTicketTimelineTask
-        ) = fws_database_access_chat_template_ticket_timeline_task.FwsDatabaseAccessChatTemplateTicketTimelineTask()
-        """fws_database_access_chat_template_ticket_timeline_task.FwsDatabaseAccessChatTemplateTicketTimelineTask - チケット時系列タスクDAOインスタンス"""
-
-        self._fws_database_access_chat_template_ticket_timeline_checklist_obj: (
-            fws_database_access_chat_template_ticket_timeline_checklist.FwsDatabaseAccessChatTemplateTicketTimelineChecklist
-        ) = fws_database_access_chat_template_ticket_timeline_checklist.FwsDatabaseAccessChatTemplateTicketTimelineChecklist()
-        """fws_database_access_chat_template_ticket_timeline_checklist.FwsDatabaseAccessChatTemplateTicketTimelineChecklist - チケット時系列タスクチェックリストDAOインスタンス"""
+        self._fws_database_access_chat_template_timeline_operation_obj: (
+            fws_database_access_chat_template_timeline_operation.FwsDatabaseAccessChatTemplateTimelineOperation
+        ) = fws_database_access_chat_template_timeline_operation.FwsDatabaseAccessChatTemplateTimelineOperation()
+        """fws_database_access_chat_template_timeline_operation.FwsDatabaseAccessChatTemplateTimelineOperation - 時系列操作DAOインスタンス"""
     #endregion
 
     #region Public Methods
@@ -106,7 +83,35 @@ class FwsBusinessChatTemplate:
         Returns:
             list[str] - 機種名の文字列リスト。
         """
-        return self._fws_database_access_chat_template_device_model_obj.select_model_names()
+        return self._fws_database_access_chat_template_common_reference_obj.select_model_names()
+
+    def get_part_names(self) -> list[str]:
+        """
+        Summary:
+            交換パーツ名一覧を取得します。
+        Description:
+            DAO経由で mst_parts テーブルから sort_order 昇順で交換パーツ名一覧を取得して返却します。
+        Args:
+            なし
+        Returns:
+            list[str] - 交換パーツ名の文字列リスト。
+        """
+        return self._fws_database_access_chat_template_common_reference_obj.select_part_names()
+
+    def get_r_spare_masters(
+        self,
+    ) -> list[fws_entity_chat_template_r_spare_master.FwsEntityChatTemplateRSpareMaster]:
+        """
+        Summary:
+            R指定予備品マスタ一覧を取得します。
+        Description:
+            DAO経由で mst_r_spares テーブルから sort_order 昇順でR指定予備品マスタ Entity リストを取得して返却します。
+        Args:
+            なし
+        Returns:
+            list[fws_entity_chat_template_r_spare_master.FwsEntityChatTemplateRSpareMaster] - R指定予備品マスタ Entity リスト。
+        """
+        return self._fws_database_access_chat_template_common_reference_obj.select_all_r_spares()
 
     def get_work_categories(self) -> list[str]:
         """
@@ -119,7 +124,7 @@ class FwsBusinessChatTemplate:
         Returns:
             list[str] - 作業分類名の文字列リスト。
         """
-        return self._fws_database_access_chat_template_task_template_obj.select_all_categories()
+        return self._fws_database_access_chat_template_common_reference_obj.select_all_categories()
 
     def get_task_templates_by_category(
         self,
@@ -135,7 +140,9 @@ class FwsBusinessChatTemplate:
         Returns:
             list[fws_entity_chat_template_task_template.FwsEntityChatTemplateTaskTemplate] - タスクテンプレート Entity リスト。
         """
-        return self._fws_database_access_chat_template_task_template_obj.select_task_templates_by_category(category_name)
+        return self._fws_database_access_chat_template_common_reference_obj.select_task_templates_by_category(
+            category_name
+        )
 
     def get_checklist_templates(
         self,
@@ -153,7 +160,7 @@ class FwsBusinessChatTemplate:
         Returns:
             list[fws_entity_chat_template_task_checklist_template.FwsEntityChatTemplateTaskChecklistTemplate] - チェックリストテンプレート Entity リスト。
         """
-        return self._fws_database_access_chat_template_task_template_obj.select_checklist_templates(
+        return self._fws_database_access_chat_template_common_reference_obj.select_checklist_templates(
             category_name,
             task_name,
         )
@@ -169,7 +176,7 @@ class FwsBusinessChatTemplate:
         Returns:
             list[str] - チケット番号の文字列リスト。
         """
-        return self._fws_database_access_chat_template_ticket_obj.select_all_ticket_numbers()
+        return self._fws_database_access_chat_template_common_reference_obj.select_all_ticket_numbers()
 
     def get_prefectures_by_ticket_number(self, ticket_number: str) -> list[str]:
         """
@@ -182,7 +189,9 @@ class FwsBusinessChatTemplate:
         Returns:
             list[str] - 県域の文字列リスト。
         """
-        return self._fws_database_access_chat_template_ticket_obj.select_prefectures_by_ticket_number(ticket_number)
+        return self._fws_database_access_chat_template_common_reference_obj.select_prefectures_by_ticket_number(
+            ticket_number
+        )
 
     def get_building_names_by_ticket_number(self, ticket_number: str, prefecture: str) -> list[str]:
         """
@@ -196,7 +205,7 @@ class FwsBusinessChatTemplate:
         Returns:
             list[str] - ビル名の文字列リスト。
         """
-        return self._fws_database_access_chat_template_ticket_obj.select_building_names_by_ticket_number(
+        return self._fws_database_access_chat_template_common_reference_obj.select_building_names_by_ticket_number(
             ticket_number,
             prefecture,
         )
@@ -211,7 +220,7 @@ class FwsBusinessChatTemplate:
         Summary:
             指定条件に紐づくチケット番号・県域・ビル名の候補一覧を取得します。
         Description:
-            チケットDAOの select_distinct_* メソッドを呼び出し、SQLレベルで重複排除（DISTINCT）された ticket_numbers, prefectures, building_names のリストを辞書で返却します。
+            共通参照DAOの select_distinct_* メソッドを呼び出し、SQLレベルで重複排除（DISTINCT）された ticket_numbers, prefectures, building_names のリストを辞書で返却します。
         Args:
             ticket_number: str - チケット管理番号（未指定時は空文字）。
             prefecture: str - 都道府県（未指定時は空文字）。
@@ -219,20 +228,26 @@ class FwsBusinessChatTemplate:
         Returns:
             dict[str, list[str]] - 候補リスト辞書（ticket_numbers, prefectures, building_names）。
         """
-        ticket_numbers: list[str] = self._fws_database_access_chat_template_ticket_obj.select_distinct_ticket_numbers(
-            ticket_number=ticket_number,
-            prefecture=prefecture,
-            building_name=building_name,
+        ticket_numbers: list[str] = (
+            self._fws_database_access_chat_template_common_reference_obj.select_distinct_ticket_numbers(
+                ticket_number=ticket_number,
+                prefecture=prefecture,
+                building_name=building_name,
+            )
         )
-        prefectures: list[str] = self._fws_database_access_chat_template_ticket_obj.select_distinct_prefectures(
-            ticket_number=ticket_number,
-            prefecture=prefecture,
-            building_name=building_name,
+        prefectures: list[str] = (
+            self._fws_database_access_chat_template_common_reference_obj.select_distinct_prefectures(
+                ticket_number=ticket_number,
+                prefecture=prefecture,
+                building_name=building_name,
+            )
         )
-        building_names: list[str] = self._fws_database_access_chat_template_ticket_obj.select_distinct_building_names(
-            ticket_number=ticket_number,
-            prefecture=prefecture,
-            building_name=building_name,
+        building_names: list[str] = (
+            self._fws_database_access_chat_template_common_reference_obj.select_distinct_building_names(
+                ticket_number=ticket_number,
+                prefecture=prefecture,
+                building_name=building_name,
+            )
         )
         return {
             "ticket_numbers": ticket_numbers,
@@ -248,9 +263,9 @@ class FwsBusinessChatTemplate:
     ) -> fws_entity_chat_template_ticket.FwsEntityChatTemplateTicket | None:
         """
         Summary:
-            指定された複合キーのチケット基本情報を取得します。
+            指定された複合キーのチケット基本情報（最新リビジョンの詳細テキスト含む）を取得します。
         Description:
-            DAO経由で tickets テーブルから指定複合キーの Entity を取得して返却します。
+            DAO経由で tickets および ticket_descriptions から指定複合キーの Entity を取得して返却します。
             存在しない場合は None を返却します。
         Args:
             ticket_number: str - チケット管理番号。
@@ -259,41 +274,11 @@ class FwsBusinessChatTemplate:
         Returns:
             fws_entity_chat_template_ticket.FwsEntityChatTemplateTicket | None - チケット基本情報エンティティ、または存在しない場合は None。
         """
-        return self._fws_database_access_chat_template_ticket_obj.select_by_key(
+        return self._fws_database_access_chat_template_ticket_operation_obj.select_ticket_by_key(
             ticket_number,
             prefecture,
             building_name,
         )
-
-    def get_ticket_description(
-        self,
-        ticket_number: str,
-        prefecture: str,
-        building_name: str,
-    ) -> str:
-        """
-        Summary:
-            指定された複合キーに対応する最新の有効な詳細テキストを取得します。
-        Description:
-            DAO経由で ticket_descriptions テーブルから指定キーの最新有効リビジョン（is_deleted = 0）を取得し、
-            description 文字列を返却します。レコードが存在しない場合は空文字を返却します。
-        Args:
-            ticket_number: str - チケット管理番号。
-            prefecture: str - 都道府県。
-            building_name: str - 物件名。
-        Returns:
-            str - チケット詳細テキスト（存在しない場合は空文字）。
-        """
-        desc_entity: (
-            fws_entity_chat_template_ticket_description.FwsEntityChatTemplateTicketDescription | None
-        ) = self._fws_database_access_chat_template_ticket_description_obj.select_latest(
-            ticket_number,
-            prefecture,
-            building_name,
-        )
-        if desc_entity is None:
-            return ""
-        return desc_entity.description
 
     def compare_description(
         self,
@@ -306,7 +291,7 @@ class FwsBusinessChatTemplate:
         Summary:
             現在入力中のDescriptionとDB保存済み最新DescriptionをWinMergeで差分比較します。
         Description:
-            指定キーに一致する最新有効レコードのDescriptionを取得し、現在のDescriptionとともに
+            指定キーに一致する有効な tickets レコードの最新リビジョンからDescriptionを取得し、現在のDescriptionとともに
             一時ファイルへ書き出した上でWinMergeを非同期起動します。
             DBレコードが存在しない場合やWinMerge実行ファイルが存在しない場合は例外を送出します。
         Args:
@@ -320,14 +305,14 @@ class FwsBusinessChatTemplate:
             ValueError - 比較対象となる保存済みデータがDBに存在しない場合。
             FileNotFoundError - WinMergeの実行ファイルが存在しない場合。
         """
-        desc_entity: (
-            fws_entity_chat_template_ticket_description.FwsEntityChatTemplateTicketDescription | None
-        ) = self._fws_database_access_chat_template_ticket_description_obj.select_latest(
+        ticket_entity: (
+            fws_entity_chat_template_ticket.FwsEntityChatTemplateTicket | None
+        ) = self._fws_database_access_chat_template_ticket_operation_obj.select_ticket_by_key(
             ticket_number,
             prefecture,
             building_name,
         )
-        if desc_entity is None:
+        if ticket_entity is None:
             raise ValueError(fws_const_chat_template.get_message(fws_const_chat_template.MSG_ERR_COMPARE_NO_DB_RECORD))
 
         winmerge_path: Path = fws_const_chat_template.get_winmerge_path()
@@ -341,216 +326,322 @@ class FwsBusinessChatTemplate:
         db_file: Path = tmp_dir / "db_latest_description.txt"
         current_file: Path = tmp_dir / "current_description.txt"
 
-        fws_file_util.write_text_all(db_file, desc_entity.description, encoding_type="utf-8")
+        fws_file_util.write_text_all(db_file, ticket_entity.description, encoding_type="utf-8")
         fws_file_util.write_text_all(current_file, current_description, encoding_type="utf-8")
 
         fws_process_util.start_process([str(winmerge_path), str(db_file), str(current_file), "/e", "/u"])
-
-    def save_ticket_and_description(
-        self,
-        ticket_entity: fws_entity_chat_template_ticket.FwsEntityChatTemplateTicket,
-        description: str,
-    ) -> None:
-        """
-        Summary:
-            チケット基本情報および詳細テキスト（世代管理）を保存します。
-        Description:
-            1. 複合キーに基づきヘッダを検索（論理削除状態も含む）し、存在すれば is_deleted = 0 に設定して update、存在しなければ insert を実行します。
-            2. 詳細テキストの最大リビジョン番号を取得し、既存リビジョンがあれば論理削除（is_deleted = 1）に更新した上で、
-               新たなリビジョン番号（既存+1、初回は1）で新レコード（is_deleted = 0）を insert します。
-        Args:
-            ticket_entity: fws_entity_chat_template_ticket.FwsEntityChatTemplateTicket - 保存対象のチケット基本情報エンティティ。
-            description: str - チケット詳細テキスト本文。
-        Returns:
-            None - 戻り値なし。
-        """
-        existing_ticket: fws_entity_chat_template_ticket.FwsEntityChatTemplateTicket | None = (
-            self._fws_database_access_chat_template_ticket_obj.select_by_key_raw(
-                ticket_entity.ticket_number,
-                ticket_entity.prefecture,
-                ticket_entity.building_name,
-            )
-        )
-        ticket_entity.is_deleted = 0
-        if existing_ticket is not None:
-            self._fws_database_access_chat_template_ticket_obj.update(ticket_entity)
-        else:
-            self._fws_database_access_chat_template_ticket_obj.insert(ticket_entity)
-
-        max_rev: int = self._fws_database_access_chat_template_ticket_description_obj.select_max_revision(
-            ticket_entity.ticket_number,
-            ticket_entity.prefecture,
-            ticket_entity.building_name,
-        )
-        if max_rev > 0:
-            self._fws_database_access_chat_template_ticket_description_obj.update_logical_delete(
-                ticket_entity.ticket_number,
-                ticket_entity.prefecture,
-                ticket_entity.building_name,
-                max_rev,
-            )
-        new_rev: int = max_rev + 1
-
-        desc_entity: fws_entity_chat_template_ticket_description.FwsEntityChatTemplateTicketDescription = (
-            fws_entity_chat_template_ticket_description.FwsEntityChatTemplateTicketDescription(
-                ticket_number=ticket_entity.ticket_number,
-                prefecture=ticket_entity.prefecture,
-                building_name=ticket_entity.building_name,
-                revision=new_rev,
-                description=description,
-                is_deleted=0,
-            )
-        )
-        self._fws_database_access_chat_template_ticket_description_obj.insert(desc_entity)
 
     def get_ticket_devices(
         self,
         ticket_number: str,
         prefecture: str,
         building_name: str,
+        revision: int,
     ) -> list[fws_entity_chat_template_ticket_device.FwsEntityChatTemplateTicketDevice]:
         """
         Summary:
-            指定された複合キーの最新有効リビジョンに属する機器明細一覧を取得します。
+            指定された複合キーおよびリビジョンに属する機器明細一覧を取得します。
         Description:
-            DAO経由で ticket_devices テーブルから指定キーの最新有効リビジョン（is_deleted = 0）の機器明細 Entity リストを取得して返却します。
+            DAO経由で ticket_devices テーブルから指定キー・リビジョンの有効レコード（is_deleted = 0）の機器明細 Entity リストを取得して返却します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
             building_name: str - 物件名。
+            revision: int - リビジョン番号。
         Returns:
             list[fws_entity_chat_template_ticket_device.FwsEntityChatTemplateTicketDevice] - 機器明細 Entity リスト。
         """
-        return self._fws_database_access_chat_template_ticket_device_obj.select_latest_by_ticket(
+        return self._fws_database_access_chat_template_ticket_operation_obj.select_devices_by_revision(
             ticket_number,
             prefecture,
             building_name,
+            revision,
         )
 
-    def save_ticket_devices(
+    def get_ticket_planned_parts(
         self,
         ticket_number: str,
         prefecture: str,
         building_name: str,
-        devices_data: list[dict[str, str]],
-    ) -> None:
+        revision: int,
+    ) -> list[fws_entity_chat_template_ticket_planned_part.FwsEntityChatTemplateTicketPlannedPart]:
         """
         Summary:
-            指定された複合キーの機器明細一覧（世代管理・リスト順序インデックス）を保存します。
+            指定された複合キーおよびリビジョンに属する交換予定パーツ一覧を取得します。
         Description:
-            1. 既存の最新リビジョン番号を取得し、存在すればそのリビジョンを論理削除（is_deleted = 1）します。
-            2. 新規リビジョン番号（既存+1、初回は1）および 0 始まりのリストインデックス（item_number）を付与して insert します。
+            DAO経由で ticket_planned_parts テーブルから指定キー・リビジョンの有効レコード（is_deleted = 0）の
+            交換予定パーツ Entity リストを取得して返却します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
             building_name: str - 物件名。
-            devices_data: list[dict[str, str]] - 機器明細データの辞書リスト。
+            revision: int - リビジョン番号。
         Returns:
-            None - 戻り値なし。
+            list[fws_entity_chat_template_ticket_planned_part.FwsEntityChatTemplateTicketPlannedPart] - 交換予定パーツ Entity リスト。
         """
-        max_rev: int = self._fws_database_access_chat_template_ticket_device_obj.select_max_revision(
+        return self._fws_database_access_chat_template_ticket_operation_obj.select_planned_parts_by_revision(
             ticket_number,
             prefecture,
             building_name,
+            revision,
         )
-        if max_rev > 0:
-            self._fws_database_access_chat_template_ticket_device_obj.update_logical_delete(
-                ticket_number,
-                prefecture,
-                building_name,
-                max_rev,
-            )
-        new_rev: int = max_rev + 1
 
-        for item_number, device in enumerate(devices_data, start=0):
-            entity: fws_entity_chat_template_ticket_device.FwsEntityChatTemplateTicketDevice = (
-                fws_entity_chat_template_ticket_device.FwsEntityChatTemplateTicketDevice(
-                    ticket_number=ticket_number,
-                    prefecture=prefecture,
-                    building_name=building_name,
-                    revision=new_rev,
-                    item_number=item_number,
-                    rack_name=str(device.get("rack_name", "")).strip(),
-                    hostname=device["hostname"],
-                    model_name=device["model_name"],
-                    serial_number=device["serial_number"],
-                    is_deleted=0,
-                )
+    def get_ticket_r_spares(
+        self,
+        ticket_number: str,
+        prefecture: str,
+        building_name: str,
+        revision: int,
+    ) -> list[fws_entity_chat_template_ticket_r_spare.FwsEntityChatTemplateTicketRSpare]:
+        """
+        Summary:
+            指定された複合キーおよびリビジョンに属するR指定予備品一覧（互換品リスト内包）を取得します。
+        Description:
+            DAO経由で ticket_r_spares および ticket_r_spare_compats テーブルから指定キー・リビジョンの有効レコードを取得し、
+            R指定予備品 Entity リストとして返却します。
+        Args:
+            ticket_number: str - チケット管理番号。
+            prefecture: str - 都道府県。
+            building_name: str - 物件名。
+            revision: int - リビジョン番号。
+        Returns:
+            list[fws_entity_chat_template_ticket_r_spare.FwsEntityChatTemplateTicketRSpare] - R指定予備品 Entity リスト。
+        """
+        return self._fws_database_access_chat_template_ticket_operation_obj.select_r_spares_by_revision(
+            ticket_number,
+            prefecture,
+            building_name,
+            revision,
+        )
+
+    def get_ticket_onsite_spares(
+        self,
+        ticket_number: str,
+        prefecture: str,
+        building_name: str,
+        revision: int,
+    ) -> list[fws_entity_chat_template_ticket_onsite_spare.FwsEntityChatTemplateTicketOnsiteSpare]:
+        """
+        Summary:
+            指定された複合キーおよびリビジョンに属するオンサイト報告予備品一覧を取得します。
+        Description:
+            DAO経由で ticket_onsite_spares テーブルから指定キー・リビジョンの有効レコード（is_deleted = 0）の
+            オンサイト報告予備品 Entity リストを取得して返却します。
+        Args:
+            ticket_number: str - チケット管理番号。
+            prefecture: str - 都道府県。
+            building_name: str - 物件名。
+            revision: int - リビジョン番号。
+        Returns:
+            list[fws_entity_chat_template_ticket_onsite_spare.FwsEntityChatTemplateTicketOnsiteSpare] - オンサイト報告予備品 Entity リスト。
+        """
+        return self._fws_database_access_chat_template_ticket_operation_obj.select_onsite_spares_by_revision(
+            ticket_number,
+            prefecture,
+            building_name,
+            revision,
+        )
+
+    def get_ticket_onsite_info(
+        self,
+        ticket_number: str,
+        prefecture: str,
+        building_name: str,
+        revision: int,
+    ) -> fws_entity_chat_template_ticket_onsite_engineer.FwsEntityChatTemplateTicketOnsiteEngineer:
+        """
+        Summary:
+            指定された複合キーおよびリビジョンに属するオンサイト報告保守員情報（連絡先・所属・保守員）を取得します。
+        Description:
+            DAO経由でオンサイト報告保守員関連テーブルから指定キー・リビジョンの有効レコードを取得し、
+            FwsEntityChatTemplateTicketOnsiteEngineer として返却します。
+        Args:
+            ticket_number: str - チケット管理番号。
+            prefecture: str - 都道府県。
+            building_name: str - 物件名。
+            revision: int - リビジョン番号。
+        Returns:
+            fws_entity_chat_template_ticket_onsite_engineer.FwsEntityChatTemplateTicketOnsiteEngineer - オンサイト報告保守員情報エンティティ。
+        """
+        return self._fws_database_access_chat_template_ticket_operation_obj.select_onsite_engineer_by_revision(
+            ticket_number,
+            prefecture,
+            building_name,
+            revision,
+        )
+
+    def save_ticket_left_pane(
+        self,
+        ticket_number: str,
+        prefecture: str,
+        building_name: str,
+        description: str,
+        devices_data: list[dict[str, str]],
+        planned_parts_data: list[dict[str, str]],
+        r_spares_data: list[dict[str, Any]],
+        onsite_spares_data: list[dict[str, str]],
+        onsite_data: dict[str, Any],
+    ) -> None:
+        """
+        Summary:
+            左ペインのチケット基本情報および全関連子テーブルを一括保存（リビジョン一元化）します。
+        Description:
+            1. 入力データから左ペイン全体を集約した FwsEntityChatTemplateTicket を構築します。
+            2. チケット操作DAOの save_ticket_snapshot を呼び出し、単一トランザクション内で
+               tickets の登録/リビジョン更新および各子テーブルへの分解 INSERT を一括実行します。
+        Args:
+            ticket_number: str - チケット管理番号。
+            prefecture: str - 都道府県。
+            building_name: str - 物件名。
+            description: str - チケット詳細テキスト本文。
+            devices_data: list[dict[str, str]] - 機器明細データの辞書リスト。
+            planned_parts_data: list[dict[str, str]] - 交換予定パーツデータの辞書リスト。
+            r_spares_data: list[dict[str, Any]] - R指定予備品データの辞書リスト（[{"rm_number": str, "compats": list[str]}, ...]）。
+            onsite_spares_data: list[dict[str, str]] - オンサイト報告予備品データの辞書リスト。
+            onsite_data: dict[str, Any] - オンサイト報告保守員情報辞書（phone_number, affiliations）。
+        Returns:
+            None - 戻り値なし。
+        """
+        device_entities: list[fws_entity_chat_template_ticket_device.FwsEntityChatTemplateTicketDevice] = [
+            fws_entity_chat_template_ticket_device.FwsEntityChatTemplateTicketDevice(
+                ticket_number=ticket_number,
+                prefecture=prefecture,
+                building_name=building_name,
+                item_number=item_number,
+                rack_name=str(device.get("rack_name", "")).strip(),
+                hostname=str(device.get("hostname", "")).strip(),
+                model_name=str(device.get("model_name", "")).strip(),
+                serial_number=str(device.get("serial_number", "")).strip(),
             )
-            self._fws_database_access_chat_template_ticket_device_obj.insert(entity)
+            for item_number, device in enumerate(devices_data, start=0)
+        ]
+
+        planned_part_entities: list[
+            fws_entity_chat_template_ticket_planned_part.FwsEntityChatTemplateTicketPlannedPart
+        ] = [
+            fws_entity_chat_template_ticket_planned_part.FwsEntityChatTemplateTicketPlannedPart(
+                ticket_number=ticket_number,
+                prefecture=prefecture,
+                building_name=building_name,
+                item_number=item_number,
+                hostname=str(part.get("hostname", "")).strip(),
+                part_name=str(part.get("part_name", "")).strip(),
+                serial_number=str(part.get("serial_number", "")).strip(),
+            )
+            for item_number, part in enumerate(planned_parts_data, start=0)
+        ]
+
+        r_spare_entities: list[fws_entity_chat_template_ticket_r_spare.FwsEntityChatTemplateTicketRSpare] = [
+            fws_entity_chat_template_ticket_r_spare.FwsEntityChatTemplateTicketRSpare(
+                ticket_number=ticket_number,
+                prefecture=prefecture,
+                building_name=building_name,
+                item_number=spare_idx,
+                rm_number=str(spare.get("rm_number", "")).strip(),
+                compats=[str(compat_rm).strip() for compat_rm in spare.get("compats", [])],
+            )
+            for spare_idx, spare in enumerate(r_spares_data, start=0)
+        ]
+
+        onsite_spare_entities: list[
+            fws_entity_chat_template_ticket_onsite_spare.FwsEntityChatTemplateTicketOnsiteSpare
+        ] = [
+            fws_entity_chat_template_ticket_onsite_spare.FwsEntityChatTemplateTicketOnsiteSpare(
+                ticket_number=ticket_number,
+                prefecture=prefecture,
+                building_name=building_name,
+                item_number=item_number,
+                rm_number=str(spare.get("rm_number", "")).strip(),
+                model_name=str(spare.get("model_name", "")).strip(),
+                serial_number=str(spare.get("serial_number", "")).strip(),
+            )
+            for item_number, spare in enumerate(onsite_spares_data, start=0)
+        ]
+
+        onsite_engineer_entity: (
+            fws_entity_chat_template_ticket_onsite_engineer.FwsEntityChatTemplateTicketOnsiteEngineer
+        ) = fws_entity_chat_template_ticket_onsite_engineer.FwsEntityChatTemplateTicketOnsiteEngineer(
+            ticket_number=ticket_number,
+            prefecture=prefecture,
+            building_name=building_name,
+            phone_number=str(onsite_data.get("phone_number", "")).strip(),
+            affiliations=[
+                {
+                    "affiliation_name": str(aff.get("affiliation_name", "")).strip(),
+                    "members": [
+                        {
+                            "engineer_name": str(member.get("engineer_name", "")).strip(),
+                            "furigana": str(member.get("furigana", "")).strip(),
+                        }
+                        for member in aff.get("members", [])
+                    ],
+                }
+                for aff in onsite_data.get("affiliations", [])
+            ],
+        )
+
+        ticket_entity: fws_entity_chat_template_ticket.FwsEntityChatTemplateTicket = (
+            fws_entity_chat_template_ticket.FwsEntityChatTemplateTicket(
+                ticket_number=ticket_number,
+                prefecture=prefecture,
+                building_name=building_name,
+                description=description,
+                devices=device_entities,
+                planned_parts=planned_part_entities,
+                r_spares=r_spare_entities,
+                onsite_spares=onsite_spare_entities,
+                onsite_engineer=onsite_engineer_entity,
+            )
+        )
+        self._fws_database_access_chat_template_ticket_operation_obj.save_ticket_snapshot(ticket_entity)
+
+    def get_onsite_history(self) -> dict[str, Any]:
+        """
+        Summary:
+            全有効チケットから集約した過去オンサイト報告所属・保守員履歴を取得します。
+        Description:
+            共通参照DAOからそれぞれ最新順の所属履歴・保守員履歴一覧を取得し、辞書形式で返却します。
+        Args:
+            なし
+        Returns:
+            dict[str, Any] - 履歴辞書（affiliations: list[str], members: list[dict[str, str]]）。
+        """
+        return {
+            "affiliations": (
+                self._fws_database_access_chat_template_common_reference_obj.select_affiliation_history()
+            ),
+            "members": (
+                self._fws_database_access_chat_template_common_reference_obj.select_member_history()
+            ),
+        }
 
     def get_ticket_timeline(
         self,
         ticket_number: str,
         prefecture: str,
         building_name: str,
-    ) -> list[dict[str, Any]]:
+        sort_order: str = fws_const_chat_template.TIMELINE_SORT_ORDER_CHRONOLOGICAL,
+    ) -> list[fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask]:
         """
         Summary:
-            指定された複合キーの最新有効リビジョンに属する時系列タスク一覧およびチェックリストを取得します。
+            指定された複合キーの最新有効リビジョンに属する時系列タスク（チェックリスト内包）一覧を取得します。
         Description:
-            DAO経由で ticket_timeline_tasks および ticket_timeline_task_checklists テーブルから指定キーの最新有効リビジョンのデータを取得し、
-            タスクごとに check_items をネストした辞書リストとして返却します。
+            DAO経由で ticket_timeline_tasks（sort_order に応じた並び順）および ticket_timeline_task_checklists テーブルから
+            指定キーの最新有効リビジョンのデータを取得し、check_items を内包したタスク Entity リストとして返却します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
             building_name: str - 物件名。
+            sort_order: str - 並び替え種別（デフォルト: TIMELINE_SORT_ORDER_CHRONOLOGICAL）。
         Returns:
-            list[dict[str, Any]] - 時系列タスクカード情報の辞書リスト。
+            list[fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask] - チェックリスト内包時系列タスクエンティティのリスト。
         """
-        tasks: list[
-            fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask
-        ] = self._fws_database_access_chat_template_ticket_timeline_task_obj.select_latest_by_ticket(
+        return self._fws_database_access_chat_template_timeline_operation_obj.select_latest_tasks_by_ticket(
             ticket_number,
             prefecture,
             building_name,
+            sort_order=sort_order,
         )
-        checklists: list[
-            fws_entity_chat_template_ticket_timeline_checklist.FwsEntityChatTemplateTicketTimelineChecklist
-        ] = self._fws_database_access_chat_template_ticket_timeline_checklist_obj.select_latest_by_ticket(
-            ticket_number,
-            prefecture,
-            building_name,
-        )
-
-        checklist_map: dict[
-            int,
-            list[fws_entity_chat_template_ticket_timeline_checklist.FwsEntityChatTemplateTicketTimelineChecklist],
-        ] = {}
-        for chk in checklists:
-            checklist_map.setdefault(chk.task_item_number, []).append(chk)
-
-        timeline_list: list[dict[str, Any]] = []
-        for task in tasks:
-            task_checklists: list[
-                fws_entity_chat_template_ticket_timeline_checklist.FwsEntityChatTemplateTicketTimelineChecklist
-            ] = checklist_map.get(task.item_number, [])
-            check_items: list[dict[str, Any]] = [
-                {
-                    "checklist_template_id": chk.checklist_template_id,
-                    "task_template_id": task.task_template_id,
-                    "item_seq": chk.item_seq,
-                    "display_text": chk.display_text,
-                    "append_text": chk.append_text,
-                    "extra_builder": chk.extra_builder,
-                    "extra_data": chk.extra_data,
-                    "is_checked": bool(chk.is_checked),
-                }
-                for chk in task_checklists
-            ]
-            timeline_list.append(
-                {
-                    "item_number": task.item_number,
-                    "task_time": task.task_time,
-                    "category_name": task.category_name,
-                    "task_name": task.task_name,
-                    "task_template_id": task.task_template_id,
-                    "is_completed": bool(task.is_completed),
-                    "memo": task.memo,
-                    "check_items": check_items,
-                }
-            )
-        return timeline_list
 
     def add_timeline_task(
         self,
@@ -560,13 +651,17 @@ class FwsBusinessChatTemplate:
         category_name: str,
         task_name: str,
         task_template_id: str = "",
+        ordered_item_numbers: list[int] | None = None,
+        insert_after_item_number: int | None = None,
     ) -> dict[str, Any]:
         """
         Summary:
             新規時系列タスクおよびチェックリストレコードをDBに登録（オートセーブ）します。
         Description:
             チケットの最新有効リビジョン番号およびそのリビジョンの最大 item_number を取得し、
-            item_number = max + 1（初回は0）としてタスクおよびチェックリストを即時 INSERT します。
+            item_number = max + 1（初回は0）として check_items を内包したタスクエンティティを構築します。
+            ordered_item_numbers と insert_after_item_number に基づき挿入位置を決定し、
+            時系列操作DAOの insert_task_with_checklists により単一トランザクションで登録・display_order 更新を行います。
             登録されたタスク情報を辞書形式で返却します。
         Args:
             ticket_number: str - チケット管理番号。
@@ -575,19 +670,64 @@ class FwsBusinessChatTemplate:
             category_name: str - 作業分類名。
             task_name: str - 作業項目名。
             task_template_id: str - タスクテンプレートID（未指定時は空文字）。
+            ordered_item_numbers: list[int] | None - 現在の画面表示順 item_number リスト（未指定時は None）。
+            insert_after_item_number: int | None - 挿入基準となる直前カードの item_number（末尾追加時は None）。
         Returns:
             dict[str, Any] - 登録された新規タスクおよびチェックリスト情報の辞書。
         """
         current_rev: int = self._get_current_revision(ticket_number, prefecture, building_name)
 
-        max_item: int | None = self._fws_database_access_chat_template_ticket_timeline_task_obj.select_max_item_number(
+        existing_tasks: list[
+            fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask
+        ] = self._fws_database_access_chat_template_timeline_operation_obj.select_latest_tasks_by_ticket(
             ticket_number,
             prefecture,
             building_name,
-            current_rev,
+            sort_order=fws_const_chat_template.TIMELINE_SORT_ORDER_CHRONOLOGICAL,
+        )
+        db_item_numbers: list[int] = [t.item_number for t in existing_tasks]
+        if ordered_item_numbers:
+            db_item_set: set[int] = set(db_item_numbers)
+            base_order: list[int] = [num for num in ordered_item_numbers if num in db_item_set]
+            base_order.extend([num for num in db_item_numbers if num not in base_order])
+        else:
+            base_order = db_item_numbers
+
+        if insert_after_item_number is not None and insert_after_item_number in base_order:
+            insert_pos: int = base_order.index(insert_after_item_number) + 1
+        else:
+            insert_pos = len(base_order)
+
+        max_item: int | None = (
+            self._fws_database_access_chat_template_timeline_operation_obj.select_max_task_item_number(
+                ticket_number,
+                prefecture,
+                building_name,
+                current_rev,
+            )
         )
         new_item_number: int = 0 if max_item is None else max_item + 1
         task_time: str = datetime.now().strftime("%H:%M")
+
+        templates: list[
+            fws_entity_chat_template_task_checklist_template.FwsEntityChatTemplateTaskChecklistTemplate
+        ] = self.get_checklist_templates(category_name, task_name)
+
+        check_items: list[dict[str, Any]] = [
+            {
+                "checklist_template_id": tmpl.checklist_template_id,
+                "task_template_id": task_template_id,
+                "item_seq": tmpl.item_seq,
+                "title": tmpl.title,
+                "display_text": tmpl.display_text,
+                "append_text": tmpl.append_text,
+                "extra_builder": tmpl.extra_builder,
+                "extra_data": tmpl.extra_data,
+                "is_checked": False,
+                "is_skip": False,
+            }
+            for tmpl in templates
+        ]
 
         task_entity: (
             fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask
@@ -597,55 +737,27 @@ class FwsBusinessChatTemplate:
             building_name=building_name,
             revision=current_rev,
             item_number=new_item_number,
+            display_order=insert_pos,
             task_template_id=task_template_id,
             category_name=category_name,
             task_name=task_name,
             task_time=task_time,
             memo="",
             is_completed=0,
+            check_items=check_items,
             is_deleted=0,
         )
-        self._fws_database_access_chat_template_ticket_timeline_task_obj.insert(task_entity)
 
-        templates: list[
-            fws_entity_chat_template_task_checklist_template.FwsEntityChatTemplateTaskChecklistTemplate
-        ] = self.get_checklist_templates(category_name, task_name)
-
-        check_items: list[dict[str, Any]] = []
-        for tmpl in templates:
-            chk_entity: (
-                fws_entity_chat_template_ticket_timeline_checklist.FwsEntityChatTemplateTicketTimelineChecklist
-            ) = fws_entity_chat_template_ticket_timeline_checklist.FwsEntityChatTemplateTicketTimelineChecklist(
-                ticket_number=ticket_number,
-                prefecture=prefecture,
-                building_name=building_name,
-                revision=current_rev,
-                task_item_number=new_item_number,
-                item_seq=tmpl.item_seq,
-                checklist_template_id=tmpl.checklist_template_id,
-                extra_builder=tmpl.extra_builder,
-                extra_data="",
-                display_text=tmpl.display_text,
-                append_text=tmpl.append_text,
-                is_checked=0,
-                is_deleted=0,
-            )
-            self._fws_database_access_chat_template_ticket_timeline_checklist_obj.insert(chk_entity)
-            check_items.append(
-                {
-                    "checklist_template_id": tmpl.checklist_template_id,
-                    "task_template_id": task_template_id,
-                    "item_seq": tmpl.item_seq,
-                    "display_text": tmpl.display_text,
-                    "append_text": tmpl.append_text,
-                    "extra_builder": tmpl.extra_builder,
-                    "extra_data": "",
-                    "is_checked": False,
-                }
-            )
+        new_order: list[int] = list(base_order)
+        new_order.insert(insert_pos, new_item_number)
+        self._fws_database_access_chat_template_timeline_operation_obj.insert_task_with_checklists(
+            task_entity,
+            new_order,
+        )
 
         return {
             "item_number": new_item_number,
+            "display_order": insert_pos,
             "revision": current_rev,
             "task_time": task_time,
             "category_name": category_name,
@@ -655,6 +767,36 @@ class FwsBusinessChatTemplate:
             "memo": "",
             "check_items": check_items,
         }
+
+    def reorder_timeline_tasks(
+        self,
+        ticket_number: str,
+        prefecture: str,
+        building_name: str,
+        ordered_item_numbers: list[int],
+    ) -> None:
+        """
+        Summary:
+            最新リビジョンの時系列タスクカードの表示順序（display_order）をDBへ永続化します。
+        Description:
+            チケットの最新有効リビジョン番号を取得し、指定された item_number の並び順に従い
+            display_order を 0, 1, 2... へ一括更新します。
+        Args:
+            ticket_number: str - チケット管理番号。
+            prefecture: str - 都道府県。
+            building_name: str - 物件名。
+            ordered_item_numbers: list[int] - 並び替え後の item_number リスト。
+        Returns:
+            None - 戻り値なし。
+        """
+        current_rev: int = self._get_current_revision(ticket_number, prefecture, building_name)
+        self._fws_database_access_chat_template_timeline_operation_obj.update_task_display_orders(
+            ticket_number,
+            prefecture,
+            building_name,
+            current_rev,
+            ordered_item_numbers,
+        )
 
     def delete_timeline_task(
         self,
@@ -677,15 +819,7 @@ class FwsBusinessChatTemplate:
             None - 戻り値なし。
         """
         current_rev: int = self._get_current_revision(ticket_number, prefecture, building_name)
-
-        self._fws_database_access_chat_template_ticket_timeline_task_obj.update_logical_delete_item(
-            ticket_number,
-            prefecture,
-            building_name,
-            current_rev,
-            item_number,
-        )
-        self._fws_database_access_chat_template_ticket_timeline_checklist_obj.update_logical_delete_by_task(
+        self._fws_database_access_chat_template_timeline_operation_obj.logical_delete_task_item(
             ticket_number,
             prefecture,
             building_name,
@@ -716,8 +850,7 @@ class FwsBusinessChatTemplate:
             None - 戻り値なし。
         """
         current_rev: int = self._get_current_revision(ticket_number, prefecture, building_name)
-
-        self._fws_database_access_chat_template_ticket_timeline_task_obj.update_memo(
+        self._fws_database_access_chat_template_timeline_operation_obj.update_task_memo(
             ticket_number,
             prefecture,
             building_name,
@@ -751,8 +884,7 @@ class FwsBusinessChatTemplate:
             None - 戻り値なし。
         """
         current_rev: int = self._get_current_revision(ticket_number, prefecture, building_name)
-
-        self._fws_database_access_chat_template_ticket_timeline_checklist_obj.update_check_status(
+        self._fws_database_access_chat_template_timeline_operation_obj.update_checklist_status(
             ticket_number,
             prefecture,
             building_name,
@@ -760,6 +892,41 @@ class FwsBusinessChatTemplate:
             task_item_number,
             item_seq,
             is_checked,
+        )
+
+    def update_timeline_checklist_skip_status(
+        self,
+        ticket_number: str,
+        prefecture: str,
+        building_name: str,
+        task_item_number: int,
+        item_seq: int,
+        is_skip: int,
+    ) -> None:
+        """
+        Summary:
+            最新リビジョンの単一チェック項目のスキップ状態を即時更新（オートセーブ）します。
+        Description:
+            チケットの最新有効リビジョン番号を取得し、該当チェック項目の is_skip を更新します。
+        Args:
+            ticket_number: str - チケット管理番号。
+            prefecture: str - 都道府県。
+            building_name: str - 物件名。
+            task_item_number: int - 親タスク連番。
+            item_seq: int - チェック項目連番。
+            is_skip: int - スキップ状態（1: ON、0: OFF）。
+        Returns:
+            None - 戻り値なし。
+        """
+        current_rev: int = self._get_current_revision(ticket_number, prefecture, building_name)
+        self._fws_database_access_chat_template_timeline_operation_obj.update_checklist_skip_status(
+            ticket_number,
+            prefecture,
+            building_name,
+            current_rev,
+            task_item_number,
+            item_seq,
+            is_skip,
         )
 
     def update_timeline_checklist_extra_data(
@@ -787,7 +954,7 @@ class FwsBusinessChatTemplate:
             None - 戻り値なし。
         """
         current_rev: int = self._get_current_revision(ticket_number, prefecture, building_name)
-        self._fws_database_access_chat_template_ticket_timeline_checklist_obj.update_extra_data(
+        self._fws_database_access_chat_template_timeline_operation_obj.update_checklist_extra_data(
             ticket_number=ticket_number,
             prefecture=prefecture,
             building_name=building_name,
@@ -820,8 +987,7 @@ class FwsBusinessChatTemplate:
             None - 戻り値なし。
         """
         current_rev: int = self._get_current_revision(ticket_number, prefecture, building_name)
-
-        self._fws_database_access_chat_template_ticket_timeline_task_obj.update_completed(
+        self._fws_database_access_chat_template_timeline_operation_obj.update_task_completed(
             ticket_number,
             prefecture,
             building_name,
@@ -838,13 +1004,10 @@ class FwsBusinessChatTemplate:
     ) -> None:
         """
         Summary:
-            指定された複合キーのチケット（基本情報、最新詳細テキスト、機器明細、時系列タスク、チェックリスト）を論理削除します。
+            指定された複合キーのチケット（基本情報、詳細テキスト、機器明細、交換予定パーツ、R指定予備品、R指定予備品互換品、オンサイト報告予備品、オンサイト報告連絡先・所属・保守員、時系列タスク、チェックリスト）を論理削除します。
         Description:
-            1. tickets テーブルの対象レコードを論理削除（is_deleted = 1）します。
-            2. ticket_descriptions テーブルの最新リビジョンのレコードを論理削除（is_deleted = 1）します。
-            3. ticket_devices テーブルの全リビジョンを論理削除（is_deleted = 1）します。
-            4. ticket_timeline_tasks テーブルの全リビジョンを論理削除（is_deleted = 1）します。
-            5. ticket_timeline_task_checklists テーブルの全リビジョンを論理削除（is_deleted = 1）します。
+            1. チケット操作DAOの logical_delete_ticket により tickets および左ペイン9子テーブルの全リビジョンを論理削除（is_deleted = 1）します。
+            2. 時系列操作DAOの logical_delete_by_ticket により ticket_timeline_tasks および ticket_timeline_task_checklists の全リビジョンを論理削除（is_deleted = 1）します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
@@ -852,41 +1015,190 @@ class FwsBusinessChatTemplate:
         Returns:
             None - 戻り値なし。
         """
-        self._fws_database_access_chat_template_ticket_obj.update_logical_delete(
+        self._fws_database_access_chat_template_ticket_operation_obj.logical_delete_ticket(
             ticket_number,
             prefecture,
             building_name,
         )
-        max_rev: int = self._fws_database_access_chat_template_ticket_description_obj.select_max_revision(
+        self._fws_database_access_chat_template_timeline_operation_obj.logical_delete_by_ticket(
             ticket_number,
             prefecture,
             building_name,
         )
-        if max_rev > 0:
-            self._fws_database_access_chat_template_ticket_description_obj.update_logical_delete(
-                ticket_number,
-                prefecture,
-                building_name,
-                max_rev,
+
+    def search_work_folders(self, ticket_number: str, prefecture: str = "") -> list[str]:
+        """
+        Summary:
+            チケット番号および県域に紐づく作業フォルダ候補を検索して返却します。
+        Description:
+            WORK_FOLDER_ROOT_PATH 配下から WORK_FOLDER_SEARCH_MAX_DEPTH 階層までを対象に、
+            県域が指定されている場合は "*{prefecture}*\\{ticket_number}"、未指定の場合は "{ticket_number}" をキーワードとして
+            ディレクトリを探索し、文字列パスリストとして返却します。
+        Args:
+            ticket_number: str - 検索対象のチケット管理番号。
+            prefecture: str - 絞り込み対象の県域（未指定時は空文字）。
+        Returns:
+            list[str] - 昇順ソート済みの作業フォルダパス文字列リスト。
+        """
+        trimmed_prefecture: str = prefecture.strip()
+        search_keyword: str = (
+            f"*{trimmed_prefecture}*\\{ticket_number}"
+            if trimmed_prefecture
+            else ticket_number
+        )
+        matched_dirs: list[Path] = fws_file_util.search_dirs_by_keyword(
+            fws_const_chat_template.WORK_FOLDER_ROOT_PATH,
+            search_keyword,
+            max_depth=fws_const_chat_template.WORK_FOLDER_SEARCH_MAX_DEPTH,
+        )
+        return [str(path) for path in matched_dirs]
+
+    def open_work_folder(self, folder_path: str) -> None:
+        """
+        Summary:
+            指定された作業フォルダをWindowsエクスプローラーで開きます。
+        Description:
+            対象フォルダの存在を検証し、存在しない場合は FileNotFoundError を送出します。
+            存在する場合は fws_process_util.open_in_explorer を呼び出してエクスプローラーで開きます。
+        Args:
+            folder_path: str - 開く対象の作業フォルダパス。
+        Returns:
+            None - 戻り値なし。
+        Raises:
+            FileNotFoundError - 対象フォルダが存在しない場合。
+        """
+        if not fws_file_util.is_dir(folder_path):
+            raise FileNotFoundError(
+                fws_const_chat_template.get_message(
+                    fws_const_chat_template.MSG_WARN_TARGET_NOT_EXISTS,
+                    ["フォルダ", folder_path],
+                )
             )
-        self._fws_database_access_chat_template_ticket_device_obj.update_logical_delete(
-            ticket_number,
-            prefecture,
-            building_name,
-        )
-        self._fws_database_access_chat_template_ticket_timeline_task_obj.update_logical_delete(
-            ticket_number,
-            prefecture,
-            building_name,
-        )
-        self._fws_database_access_chat_template_ticket_timeline_checklist_obj.update_logical_delete(
-            ticket_number,
-            prefecture,
-            building_name,
-        )
+        fws_process_util.open_in_explorer(folder_path)
+
+    def get_device_docs(self, model_name: str) -> dict[str, Any]:
+        """
+        Summary:
+            指定された機種名に紐づく手順書・チェックシートフォルダおよびチェックシートファイル一覧を取得します。
+        Description:
+            機種名の前後空白を除去し、空文字の場合はすべて空リストを返却します。
+            非空の場合は "*{trimmed_model}*" をキーワードとして MANUAL_FOLDER_ROOT_PATH および CHECKSHEET_FOLDER_ROOT_PATH 配下を探索し、
+            ヒットしたチェックシートフォルダ群直下の通常ファイル（"~$" 始まりの一時ファイルを除く）を収集・昇順ソートして返却します。
+        Args:
+            model_name: str - 検索対象の機種名。
+        Returns:
+            dict[str, Any] - manual_dirs, checksheet_dirs, checksheet_files を含む辞書。
+        """
+        trimmed_model: str = model_name.strip()
+        if not trimmed_model:
+            return {
+                "manual_dirs": [],
+                "checksheet_dirs": [],
+                "checksheet_files": [],
+            }
+
+        keyword: str = f"*{trimmed_model}*"
+        manual_dirs: list[str] = [
+            str(path)
+            for path in fws_file_util.search_dirs_by_keyword(
+                fws_const_chat_template.MANUAL_FOLDER_ROOT_PATH,
+                keyword,
+                max_depth=fws_const_chat_template.MANUAL_FOLDER_SEARCH_MAX_DEPTH,
+            )
+        ]
+        checksheet_dirs: list[str] = [
+            str(path)
+            for path in fws_file_util.search_dirs_by_keyword(
+                fws_const_chat_template.CHECKSHEET_FOLDER_ROOT_PATH,
+                keyword,
+                max_depth=fws_const_chat_template.CHECKSHEET_FOLDER_SEARCH_MAX_DEPTH,
+            )
+        ]
+
+        checksheet_files: list[dict[str, str]] = []
+        for dir_path in checksheet_dirs:
+            dir_path_obj: Path = Path(dir_path)
+            try:
+                entries: list[Path] = list(dir_path_obj.iterdir())
+            except OSError as exc:
+                logger: Any = getattr(fws_const_chat_template, "APP_LOGGER", None)
+                if logger is not None:
+                    logger.output_warning(f"チェックシートフォルダの走査に失敗しました: {dir_path} ({exc})")
+                continue
+
+            for entry in entries:
+                if entry.is_file() and not entry.name.startswith("~$"):
+                    checksheet_files.append(
+                        {
+                            "file_name": entry.name,
+                            "folder_name": dir_path_obj.name,
+                            "file_path": str(entry),
+                            "folder_path": dir_path,
+                        }
+                    )
+
+        checksheet_files.sort(key=self._get_checksheet_file_sort_key)
+        return {
+            "manual_dirs": manual_dirs,
+            "checksheet_dirs": checksheet_dirs,
+            "checksheet_files": checksheet_files,
+        }
+
+    def open_checksheet_file(self, source_file_path: str) -> str:
+        """
+        Summary:
+            指定されたチェックシートファイルを一時フォルダへタイムスタンプ付きでコピーしOS関連付けで起動します。
+        Description:
+            元ファイルの存在を検証し、存在しない場合は FileNotFoundError を送出します。
+            存在する場合は DIR_APP_TMP 配下へ "<stem>_YYYYMMDD_HHMMSS_mmm<suffix>" 形式でコピーした上で
+            fws_process_util.open_by_os を呼び出し、コピー先ファイルパス文字列を返却します。
+        Args:
+            source_file_path: str - コピー元チェックシートファイルのパス。
+        Returns:
+            str - コピー先ファイルパスの文字列。
+        Raises:
+            FileNotFoundError - コピー元ファイルが存在しない場合。
+        """
+        source_path: Path = Path(source_file_path)
+        if not fws_file_util.is_file(source_path):
+            raise FileNotFoundError(
+                fws_const_chat_template.get_message(
+                    fws_const_chat_template.MSG_WARN_TARGET_NOT_EXISTS,
+                    ["チェックシートファイル", str(source_path)],
+                )
+            )
+
+        tmp_dir: Path = Path(fws_const_chat_template.DIR_APP_TMP)
+        fws_file_util.create_dir(tmp_dir)
+
+        now: datetime = datetime.now()
+        timestamp: str = f"{now.strftime('%Y%m%d_%H%M%S')}_{now.microsecond // 1000:03d}"
+        dest_name: str = f"{source_path.stem}_{timestamp}{source_path.suffix}"
+        dest_path: Path = tmp_dir / dest_name
+
+        fws_file_util.copy_file(source_path, dest_path)
+        fws_process_util.open_by_os(dest_path)
+        return str(dest_path)
     #endregion
 
     #region Private Methods
+    def _get_checksheet_file_sort_key(self, item: dict[str, str]) -> tuple[str, str, str]:
+        """
+        Summary:
+            チェックシートファイル情報辞書の昇順ソートキーを生成します。
+        Description:
+            親フォルダ名（小文字）、ファイル名（小文字）、実ファイルパスの順でタプルを生成して返却します。
+        Args:
+            item: dict[str, str] - チェックシートファイル情報辞書。
+        Returns:
+            tuple[str, str, str] - ソートキーとなる3要素タプル。
+        """
+        return (
+            item["folder_name"].lower(),
+            item["file_name"].lower(),
+            item["file_path"],
+        )
+
     def _get_current_revision(
         self,
         ticket_number: str,
@@ -905,7 +1217,7 @@ class FwsBusinessChatTemplate:
         Returns:
             int - 最新リビジョン番号（最小 1）。
         """
-        task_rev: int = self._fws_database_access_chat_template_ticket_timeline_task_obj.select_max_revision(
+        task_rev: int = self._fws_database_access_chat_template_timeline_operation_obj.select_max_task_revision(
             ticket_number,
             prefecture,
             building_name,

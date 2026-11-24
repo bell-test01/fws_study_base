@@ -10,7 +10,7 @@ Attachment:
 
 import tkinter as tk
 from tkinter import ttk
-from typing import Any, Optional, Union
+from typing import Any, Union
 
 
 def scroll_to_bottom(text_widget: tk.Text) -> None:
@@ -155,17 +155,29 @@ def has_focus(widget: Union[tk.Widget, ttk.Widget]) -> bool:
 def enable_mousewheel_scroll_chain(target_window: tk.Misc) -> None:
     """
     Summary:
-        指定ウィンドウ全体に、ホバー要素優先および祖先スクロールコンテナ自動検出のマウスホイール連動をバインドします。
+        指定ウィンドウ全体に、ホバー要素優先および多段祖先スクロールコンテナ自動検出のマウスホイール連動をバインドします。
     Description:
         マウスポインタ直下のウィジェットから親方向（祖先）へツリーを探索し、
-        Textウィジェットの端到達時伝播および直近の親Canvasの自動スクロールを実行します。
-        Canvasスクロール時は現在のyview範囲を確認し、端到達済みまたはスクロール不要時はオーバースクロールを抑止します。
+        Textウィジェットの端到達時伝播および祖先Canvasの多段バブリングスクロールを実行します。
+        Canvasスクロール時は現在のyview範囲を確認し、端到達済みまたはスクロール不要時は
+        さらに上位の祖先Canvasへバブリングし、いずれもスクロール不可の場合はオーバースクロールを抑止します。
     Args:
         target_window: tk.Misc - イベントをバインドする対象ウィンドウまたはウィジェット。
     Returns:
         None - 戻り値なし。
     """
-    def _find_ancestor_text(widget: Any) -> Optional[tk.Text]:
+    def _find_ancestor_text(widget: Any) -> tk.Text | None:
+        """
+        Summary:
+            指定ウィジェット自身またはその祖先にある tk.Text を探索します。
+        Description:
+            対象ウィジェットから master 属性を親方向へ辿り、
+            最初に見つかった tk.Text インスタンスを返します。
+        Args:
+            widget: Any - 探索を開始するウィジェット。
+        Returns:
+            tk.Text | None - 見つかった tk.Text。存在しない場合は None。
+        """
         curr: Any = widget
         while curr is not None:
             if isinstance(curr, tk.Text):
@@ -173,7 +185,18 @@ def enable_mousewheel_scroll_chain(target_window: tk.Misc) -> None:
             curr = getattr(curr, "master", None)
         return None
 
-    def _find_ancestor_canvas(widget: Any) -> Optional[tk.Canvas]:
+    def _find_ancestor_canvas(widget: Any) -> tk.Canvas | None:
+        """
+        Summary:
+            指定ウィジェット自身またはその祖先にある tk.Canvas を探索します。
+        Description:
+            対象ウィジェットから master 属性を親方向へ辿り、
+            最初に見つかった tk.Canvas インスタンスを返します。
+        Args:
+            widget: Any - 探索を開始するウィジェット。
+        Returns:
+            tk.Canvas | None - 見つかった tk.Canvas。存在しない場合は None。
+        """
         curr: Any = widget
         while curr is not None:
             if isinstance(curr, tk.Canvas):
@@ -181,28 +204,65 @@ def enable_mousewheel_scroll_chain(target_window: tk.Misc) -> None:
             curr = getattr(curr, "master", None)
         return None
 
-    def _scroll_canvas(canvas: tk.Canvas, scroll_units: int) -> None:
+    def _scroll_canvas(canvas: tk.Canvas, scroll_units: int) -> bool:
         """
         Summary:
             Canvasの現在位置を確認した上で垂直スクロールを実行します。
         Description:
             yview() の表示範囲を確認し、上端または下端に到達済み（スクロール不要時を含む）の場合は
-            yview_scroll を実行せず、マイナス座標等への不要なスクロールを抑止します。
+            yview_scroll を実行せず False を返し、マイナス座標等への不要なスクロールを抑止します。
         Args:
             canvas: tk.Canvas - スクロール対象のCanvasウィジェット。
             scroll_units: int - スクロール量（負で上方向、正で下方向）。
         Returns:
-            None - 戻り値なし。
+            bool - スクロールを実行した場合は True、端到達済み等で実行しなかった場合は False。
         """
         c_top, c_bottom = canvas.yview()
-        if (scroll_units < 0 and c_top <= 0.0) or (scroll_units > 0 and c_bottom >= 1.0):
-            return
+        if (scroll_units < 0 and c_top <= 0.001) or (scroll_units > 0 and c_bottom >= 0.999):
+            return False
         canvas.yview_scroll(scroll_units, "units")
+        return True
 
-    def _on_mousewheel(event: Any) -> Optional[str]:
+    def _bubble_canvas_scroll(start_widget: Any, scroll_units: int) -> bool:
+        """
+        Summary:
+            指定ウィジェットから祖先方向のCanvasを辿り、スクロール可能な最初のCanvasをスクロールします。
+        Description:
+            直近の祖先Canvasが端到達済みまたはスクロール不要である場合は、
+            さらに上位の祖先Canvasへとバブリングしてスクロールを試みます。
+        Args:
+            start_widget: Any - 探索を開始するウィジェット。
+            scroll_units: int - スクロール量（負で上方向、正で下方向）。
+        Returns:
+            bool - いずれかのCanvasでスクロールを実行した場合は True、見つからないかすべて端到達済みの場合は False。
+        """
+        curr: Any = start_widget
+        while curr is not None:
+            canvas = _find_ancestor_canvas(curr)
+            if canvas is None:
+                return False
+            if _scroll_canvas(canvas, scroll_units):
+                return True
+            curr = getattr(canvas, "master", None)
+        return False
+
+    def _on_mousewheel(event: Any) -> str | None:
+        """
+        Summary:
+            マウスホイールイベントを受け取り、ホバー中ウィジェットまたは祖先Canvasをスクロールします。
+        Description:
+            ポインタ直下のウィジェットから祖先方向を探索し、tk.Text を優先してスクロールします。
+            tk.Text が端に到達している場合や配下に無い場合は、祖先Canvasへ多段バブリングしてスクロールを実行します。
+        Args:
+            event: Any - Tkinter の MouseWheel イベントオブジェクト。
+        Returns:
+            str | None - イベント伝播を停止する場合は "break"、対象外の場合は None。
+        """
         if not hasattr(event, "delta") or event.delta == 0:
             return None
         scroll_units: int = int(-1 * (event.delta / 120))
+        if scroll_units == 0:
+            scroll_units = -1 if event.delta > 0 else 1
         target_widget: Any = None
         try:
             target_widget = event.widget.winfo_containing(event.x_root, event.y_root)
@@ -217,24 +277,20 @@ def enable_mousewheel_scroll_chain(target_window: tk.Misc) -> None:
             try:
                 top, bottom = text_widget.yview()
                 if (scroll_units < 0 and top <= 0.001) or (scroll_units > 0 and bottom >= 0.999):
-                    # 端到達: 親方向のCanvasへバブリング伝播
-                    parent_canvas = _find_ancestor_canvas(getattr(text_widget, "master", None))
-                    if parent_canvas is not None:
-                        _scroll_canvas(parent_canvas, scroll_units)
+                    # 端到達: 親方向のCanvasへ多段バブリング伝播
+                    _bubble_canvas_scroll(getattr(text_widget, "master", None), scroll_units)
                 else:
                     text_widget.yview_scroll(scroll_units, "units")
                 return "break"
             except Exception:
                 pass
 
-        # 優先度2: target_widget の祖先にある tk.Canvas を自動探索
-        canvas_widget = _find_ancestor_canvas(target_widget)
-        if canvas_widget is not None:
-            try:
-                _scroll_canvas(canvas_widget, scroll_units)
+        # 優先度2: target_widget の祖先にある tk.Canvas を自動探索（多段バブリング）
+        try:
+            if _bubble_canvas_scroll(target_widget, scroll_units):
                 return "break"
-            except Exception:
-                pass
+        except Exception:
+            pass
 
         return None
 

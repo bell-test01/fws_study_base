@@ -132,3 +132,42 @@ def bind_escape_to_close(window: Union[tk.Tk, tk.Toplevel]) -> None:
     """
     window.bind("<Escape>", lambda e: window.destroy())
 
+
+def setup_child_window(
+    window: tk.Toplevel,
+    parent: tk.Widget,
+    geometry_str: str,
+    default_width: int,
+    default_height: int,
+) -> None:
+    """
+    Summary:
+        子ウィンドウ（ダイアログ）の最前面継承および親画面中央配置を行います。
+    Description:
+        親ウィンドウが最前面固定（-topmost）である場合は子ウィンドウへ継承し、
+        geometry_str（"WxH"）を解析（失敗時は default_width, default_height）して
+        親ウィンドウの中央座標へジオメトリを設定します。
+    Args:
+        window: tk.Toplevel - 配置対象の子ウィンドウ。
+        parent: tk.Widget - 親ウィンドウ。
+        geometry_str: str - 保存済みジオメトリ文字列（"WxH" 形式）。
+        default_width: int - パース失敗時のデフォルト幅。
+        default_height: int - パース失敗時のデフォルト高さ。
+    Returns:
+        None - 戻り値なし。
+    """
+    if bool(parent.attributes("-topmost")):
+        window.attributes("-topmost", True)
+
+    w: int = default_width
+    h: int = default_height
+    try:
+        w, h = map(int, geometry_str.split("x"))
+    except ValueError:
+        pass
+
+    parent.update_idletasks()
+    x: int = parent.winfo_x() + (parent.winfo_width() - w) // 2
+    y: int = parent.winfo_y() + (parent.winfo_height() - h) // 2
+    window.geometry(f"{w}x{h}+{x}+{y}")
+

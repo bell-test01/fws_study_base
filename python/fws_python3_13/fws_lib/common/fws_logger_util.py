@@ -63,8 +63,8 @@ class FwsLoggerUtil:
     #region Constructor
     def __init__(
         self,
-        logger_name: str = "",
-        log_file_path: Path = Path(),
+        logger_name: str,
+        log_file_path: Path,
         log_level: FwsLogLevelEnum = FwsLogLevelEnum.INFO,
         is_enable_console: bool = False,
     ) -> None:

@@ -10,9 +10,9 @@ Attachment:
 #region imports
 import tkinter as tk
 from tkinter import ttk
-from typing import Any
+from typing import Any, Callable
 
-from fws_lib.tkinter.util import fws_util_lib_widget
+from fws_lib.tkinter.util import fws_util_lib_style, fws_util_lib_widget
 #endregion
 
 #region classes
@@ -82,6 +82,7 @@ class FwsViewComponentLibScrollableFrame(ttk.Frame):
             window=self.content_frame,
             anchor=tk.NW,
         )
+        fws_util_lib_style.apply_widget_theme(self._cvs_scroll)
 
     def _bind_events(self) -> None:
         """
@@ -128,6 +129,21 @@ class FwsViewComponentLibScrollableFrame(ttk.Frame):
             None - 戻り値なし。
         """
         self._cvs_scroll.yview_moveto(fraction)
+
+    def bind_background_click(self, callback: Callable[[Any], None]) -> None:
+        """
+        Summary:
+            空白領域クリック時のイベントコールバックを登録します。
+        Description:
+            内部の Canvas（_cvs_scroll）およびコンテンツフレーム（content_frame）に対して
+            <ButtonPress-1> イベントを add="+" でバインドします。
+        Args:
+            callback: Callable[[Any], None] - クリック時に呼び出すコールバック関数。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._cvs_scroll.bind("<ButtonPress-1>", callback, add="+")
+        self.content_frame.bind("<ButtonPress-1>", callback, add="+")
     #endregion
 
     #region Private Methods

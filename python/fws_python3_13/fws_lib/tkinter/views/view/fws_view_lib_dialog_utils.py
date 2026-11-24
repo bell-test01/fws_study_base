@@ -13,6 +13,8 @@ import tkinter.filedialog as filedialog
 import tkinter.messagebox as messagebox
 from typing import Optional
 
+from fws_lib.tkinter.util import fws_util_lib_style
+
 
 def _get_icon_image(dialog_type: str) -> Optional[tk.PhotoImage]:
     """
@@ -115,6 +117,7 @@ class FwsViewLibCustomDialog(tk.Toplevel):
             btn_ok: ttk.Button = ttk.Button(frm_btn, text="OK", width=10, command=self._on_yes)
             btn_ok.pack()
 
+        fws_util_lib_style.apply_widget_theme(self)
         self.update_idletasks()
 
         w: int = self.winfo_width()

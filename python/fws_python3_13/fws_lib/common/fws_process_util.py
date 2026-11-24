@@ -3,7 +3,8 @@ Summary:
     外部プロセスおよびOS関連付け起動ユーティリティモジュール。
 Description:
     subprocessによる非同期外部プロセス起動、os.startfileによるOS関連付け起動、
-    およびWindowsエクスプローラによるパス・ファイル選択表示機能を提供します。
+    Windowsエクスプローラによるパス・ファイル選択表示機能、
+    およびwebbrowserによる既定WebブラウザでのURL起動機能を提供します。
 Attachment:
     なし
 """
@@ -12,6 +13,7 @@ import os
 from pathlib import Path
 import subprocess
 from typing import Optional
+import webbrowser
 #endregion
 
 #region Public Functions
@@ -67,4 +69,18 @@ def open_in_explorer(target_path: Path | str) -> None:
         subprocess.Popen(["explorer", f"/select,{str(path_obj)}"])
     else:
         subprocess.Popen(["explorer", str(path_obj)])
+
+
+def open_url(url: str) -> None:
+    """
+    Summary:
+        指定されたURLを既定のWebブラウザで開きます。
+    Description:
+        webbrowser.open を呼び出し、指定されたURL文字列をOSの既定ブラウザで開きます。
+    Args:
+        url: str - 開く対象のURL文字列。
+    Returns:
+        None - 戻り値なし。
+    """
+    webbrowser.open(url)
 #endregion

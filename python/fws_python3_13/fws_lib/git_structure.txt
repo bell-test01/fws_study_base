@@ -8,6 +8,7 @@ common/fws_string_util.py
 common/tests/README.md
 common/tests/run_all_tests.py
 common/tests/test_fws_error_handler.py
+common/tests/test_fws_file_util.py
 common/tests/test_fws_json_util.py
 common/tests/test_fws_logger_util.py
 common/tests/test_fws_string_utils.py
@@ -27,6 +28,7 @@ tkinter/util/fws_util_lib_widget.py
 tkinter/util/fws_util_lib_window.py
 tkinter/views/logic/fws_logic_lib_event_exception_util.py
 tkinter/views/view/component/fws_view_component_lib_accordion_block.py
+tkinter/views/view/component/fws_view_component_lib_hyperlink.py
 tkinter/views/view/component/fws_view_component_lib_resize_grip.py
 tkinter/views/view/component/fws_view_component_lib_scrollable_frame.py
 tkinter/views/view/component/fws_view_component_lib_scrolled_text.py

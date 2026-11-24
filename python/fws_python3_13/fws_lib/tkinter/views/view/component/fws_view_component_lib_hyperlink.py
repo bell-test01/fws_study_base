@@ -1,0 +1,191 @@
+"""
+Summary:
+    ハイパーリンクコンポーネントモジュール。
+Description:
+    ttk.Frame を継承し、内部に1行表示の tk.Text と水平 ttk.Scrollbar を配置して、
+    文字列の選択・コピーおよびクリック時の遷移先起動を両立する汎用ハイパーリンクウィジェットを提供します。
+Attachment:
+    なし
+"""
+#region imports
+from collections.abc import Callable
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.common import fws_process_util
+from fws_lib.tkinter.util import fws_util_lib_style
+#endregion
+
+#region classes
+class FwsViewComponentLibHyperlink(ttk.Frame):
+    """
+    Summary:
+        スクロール付きテキスト型ハイパーリンククラス。
+    Description:
+        ttk.Frame を継承し、読み取り専用・折り返しなしの1行 tk.Text と常時表示の水平 ttk.Scrollbar を配置します。
+        短押しクリックで遷移先を起動し、ドラッグ選択時は選択状態を維持して Ctrl+C コピーを可能にします。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: Any,
+        url: str = "",
+        width: int = 1,
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            内部の1行テキストウィジェットおよび水平スクロールバーを構築・配置し、
+            ハイパーリンクタグ設定、イベントバインド、テーマ適用、および初期リンク設定を行います。
+        Args:
+            parent: Any - 親ウィジェット。
+            url: str - 遷移先URLまたはパス文字列（デフォルト ""）。
+            width: int - テキストウィジェットの初期幅文字数（デフォルト 1）。
+            **kwargs: Any - ttk.Frame に渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(parent, **kwargs)
+        self._url: str = ""
+        """str - クリック時の遷移先URLまたはパス文字列"""
+        self._on_click_callback: Callable[[str], None] = fws_process_util.open_url
+        """Callable[[str], None] - クリック時の遷移コールバック関数"""
+        self._txt_link: tk.Text = tk.Text(
+            self,
+            height=1,
+            width=width,
+            wrap=tk.NONE,
+            state="disabled",
+            borderwidth=0,
+            relief=tk.FLAT,
+            highlightthickness=1,
+            undo=False,
+        )
+        """tk.Text - ハイパーリンク表示用の1行テキストウィジェット"""
+        self._scb_h: ttk.Scrollbar = ttk.Scrollbar(
+            self,
+            orient=tk.HORIZONTAL,
+            command=self._txt_link.xview,
+        )
+        """ttk.Scrollbar - 水平スクロールバー"""
+
+        self.columnconfigure(0, weight=1)
+        self._txt_link.configure(xscrollcommand=self._scb_h.set)
+        self._txt_link.grid(row=0, column=0, sticky=tk.EW)
+        self._scb_h.grid(row=1, column=0, sticky=tk.EW)
+
+        self._txt_link.tag_configure("hyperlink", underline=True)
+        self._txt_link.tag_lower("hyperlink", tk.SEL)
+
+        self._bind_events()
+        fws_util_lib_style.apply_widget_theme(self)
+        self.set_link(url=url)
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            イベントバインドを行います。
+        Description:
+            左ボタン押下（<Button-1>）、ドラッグ移動（<B1-Motion>）、
+            および左ボタン解放（<ButtonRelease-1>）のイベントハンドラを設定します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._txt_link.bind("<Button-1>", self._on_button_press)
+        self._txt_link.bind("<B1-Motion>", self._on_motion)
+        self._txt_link.bind("<ButtonRelease-1>", self._on_click)
+    #endregion
+
+    #region Public Methods
+    def set_callbacks(self, on_click: Callable[[str], None]) -> None:
+        """
+        Summary:
+            クリック時の遷移コールバック関数を設定します。
+        Description:
+            ハイパーリンククリック時に呼び出されるコールバック関数を差し替えます。
+        Args:
+            on_click: Callable[[str], None] - 遷移先文字列を受け取るコールバック関数。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._on_click_callback = on_click
+
+    def set_link(self, url: str, text: str = "") -> None:
+        """
+        Summary:
+            ハイパーリンクの遷移先URLおよび表示テキストを更新します。
+        Description:
+            url の前後空白を除去し、非空の場合は hyperlink タグ付きで表示テキストとハンドカーソルを設定します。
+            空文字の場合は表示内容をクリアし、カーソルを標準状態に戻して水平スクロール位置を先頭へリセットします。
+        Args:
+            url: str - 遷移先URLまたはパス文字列。
+            text: str - 表示文字列（省略時は url を表示）。
+        Returns:
+            None - 戻り値なし。
+        """
+        trimmed_url: str = url.strip()
+        self._url = trimmed_url
+
+        self._txt_link.configure(state="normal")
+        self._txt_link.delete("1.0", tk.END)
+        if trimmed_url:
+            display_text: str = text if text else trimmed_url
+            self._txt_link.insert("1.0", display_text, "hyperlink")
+            cursor_name: str = "hand2"
+        else:
+            cursor_name = ""
+        self._txt_link.configure(state="disabled", cursor=cursor_name)
+        self._txt_link.xview_moveto(0.0)
+    #endregion
+
+    #region Private Methods
+    def _on_button_press(self, event: Any = None) -> None:
+        """
+        Summary:
+            左ボタン押下時のフォーカス設定処理を行います。
+        Description:
+            有効なリンクが設定されている場合、ドラッグ選択後の Ctrl+C コピーを可能にするためテキストウィジェットへフォーカスを設定します。
+        Args:
+            event: Any - Tkinterイベントオブジェクト（省略時はNone）。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._url:
+            self._txt_link.focus_set()
+
+    def _on_motion(self, event: Any = None) -> None:
+        """
+        Summary:
+            左ボタンドラッグ中の縦スクロール位置補正を行います。
+        Description:
+            1行テキストでドラッグ選択した際に縦方向のスクロール位置がずれるのを防ぐため先頭行へ戻します。
+        Args:
+            event: Any - Tkinterイベントオブジェクト（省略時はNone）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._txt_link.yview_moveto(0.0)
+
+    def _on_click(self, event: Any = None) -> None:
+        """
+        Summary:
+            左ボタン解放時のリンク起動判定を行います。
+        Description:
+            縦スクロール位置を先頭へ戻した上で、有効なリンクが設定されており且つテキスト選択範囲が存在しない
+            短押しクリックの場合のみコールバック関数を呼び出します。
+        Args:
+            event: Any - Tkinterイベントオブジェクト（省略時はNone）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._txt_link.yview_moveto(0.0)
+        if self._url and not self._txt_link.tag_ranges(tk.SEL):
+            self._on_click_callback(self._url)
+    #endregion
+#endregion

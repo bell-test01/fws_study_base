@@ -35,7 +35,7 @@ class FwsViewComponentLibAccordionBlock(ttk.Frame):
         Summary:
             コンストラクタ。
         Description:
-            境界線および枠線スタイルを設定し、ヘッダーフレーム（トグルボタン、タイトル）とコンテンツ用コンテナを構築します。
+            Border.TFrame 枠線スタイルを設定し、ヘッダーフレーム（トグルボタン、タイトル）とコンテンツ用コンテナを構築します。
         Args:
             parent: Any - 親ウィジェット。
             title: str - ヘッダーに表示するタイトル文字列（デフォルト ""）。
@@ -44,7 +44,7 @@ class FwsViewComponentLibAccordionBlock(ttk.Frame):
         Returns:
             None - 戻り値なし。
         """
-        super().__init__(parent, relief=tk.SOLID, borderwidth=1, **kwargs)
+        super().__init__(parent, style="Border.TFrame", **kwargs)
         self.frm_header: ttk.Frame
         """ttk.Frame - ヘッダーフレーム"""
         self.frm_header_actions: ttk.Frame
@@ -99,7 +99,8 @@ class FwsViewComponentLibAccordionBlock(ttk.Frame):
         Summary:
             コンテンツコンテナの開閉（トグル）を行います。
         Description:
-            現在の展開状態を反転し、コンテナの pack / pack_forget とトグルボタン表記（▼/▶）を自律的に切り替えます。
+            現在の展開状態を反転し、コンテナの pack / pack_forget とトグルボタン表記（▼/▶）を自律的に切り替え、
+            <<AccordionToggled>> 仮想イベントを発行します。
         Args:
             なし
         Returns:
@@ -113,5 +114,6 @@ class FwsViewComponentLibAccordionBlock(ttk.Frame):
             self.container.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=2, pady=2)
             self.btn_toggle.configure(text="▼")
             self.is_expanded = True
+        self.event_generate("<<AccordionToggled>>")
     #endregion
 #endregion
