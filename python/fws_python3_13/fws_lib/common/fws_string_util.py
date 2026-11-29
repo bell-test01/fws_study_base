@@ -59,3 +59,48 @@ def get_datetime_to_format_string(datetime_format_type:DateTimeFormatType,target
         str - フォーマットされたタイムスタンプ文字列。
     """
     return target_datetime.strftime(datetime_format_type)
+
+def escape_newlines(text: str) -> str:
+    r"""
+    Summary:
+        文字列内のバックスラッシュと改行コードを可逆なエスケープ表現へ変換します。
+    Description:
+        \r\n および \r を \n へ正規化した上で、\ を \\ に、実改行 \n をリテラル \n（"\\n"）へ変換して返却します。
+    Args:
+        text: str - 変換対象の文字列。
+    Returns:
+        str - バックスラッシュおよび改行コードをエスケープした文字列。
+    """
+    normalized_text: str = text.replace("\r\n", "\n").replace("\r", "\n")
+    return normalized_text.replace("\\", "\\\\").replace("\n", "\\n")
+
+def unescape_newlines(text: str) -> str:
+    r"""
+    Summary:
+        可逆エスケープされたバックスラッシュとリテラル改行文字列を元の文字列へ復元します。
+    Description:
+        単一パス走査により \\ を \ に、\n を実改行 "\n" へ復元して返却します。
+        その他のバックスラッシュ連続や単独末尾のバックスラッシュ、既に含まれる実改行はそのまま保持します。
+    Args:
+        text: str - 復元対象のエスケープ済み文字列。
+    Returns:
+        str - 実改行および元のバックスラッシュへ復元された文字列。
+    """
+    result_chars: list[str] = []
+    index: int = 0
+    text_length: int = len(text)
+    while index < text_length:
+        current_char: str = text[index]
+        if current_char == "\\" and index + 1 < text_length:
+            next_char: str = text[index + 1]
+            if next_char == "\\":
+                result_chars.append("\\")
+                index += 2
+                continue
+            if next_char == "n":
+                result_chars.append("\n")
+                index += 2
+                continue
+        result_chars.append(current_char)
+        index += 1
+    return "".join(result_chars)

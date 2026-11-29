@@ -2,14 +2,12 @@
 Summary:
     チケット時系列タスクカードエンティティモジュール。
 Description:
-    データベースの ticket_timeline_tasks テーブルおよび配下チェックリスト（ticket_timeline_task_checklists）の
-    集約データ構造を提供します。
+    データベースの ticket_timeline_tasks テーブルの1レコードに対応するデータ構造を提供します。
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 """
 #region imports
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass
 #endregion
 
 #region classes
@@ -19,7 +17,7 @@ class FwsEntityChatTemplateTicketTimelineTask:
     Summary:
         チケット時系列タスクカードエンティティクラス。
     Description:
-        データベースの ticket_timeline_tasks テーブルの1レコード構造および配下チェックリスト項目辞書リストを保持します。
+        データベースの ticket_timeline_tasks テーブルの1レコード構造を保持します。
     """
 
     ticket_number: str = ""
@@ -46,8 +44,8 @@ class FwsEntityChatTemplateTicketTimelineTask:
     """str - タスクメモ"""
     is_completed: int = 0
     """int - 完了状態フラグ（0: 未完了, 1: 完了）"""
-    check_items: list[dict[str, Any]] = field(default_factory=list)
-    """list[dict[str, Any]] - 配下チェックリスト項目辞書のリスト"""
+    state_data: str = "{}"
+    """str - タスク内各セクション・UI状態JSON文字列"""
     is_deleted: int = 0
     """int - 論理削除フラグ（0: 有効, 1: 削除済み）"""
     created_at: str = ""

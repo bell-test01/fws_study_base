@@ -3,7 +3,7 @@ Summary:
     オンサイト報告予備品リストテーブルおよび明細行コンポーネントモジュール。
 Description:
     行追加・削除・データ取得・一括設定を提供する専用コンポーネント
-    FwsViewComponentChatTemplateOnsiteSpareTable、およびチケット登録R指定予備品優先＋マスタ候補の
+    FwsViewComponentChatTemplateOnsiteSpareTable、およびチケット登録指定予備品優先＋マスタ候補の
     曖昧検索コンボボックス、マスタ型番自動補完（手動上書き可）、シリアル入力、削除操作を備えた
     自律クラス FwsViewComponentChatTemplateOnsiteSpareRow を定義します。
 Attachment:
@@ -12,9 +12,10 @@ Attachment:
 #region imports
 from __future__ import annotations
 
+from collections.abc import Callable
 import tkinter as tk
 from tkinter import ttk
-from typing import Any, Callable
+from typing import Any
 #endregion
 
 #region classes
@@ -23,7 +24,7 @@ class FwsViewComponentChatTemplateOnsiteSpareTable(ttk.Frame):
     Summary:
         オンサイト報告予備品リストテーブルコンポーネントクラス。
     Description:
-        ttk.Frame を継承し、上部ツールバー（行追加ボタン）およびテーブルコンテナ（グリッド配置明細行）を
+        ttk.Frame を継承し、ヘッダー行の予備品追加ボタンおよびテーブルコンテナ（5列グリッド配置明細行）を
         一体化した自律型GUIテーブルコンポーネントを提供します。
     """
 
@@ -37,8 +38,8 @@ class FwsViewComponentChatTemplateOnsiteSpareTable(ttk.Frame):
         Summary:
             コンストラクタ。
         Description:
-            オンサイト報告予備品リストテーブルの各ウィジェット（ツールバー、テーブルコンテナ）を初期化します。
-            初期表示状態では明細行は0行です。
+            基底フレームおよび内部状態変数を初期化します。
+            ウィジェットの生成・配置は build_ui() で行います。
         Args:
             parent: Any - 親ウィジェット。
             **kwargs: Any - ttk.Frame に渡す追加オプション。
@@ -47,9 +48,7 @@ class FwsViewComponentChatTemplateOnsiteSpareTable(ttk.Frame):
         """
         super().__init__(parent, **kwargs)
         self.btn_add: ttk.Button
-        """ttk.Button - 行追加ボタン"""
-        self.sep_onsite_spare: ttk.Separator
-        """ttk.Separator - ツールバー下部セパレーター"""
+        """ttk.Button - 予備品追加ボタン"""
         self.frm_rows: ttk.Frame
         """ttk.Frame - 明細行配置テーブルコンテナフレーム"""
         self.rows: list[FwsViewComponentChatTemplateOnsiteSpareRow] = []
@@ -60,68 +59,58 @@ class FwsViewComponentChatTemplateOnsiteSpareTable(ttk.Frame):
         """list[str] - R指定予備品マスタ背番号一覧"""
         self._row_counter: int = 1
         """int - グリッド行番号カウンタ"""
-        self._ticket_rm_provider: Callable[[], list[dict[str, Any]]]
-        """Callable[[], list[dict[str, Any]]] - チケット内R指定予備品リスト取得プロバイダ関数"""
+        self._ticket_rm_provider: Callable[[], list[dict[str, str]]]
+        """Callable[[], list[dict[str, str]]] - チケット内指定予備品リスト取得プロバイダ関数"""
+    #endregion
 
-        self._init_layout()
-
-    def _init_layout(self) -> None:
+    #region Public Methods
+    def build_ui(self) -> None:
         """
         Summary:
-            レイアウト初期化を行います。
+            テーブルのUIを構築・配置します。
         Description:
-            上部ツールバー、セパレーター、およびテーブルグリッドコンテナ（タイトルヘッダー付き）を配置します。
+            テーブルグリッドコンテナ（予備品追加ボタンを含むタイトルヘッダー付き、5列構成）を配置します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        # 1. 上部ツールバー（行追加ボタン）
-        frm_toolbar: ttk.Frame = ttk.Frame(self)
-        frm_toolbar.pack(side=tk.TOP, fill=tk.X, padx=3, pady=(2, 4))
-        self.btn_add = ttk.Button(
-            frm_toolbar,
-            text="行追加",
-            width=8,
-            command=self.add_row,
-        )
-        self.btn_add.pack(side=tk.LEFT)
-
-        # 2. セパレーター
-        self.sep_onsite_spare = ttk.Separator(self, orient=tk.HORIZONTAL)
-        self.sep_onsite_spare.pack(side=tk.TOP, fill=tk.X, padx=3, pady=(2, 6))
-
-        # 3. テーブルコンテナ（タイトル行および明細行配置フレーム）
         self.frm_rows = ttk.Frame(self)
         self.frm_rows.pack(side=tk.TOP, fill=tk.X, padx=2, pady=2)
-        self.frm_rows.columnconfigure(0, weight=3, uniform="onsite_spare_cols")
+        self.frm_rows.columnconfigure(0, weight=0)
         self.frm_rows.columnconfigure(1, weight=3, uniform="onsite_spare_cols")
         self.frm_rows.columnconfigure(2, weight=3, uniform="onsite_spare_cols")
-        self.frm_rows.columnconfigure(3, weight=0)
+        self.frm_rows.columnconfigure(3, weight=3, uniform="onsite_spare_cols")
+        self.frm_rows.columnconfigure(4, weight=0)
 
         # タイトル行（Row 0）
+        self.btn_add = ttk.Button(
+            self.frm_rows,
+            text="予備品追加",
+            width=10,
+            command=self.add_row,
+        )
+        self.btn_add.grid(row=0, column=0, padx=2, pady=(0, 4))
         lbl_hdr_rm: ttk.Label = ttk.Label(self.frm_rows, text="背番号", anchor=tk.W)
-        lbl_hdr_rm.grid(row=0, column=0, sticky="ew", padx=2, pady=(0, 4))
+        lbl_hdr_rm.grid(row=0, column=1, sticky="ew", padx=2, pady=(0, 4))
         lbl_hdr_model: ttk.Label = ttk.Label(self.frm_rows, text="型番", anchor=tk.W)
-        lbl_hdr_model.grid(row=0, column=1, sticky="ew", padx=2, pady=(0, 4))
+        lbl_hdr_model.grid(row=0, column=2, sticky="ew", padx=2, pady=(0, 4))
         lbl_hdr_serial: ttk.Label = ttk.Label(self.frm_rows, text="シリアル", anchor=tk.W)
-        lbl_hdr_serial.grid(row=0, column=2, sticky="ew", padx=2, pady=(0, 4))
+        lbl_hdr_serial.grid(row=0, column=3, sticky="ew", padx=2, pady=(0, 4))
         lbl_hdr_action: ttk.Label = ttk.Label(self.frm_rows, text="操作", anchor=tk.CENTER, width=6)
-        lbl_hdr_action.grid(row=0, column=3, sticky="ew", padx=2, pady=(0, 4))
-    #endregion
+        lbl_hdr_action.grid(row=0, column=4, sticky="ew", padx=2, pady=(0, 4))
 
-    #region Public Methods
     def set_callbacks(
         self,
-        ticket_rm_provider: Callable[[], list[dict[str, Any]]],
+        ticket_rm_provider: Callable[[], list[dict[str, str]]],
     ) -> None:
         """
         Summary:
             各種イベントコールバックおよびプロバイダを設定します。
         Description:
-            当該チケットのR指定予備品リスト取得プロバイダ関数を登録します。
+            当該チケットの指定予備品リスト取得プロバイダ関数を登録します。
         Args:
-            ticket_rm_provider: Callable[[], list[dict[str, Any]]] - チケット内R指定予備品データ取得プロバイダ関数。
+            ticket_rm_provider: Callable[[], list[dict[str, str]]] - チケット内指定予備品データ取得プロバイダ関数（[{"rm_number": ..., "model_name": ...}, ...]）。
         Returns:
             None - 戻り値なし。
         """
@@ -148,8 +137,8 @@ class FwsViewComponentChatTemplateOnsiteSpareTable(ttk.Frame):
         Summary:
             チケット登録済みRM優先＋マスタ全件の背番号候補リストを構築して取得します。
         Description:
-            ticket_rm_provider() から取得した当該チケットのR指定予備品登録済み rm_number および
-            配下 compats リスト内の全互換背番号（空文字除外・出現順維持・重複除去）を先頭に配置し、
+            ticket_rm_provider() から取得した当該チケットの指定予備品登録済み rm_number
+            （空文字除外・出現順維持・重複除去）を先頭に配置し、
             続けて mst_r_spares マスタ全件の rm_number（重複除去）を並べたリストを返却します。
         Args:
             なし
@@ -164,11 +153,6 @@ class FwsViewComponentChatTemplateOnsiteSpareTable(ttk.Frame):
             if rm_val and rm_val not in seen:
                 seen.add(rm_val)
                 candidates.append(rm_val)
-            for compat in record.get("compats", []):
-                compat_val: str = str(compat).strip()
-                if compat_val and compat_val not in seen:
-                    seen.add(compat_val)
-                    candidates.append(compat_val)
 
         for master_rm in self.master_rm_numbers:
             if master_rm and master_rm not in seen:
@@ -191,9 +175,7 @@ class FwsViewComponentChatTemplateOnsiteSpareTable(ttk.Frame):
         """
         master_info: dict[str, str] | None = self.master_map.get(rm_number)
         if master_info is not None:
-            master_model: str = str(master_info.get("model_name", "")).strip()
-            if master_model:
-                return master_model
+            return str(master_info.get("model_name", "")).strip()
 
         return ""
 
@@ -223,6 +205,7 @@ class FwsViewComponentChatTemplateOnsiteSpareTable(ttk.Frame):
             model_name=model_name,
             serial_number=serial_number,
         )
+        row.build_ui()
         self._row_counter += 1
         self.rows.append(row)
         return row
@@ -275,6 +258,41 @@ class FwsViewComponentChatTemplateOnsiteSpareTable(ttk.Frame):
                 model_name=item.get("model_name", ""),
                 serial_number=item.get("serial_number", ""),
             )
+
+    def filter_combobox(self, combobox: ttk.Combobox, candidates: list[str]) -> None:
+        """
+        Summary:
+            指定コンボボックスの選択肢を現在の入力文字列で曖昧検索（部分一致）絞り込みします。
+        Description:
+            入力文字列の前後の空白を除去して小文字化し、候補リストから大文字小文字を無視した部分一致で
+            絞り込んだ結果をコンボボックスの選択肢（values）へ設定します。
+        Args:
+            combobox: ttk.Combobox - 絞り込み対象のコンボボックス。
+            candidates: list[str] - 絞り込み元の全候補文字列リスト。
+        Returns:
+            None - 戻り値なし。
+        """
+        norm_key: str = str(combobox.get()).strip().lower()
+        filtered: list[str] = [item for item in candidates if norm_key in item.lower()]
+        combobox.configure(values=filtered)
+
+    def refresh_dropdown_values(self, combobox: ttk.Combobox, candidates: list[str]) -> None:
+        """
+        Summary:
+            指定コンボボックスの選択肢を最新候補または部分一致絞り込み結果で更新します。
+        Description:
+            入力値が候補と完全一致する場合は最新の全候補を、それ以外は部分一致（空文字時は全件一致）で絞り込んだ候補を設定します。
+        Args:
+            combobox: ttk.Combobox - 更新対象のコンボボックス。
+            candidates: list[str] - 最新の全候補文字列リスト。
+        Returns:
+            None - 戻り値なし。
+        """
+        current_text: str = str(combobox.get()).strip()
+        if current_text in candidates:
+            combobox.configure(values=candidates)
+        else:
+            self.filter_combobox(combobox, candidates)
     #endregion
 
 
@@ -283,9 +301,9 @@ class FwsViewComponentChatTemplateOnsiteSpareRow:
     Summary:
         オンサイト報告予備品リストテーブル明細行クラス。
     Description:
-        テーブル内の1行分のウィジェット（R指定背番号Combobox、型番Entry、シリアルEntry、削除Button）を管理し、
-        データの取得、候補リストの優先順生成・曖昧検索・動的更新、選択時の型番自動補完、
-        および自身の破棄（self.delete）を自律的に行います。
+        テーブル内の1行分のウィジェット（R指定背番号Combobox、型番Entry、シリアルEntry、削除Button）を
+        column 1〜4 に配置して管理し、データの取得、候補リストの優先順生成・曖昧検索・動的更新、
+        選択時の型番自動補完、および自身の破棄（self.delete）を自律的に行います。
     """
 
     #region Constructor
@@ -301,8 +319,8 @@ class FwsViewComponentChatTemplateOnsiteSpareRow:
         Summary:
             コンストラクタ。
         Description:
-            1行分のウィジェットを生成・初期化し、親テーブルのグリッド行に配置します。
-            削除ボタン押下時のコマンドとして自身の delete メソッドを設定します。
+            親テーブルおよび初期表示値を保持します。
+            ウィジェットの生成・配置は build_ui() で行います。
         Args:
             table: FwsViewComponentChatTemplateOnsiteSpareTable - 所属する親テーブルインスタンス。
             current_row: int - グリッド配置先の行番号。
@@ -316,39 +334,62 @@ class FwsViewComponentChatTemplateOnsiteSpareRow:
         """FwsViewComponentChatTemplateOnsiteSpareTable - 所属する親テーブルインスタンス"""
         self.current_row: int = current_row
         """int - 配置先のグリッド行番号"""
-        self.cmb_rm_number: ttk.Combobox = ttk.Combobox(
-            table.frm_rows,
-            values=table.get_rm_candidates(),
+        self._rm_number: str = rm_number
+        """str - 初期表示背番号"""
+        self._model_name: str = model_name
+        """str - 初期表示型番"""
+        self._serial_number: str = serial_number
+        """str - 初期表示シリアル番号"""
+        self.cmb_rm_number: ttk.Combobox
+        """ttk.Combobox - R指定背番号選択コンボボックス"""
+        self.ent_model_name: ttk.Entry
+        """ttk.Entry - 型番入力テキストボックス"""
+        self.ent_serial: ttk.Entry
+        """ttk.Entry - シリアル番号入力テキストボックス"""
+        self.btn_delete: ttk.Button
+        """ttk.Button - 明細行削除ボタン"""
+    #endregion
+
+    #region Public Methods
+    def build_ui(self) -> None:
+        """
+        Summary:
+            明細行のUIを構築・配置します。
+        Description:
+            1行分のウィジェットを生成・初期化し、親テーブルのグリッド行（column 1〜4）に配置します。
+            削除ボタン押下時のコマンドとして自身の delete メソッドを設定します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.cmb_rm_number = ttk.Combobox(
+            self.table.frm_rows,
+            values=self.table.get_rm_candidates(),
             postcommand=self._on_rm_postcommand,
         )
-        """ttk.Combobox - R指定背番号選択コンボボックス"""
-        self.ent_model_name: ttk.Entry = ttk.Entry(table.frm_rows)
-        """ttk.Entry - 型番入力テキストボックス"""
-        self.ent_serial: ttk.Entry = ttk.Entry(table.frm_rows)
-        """ttk.Entry - シリアル番号入力テキストボックス"""
-        self.btn_delete: ttk.Button = ttk.Button(
-            table.frm_rows,
+        self.ent_model_name = ttk.Entry(self.table.frm_rows)
+        self.ent_serial = ttk.Entry(self.table.frm_rows)
+        self.btn_delete = ttk.Button(
+            self.table.frm_rows,
             text="削除",
             width=6,
             command=self.delete,
         )
-        """ttk.Button - 明細行削除ボタン"""
 
-        self.cmb_rm_number.set(rm_number)
-        self.ent_model_name.insert(0, model_name)
-        self.ent_serial.insert(0, serial_number)
+        self.cmb_rm_number.set(self._rm_number)
+        self.ent_model_name.insert(0, self._model_name)
+        self.ent_serial.insert(0, self._serial_number)
 
-        self.cmb_rm_number.grid(row=current_row, column=0, sticky="ew", padx=2, pady=2)
-        self.ent_model_name.grid(row=current_row, column=1, sticky="ew", padx=2, pady=2)
-        self.ent_serial.grid(row=current_row, column=2, sticky="ew", padx=2, pady=2)
-        self.btn_delete.grid(row=current_row, column=3, sticky="ew", padx=2, pady=2)
+        self.cmb_rm_number.grid(row=self.current_row, column=1, sticky="ew", padx=2, pady=2)
+        self.ent_model_name.grid(row=self.current_row, column=2, sticky="ew", padx=2, pady=2)
+        self.ent_serial.grid(row=self.current_row, column=3, sticky="ew", padx=2, pady=2)
+        self.btn_delete.grid(row=self.current_row, column=4, sticky="ew", padx=2, pady=2)
 
         self.cmb_rm_number.bind("<KeyRelease>", self._on_rm_key_release)
         self.cmb_rm_number.bind("<<ComboboxSelected>>", self._on_rm_selected)
         self.cmb_rm_number.bind("<Button-1>", self._on_rm_button_press)
-    #endregion
 
-    #region Public Methods
     def delete(self) -> None:
         """
         Summary:
@@ -399,41 +440,6 @@ class FwsViewComponentChatTemplateOnsiteSpareRow:
     #endregion
 
     #region Private Methods
-    def _filter_combobox(self, combobox: ttk.Combobox, candidates: list[str]) -> None:
-        """
-        Summary:
-            指定コンボボックスの選択肢を現在の入力文字列で曖昧検索（部分一致）絞り込みします。
-        Description:
-            入力文字列の前後の空白を除去して小文字化し、候補リストから大文字小文字を無視した部分一致で
-            絞り込んだ結果をコンボボックスの選択肢（values）へ設定します。
-        Args:
-            combobox: ttk.Combobox - 絞り込み対象のコンボボックス。
-            candidates: list[str] - 絞り込み元の全候補文字列リスト。
-        Returns:
-            None - 戻り値なし。
-        """
-        norm_key: str = str(combobox.get()).strip().lower()
-        filtered: list[str] = [item for item in candidates if norm_key in item.lower()]
-        combobox.configure(values=filtered)
-
-    def _refresh_rm_dropdown_values(self) -> None:
-        """
-        Summary:
-            最新の優先順候補リストを取得して背番号コンボボックスの選択肢を更新します。
-        Description:
-            入力値が候補と完全一致する場合は最新の全候補を、それ以外は部分一致（空文字時は全件一致）で絞り込んだ候補を設定します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        candidates: list[str] = self.table.get_rm_candidates()
-        current_text: str = str(self.cmb_rm_number.get()).strip()
-        if current_text in candidates:
-            self.cmb_rm_number.configure(values=candidates)
-        else:
-            self._filter_combobox(self.cmb_rm_number, candidates)
-
     def _on_rm_postcommand(self) -> None:
         """
         Summary:
@@ -445,7 +451,10 @@ class FwsViewComponentChatTemplateOnsiteSpareRow:
         Returns:
             None - 戻り値なし。
         """
-        self._refresh_rm_dropdown_values()
+        self.table.refresh_dropdown_values(
+            self.cmb_rm_number,
+            self.table.get_rm_candidates(),
+        )
 
     def _on_rm_button_press(self, event: tk.Event) -> None:
         """
@@ -458,7 +467,10 @@ class FwsViewComponentChatTemplateOnsiteSpareRow:
         Returns:
             None - 戻り値なし。
         """
-        self._refresh_rm_dropdown_values()
+        self.table.refresh_dropdown_values(
+            self.cmb_rm_number,
+            self.table.get_rm_candidates(),
+        )
 
     def _on_rm_key_release(self, event: tk.Event) -> None:
         """
@@ -471,7 +483,10 @@ class FwsViewComponentChatTemplateOnsiteSpareRow:
         Returns:
             None - 戻り値なし。
         """
-        self._filter_combobox(self.cmb_rm_number, self.table.get_rm_candidates())
+        self.table.filter_combobox(
+            self.cmb_rm_number,
+            self.table.get_rm_candidates(),
+        )
 
     def _on_rm_selected(self, event: tk.Event) -> None:
         """

@@ -9,7 +9,7 @@ Attachment:
 """
 
 #region constants
-APP_VERSION: str = "1.14.0.0"
+APP_VERSION: str = "1.16.0.0"
 """str - アプリケーション/ライブラリバージョン"""
 
 LIB_VERSION: str = APP_VERSION

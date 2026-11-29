@@ -26,22 +26,6 @@ CREATE TABLE IF NOT EXISTS fws_mst_r.mst_task_templates (
     updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime'))
 );
 
--- タスクチェックリストテンプレートマスタテーブル
-CREATE TABLE IF NOT EXISTS fws_mst_r.mst_task_checklist_templates (
-    checklist_template_id TEXT PRIMARY KEY,
-    task_template_id TEXT NOT NULL,
-    category_name TEXT NOT NULL,
-    task_name TEXT NOT NULL,
-    item_seq INTEGER NOT NULL,
-    title TEXT NOT NULL DEFAULT '',
-    display_text TEXT NOT NULL,
-    append_text TEXT NOT NULL,
-    extra_builder TEXT NOT NULL DEFAULT '',
-    extra_data TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
-    updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime'))
-);
-
 -- 交換パーツマスタテーブル
 CREATE TABLE IF NOT EXISTS fws_mst_r.mst_parts (
     part_id TEXT PRIMARY KEY,
@@ -117,77 +101,45 @@ CREATE TABLE IF NOT EXISTS ticket_timeline_tasks (
     task_time TEXT NOT NULL DEFAULT '',
     memo TEXT NOT NULL DEFAULT '',
     is_completed INTEGER NOT NULL DEFAULT 0,
+    state_data TEXT NOT NULL DEFAULT '{}',
     is_deleted INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
     updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
     PRIMARY KEY (ticket_number, prefecture, building_name, revision, item_number)
 );
 
--- チケット時系列タスクチェックリスト状態テーブル（世代管理・複合PK）
-CREATE TABLE IF NOT EXISTS ticket_timeline_task_checklists (
-    ticket_number TEXT NOT NULL,
-    prefecture TEXT NOT NULL,
-    building_name TEXT NOT NULL,
-    revision INTEGER NOT NULL DEFAULT 1,
-    task_item_number INTEGER NOT NULL DEFAULT 0,
-    item_seq INTEGER NOT NULL DEFAULT 0,
-    checklist_template_id TEXT NOT NULL DEFAULT '',
-    extra_builder TEXT NOT NULL DEFAULT '',
-    extra_data TEXT NOT NULL DEFAULT '',
-    title TEXT NOT NULL DEFAULT '',
-    display_text TEXT NOT NULL DEFAULT '',
-    append_text TEXT NOT NULL DEFAULT '',
-    is_checked INTEGER NOT NULL DEFAULT 0,
-    is_skip INTEGER NOT NULL DEFAULT 0,
-    is_deleted INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
-    updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
-    PRIMARY KEY (ticket_number, prefecture, building_name, revision, task_item_number, item_seq)
-);
-
--- チケット交換予定パーツ情報テーブル（世代管理・リスト順序インデックスPK）
+-- チケット交換予定パーツ情報テーブル（世代管理・複合PK）
 CREATE TABLE IF NOT EXISTS ticket_planned_parts (
     ticket_number TEXT NOT NULL,
     prefecture TEXT NOT NULL,
     building_name TEXT NOT NULL,
     revision INTEGER NOT NULL DEFAULT 1,
+    device_item_number INTEGER NOT NULL DEFAULT 0,
     item_number INTEGER NOT NULL DEFAULT 0,
-    hostname TEXT NOT NULL DEFAULT '',
     part_name TEXT NOT NULL DEFAULT '',
     serial_number TEXT NOT NULL DEFAULT '',
+    manual_file_name TEXT NOT NULL DEFAULT '',
     is_deleted INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
     updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
-    PRIMARY KEY (ticket_number, prefecture, building_name, revision, item_number)
+    PRIMARY KEY (ticket_number, prefecture, building_name, revision, device_item_number, item_number)
 );
 
--- チケットR指定予備品情報テーブル（世代管理・リスト順序インデックスPK）
+-- チケット指定予備品情報テーブル（世代管理・複合PK）
 CREATE TABLE IF NOT EXISTS ticket_r_spares (
     ticket_number TEXT NOT NULL,
     prefecture TEXT NOT NULL,
     building_name TEXT NOT NULL,
     revision INTEGER NOT NULL DEFAULT 1,
+    device_item_number INTEGER NOT NULL DEFAULT 0,
+    planned_part_item_number INTEGER NOT NULL DEFAULT 0,
     item_number INTEGER NOT NULL DEFAULT 0,
     rm_number TEXT NOT NULL DEFAULT '',
+    model_name TEXT NOT NULL DEFAULT '',
     is_deleted INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
     updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
-    PRIMARY KEY (ticket_number, prefecture, building_name, revision, item_number)
-);
-
--- チケットR指定予備品互換品情報テーブル（世代管理・複合PK）
-CREATE TABLE IF NOT EXISTS ticket_r_spare_compats (
-    ticket_number TEXT NOT NULL,
-    prefecture TEXT NOT NULL,
-    building_name TEXT NOT NULL,
-    revision INTEGER NOT NULL DEFAULT 1,
-    r_spare_item_number INTEGER NOT NULL DEFAULT 0,
-    item_number INTEGER NOT NULL DEFAULT 0,
-    compat_rm_number TEXT NOT NULL DEFAULT '',
-    is_deleted INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
-    updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
-    PRIMARY KEY (ticket_number, prefecture, building_name, revision, r_spare_item_number, item_number)
+    PRIMARY KEY (ticket_number, prefecture, building_name, revision, device_item_number, planned_part_item_number, item_number)
 );
 
 -- チケットオンサイト報告予備品情報テーブル（世代管理・リスト順序インデックスPK）
@@ -206,17 +158,18 @@ CREATE TABLE IF NOT EXISTS ticket_onsite_spares (
     PRIMARY KEY (ticket_number, prefecture, building_name, revision, item_number)
 );
 
--- チケットオンサイト報告連絡先（電話番号）情報テーブル（世代管理・複合PK）
+-- チケットオンサイト報告連絡先（電話番号）情報テーブル（世代管理・リスト順序インデックスPK）
 CREATE TABLE IF NOT EXISTS ticket_onsite_contacts (
     ticket_number TEXT NOT NULL,
     prefecture TEXT NOT NULL,
     building_name TEXT NOT NULL,
     revision INTEGER NOT NULL DEFAULT 1,
+    item_number INTEGER NOT NULL DEFAULT 0,
     phone_number TEXT NOT NULL DEFAULT '',
     is_deleted INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
     updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
-    PRIMARY KEY (ticket_number, prefecture, building_name, revision)
+    PRIMARY KEY (ticket_number, prefecture, building_name, revision, item_number)
 );
 
 -- チケットオンサイト報告所属情報テーブル（世代管理・リスト順序インデックスPK）

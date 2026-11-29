@@ -1,14 +1,13 @@
 """
 Summary:
-    チケットR指定予備品情報エンティティモジュール。
+    チケット指定予備品情報エンティティモジュール。
 Description:
-    データベースの ticket_r_spares テーブル（親テーブル）および ticket_r_spare_compats テーブル（互換品）の
-    集約構造に対応するデータ構造を提供します。
+    データベースの ticket_r_spares テーブルの1レコードに対応するデータ構造を提供します。
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 """
 #region imports
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 #endregion
 
 #region classes
@@ -16,9 +15,9 @@ from dataclasses import dataclass, field
 class FwsEntityChatTemplateTicketRSpare:
     """
     Summary:
-        チケットR指定予備品情報エンティティクラス。
+        チケット指定予備品情報エンティティクラス。
     Description:
-        データベースの ticket_r_spares テーブルおよび配下の互換品リスト構造（親背番号単位）を保持します。
+        データベースの ticket_r_spares テーブルの1レコード構造（交換予定パーツ配下の背番号・型番）を保持します。
     """
 
     ticket_number: str = ""
@@ -29,12 +28,16 @@ class FwsEntityChatTemplateTicketRSpare:
     """str - 物件名"""
     revision: int = 1
     """int - リビジョン番号（世代管理）"""
+    device_item_number: int = 0
+    """int - 親機器明細のリストインデックス（0始まり）"""
+    planned_part_item_number: int = 0
+    """int - 親交換予定パーツのリストインデックス（0始まり）"""
     item_number: int = 0
     """int - リストインデックス（0始まり）"""
     rm_number: str = ""
     """str - 背番号"""
-    compats: list[str] = field(default_factory=list)
-    """list[str] - 互換背番号のリスト"""
+    model_name: str = ""
+    """str - 型番"""
     is_deleted: int = 0
     """int - 論理削除フラグ（0: 有効, 1: 削除済み）"""
     created_at: str = ""

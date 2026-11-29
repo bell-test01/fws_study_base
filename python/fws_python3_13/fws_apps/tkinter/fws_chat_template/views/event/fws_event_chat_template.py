@@ -10,9 +10,7 @@ Attachment:
     docs_fws_chat_template/implementation_plan.md
 """
 #region imports
-import json
 import tkinter as tk
-from datetime                                                   import datetime
 from pathlib                                                    import Path
 from typing                                                     import Any
 from fws_lib.tkinter.util                                       import fws_util_lib_style, fws_util_lib_window
@@ -48,6 +46,8 @@ class FwsEventChatTemplate:
         """
         self._fws_view_chat_template_obj: fws_view_chat_template.FwsViewChatTemplate = fws_view_chat_template.FwsViewChatTemplate()
         """fws_view_chat_template.FwsViewChatTemplate - メイン画面ビューインスタンス"""
+        self._fws_view_chat_template_obj.build_ui()
+
 
         self._fws_logic_chat_template_obj: fws_logic_chat_template.FwsLogicChatTemplate = fws_logic_chat_template.FwsLogicChatTemplate()
         """fws_logic_chat_template.FwsLogicChatTemplate - メイン画面ロジックインスタンス"""
@@ -76,13 +76,14 @@ class FwsEventChatTemplate:
 
         # 交換パーツマスタデータをDBから取得してテーブルコンポーネントへ設定
         part_names: list[str] = self._fws_logic_chat_template_obj.get_part_names()
-        self._fws_view_chat_template_obj.tbl_planned_part.set_part_candidates(part_names)
+        self._fws_view_chat_template_obj.tbl_device.set_part_candidates(part_names)
 
         # R指定予備品マスタデータをDBから取得してテーブルコンポーネントへ設定
         r_spare_master_map: dict[str, dict[str, str]] = self._fws_logic_chat_template_obj.get_r_spare_masters()
-        self._fws_view_chat_template_obj.tbl_r_spare.set_rm_candidates(list(r_spare_master_map.keys()))
+        self._fws_view_chat_template_obj.tbl_device.set_r_spare_master_map(r_spare_master_map)
         self._fws_view_chat_template_obj.tbl_onsite_spare.set_master_map(r_spare_master_map)
 
+        
         self._bind_events()
         self._load_initial_display()
 
@@ -91,7 +92,7 @@ class FwsEventChatTemplate:
         Summary:
             画面イベントのバインドを行います。
         Description:
-            最前面固定チェックボックス切り替え、透過度スライダー変更、機器情報操作、交換予定パーツ操作、
+            最前面固定チェックボックス切り替え、透過度スライダー変更、機器情報操作、
             チケット情報確定・曖昧検索、時系列作業分類選択、メニュー項目ダブルクリック、およびウィンドウ終了イベントを設定します。
         Args:
             なし
@@ -106,17 +107,11 @@ class FwsEventChatTemplate:
         self._fws_view_chat_template_obj.tbl_device.set_callbacks(
             device_docs_provider=self._get_device_docs,
             on_folder_click=self.txt_device_folder_click,
-            on_file_double_click=self.trv_checksheet_files_double_click,
-        )
-
-        # 交換予定パーツリストイベント
-        self._fws_view_chat_template_obj.tbl_planned_part.set_callbacks(
-            host_provider=self._get_device_hostnames,
         )
 
         # オンサイト報告予備品管理イベント
         self._fws_view_chat_template_obj.tbl_onsite_spare.set_callbacks(
-            ticket_rm_provider=self._fws_view_chat_template_obj.tbl_r_spare.get_data,
+            ticket_rm_provider=self._get_specified_spares_records,
         )
 
         # チケット基本情報・Descriptionイベント
@@ -162,14 +157,12 @@ class FwsEventChatTemplate:
         self._fws_view_chat_template_obj.blk_timeline.set_callbacks(
             on_refresh_sort=self.btn_refresh_sort_click,
             on_delete=self._on_card_deleted,
-            on_check_change=self._on_checklist_changed,
-            on_skip_change=self._on_checklist_skip_changed,
-            on_extra_change=self._on_extra_data_changed,
+            on_state_change=self._on_card_state_change,
             on_memo_change=self._on_memo_changed,
             on_complete_change=self._on_card_complete_changed,
             on_reorder=self._on_cards_reordered,
             device_provider=self._get_device_records,
-            planned_part_provider=self._fws_view_chat_template_obj.tbl_planned_part.get_data,
+            planned_part_provider=self._get_planned_parts_records,
             onsite_spare_provider=self._fws_view_chat_template_obj.tbl_onsite_spare.get_data,
             device_docs_provider=self._get_device_docs,
             on_folder_click=self.txt_device_folder_click,
@@ -306,7 +299,7 @@ class FwsEventChatTemplate:
         Description:
             チケット番号・県域・ビル名の特定状態およびキーロック状態を検証し、未特定・未ロックの場合は
             エラーメッセージを表示してタスクカードの追加をブロックします。
-            特定・ロック済みの場合はLogic層経由で新規タスクおよびチェックリストを即時DB登録（オートセーブ）し、
+            特定・ロック済みの場合はLogic層経由で新規タスクを即時DB登録（オートセーブ）し、
             時系列ブロックコンポーネント（blk_timeline）に新しいタスクカードを追加します。
         Args:
             event: Any - ダブルクリックイベントオブジェクト（省略時はNone）。
@@ -386,7 +379,7 @@ class FwsEventChatTemplate:
             task_name=task_data["task_name"],
             task_template_id=task_data["task_template_id"],
             item_number=task_data["item_number"],
-            checklist_items=task_data["check_items"],
+            state_data=task_data["state_data"],
             memo=task_data["memo"],
             insert_after_card=selected_card,
         )
@@ -523,7 +516,7 @@ class FwsEventChatTemplate:
         Description:
             チケット番号、県域、ビル名を取得し、確認ダイアログで「はい」が選択された場合に
             Logic層経由でチケット基本情報および全関連テーブル（Description、機器明細、交換予定パーツ、
-            R指定予備品、オンサイト報告予備品、オンサイト報告連絡先・所属・保守員、時系列タスク・チェックリスト）を論理削除します。
+            指定予備品、オンサイト報告予備品、オンサイト報告連絡先・所属・保守員、時系列タスク）を論理削除します。
             削除後はロック解除および画面クリア、過去オンサイト報告所属・保守員履歴候補の更新、ステータスバー更新を行います。
         Args:
             なし
@@ -584,7 +577,7 @@ class FwsEventChatTemplate:
             ロック解除ボタン押下時のイベント処理を行います。
         Description:
             キー入力コンボボックスのロックを解除して活性化し、
-            チケット番号・県域・ビル名、Description、機器情報、交換予定パーツ、R指定予備品、
+            チケット番号・県域・ビル名、Description、機器情報（交換予定パーツ・指定予備品含む）、
             オンサイト報告予備品、オンサイト報告保守員、時系列タスクの全要素を初期状態へクリアします。
             全チケット基本情報の候補リストを再取得して初期化します。
         Args:
@@ -602,8 +595,6 @@ class FwsEventChatTemplate:
         self._update_all_candidates()
         self._fws_view_chat_template_obj.blk_desc.clear_text()
         self._fws_view_chat_template_obj.tbl_device.clear_rows()
-        self._fws_view_chat_template_obj.tbl_planned_part.clear_rows()
-        self._fws_view_chat_template_obj.tbl_r_spare.clear_all()
         self._fws_view_chat_template_obj.tbl_onsite_spare.clear_rows()
         self._fws_view_chat_template_obj.tbl_onsite_engineer.clear_all()
         self._fws_view_chat_template_obj.blk_timeline.clear_cards()
@@ -618,7 +609,7 @@ class FwsEventChatTemplate:
             左ペイン統一保存ボタン押下時のイベント処理を行います。
         Description:
             チケットキー3項目（チケット番号・県域・ビル名）の必須入力チェックを行った上で、
-            左ペイン全6セクションの入力値を収集し、Logic層経由でデータベースへ一括保存します。
+            左ペイン全4セクションの入力値を収集し、Logic層経由でデータベースへ一括保存します。
             保存後はキー入力のロック、チケット候補リストの更新、過去オンサイト報告所属・保守員履歴の更新、
             およびステータスバーの更新を行います。
         Args:
@@ -640,9 +631,7 @@ class FwsEventChatTemplate:
             return
 
         description: str = self._fws_view_chat_template_obj.blk_desc.get_text()
-        devices_data: list[dict[str, str]] = self._fws_view_chat_template_obj.tbl_device.get_data()
-        planned_parts_data: list[dict[str, str]] = self._fws_view_chat_template_obj.tbl_planned_part.get_data()
-        r_spares_data: list[dict[str, Any]] = self._fws_view_chat_template_obj.tbl_r_spare.get_data()
+        devices_data: list[dict[str, Any]] = self._fws_view_chat_template_obj.tbl_device.get_data()
         onsite_spares_data: list[dict[str, str]] = self._fws_view_chat_template_obj.tbl_onsite_spare.get_data()
         onsite_data: dict[str, Any] = self._fws_view_chat_template_obj.tbl_onsite_engineer.get_data()
 
@@ -652,8 +641,6 @@ class FwsEventChatTemplate:
             building_name=building_name,
             description=description,
             devices_data=devices_data,
-            planned_parts_data=planned_parts_data,
-            r_spares_data=r_spares_data,
             onsite_spares_data=onsite_spares_data,
             onsite_data=onsite_data,
         )
@@ -661,6 +648,7 @@ class FwsEventChatTemplate:
         self._update_ticket_links(ticket_number, prefecture)
         self._update_all_candidates()
         self._refresh_onsite_engineer_history()
+        self._fws_view_chat_template_obj.blk_timeline.refresh_dynamic_parts()
         self._set_status_msg(
             fws_const_chat_template.get_message(
                 fws_const_chat_template.MSG_INFO_ACTION_TARGET_DONE,
@@ -915,7 +903,7 @@ class FwsEventChatTemplate:
     def txt_device_folder_click(self, folder_paths: list[str], title: str, message: str) -> None:
         """
         Summary:
-            機器行の手順書・チェックシートフォルダハイパーリンククリック時のイベント処理を行います。
+            機器行の手順書および時系列チェックシートのフォルダハイパーリンククリック時のイベント処理を行います。
         Description:
             対象フォルダ候補が1件のみの場合は直接エクスプローラーで開き、
             複数件存在する場合は指定タイトル・メッセージで候補選択ダイアログを表示して選択されたフォルダを開きます。
@@ -926,7 +914,7 @@ class FwsEventChatTemplate:
         Returns:
             None - 戻り値なし。
         UserAction:
-            機器行の手順書またはチェックシートリンククリック（短押し） - 単一候補時は直接、複数候補時は選択ダイアログで指定したフォルダがエクスプローラーで開く。
+            手順書またはチェックシートのフォルダリンククリック（短押し） - 単一候補時は直接、複数候補時は選択ダイアログで指定したフォルダがエクスプローラーで開く。
         """
         self._open_folder_candidates(folder_paths, title, message)
 
@@ -1128,7 +1116,7 @@ class FwsEventChatTemplate:
     def _load_ticket_data(self, ticket_number: str, prefecture: str, building_name: str) -> None:
         """
         Summary:
-            指定された複合キーのチケット情報、機器明細、交換予定パーツ、R指定予備品、オンサイト報告予備品、オンサイト報告保守員および時系列タスクを読み込み画面に反映します。
+            指定された複合キーのチケット情報、機器明細（交換予定パーツ・指定予備品含む）、オンサイト報告予備品、オンサイト報告保守員および時系列タスクを読み込み画面に反映します。
         Description:
             まずチケット基本情報を取得し、未登録の場合は現在の入力内容を保持したままステータスバーのみ更新して終了します。
             既存チケットが存在する場合は関連する全情報を取得して画面へ反映し、入力キーをロックします。
@@ -1157,19 +1145,7 @@ class FwsEventChatTemplate:
             return
 
         revision: int = int(ticket_data["revision"])
-        devices: list[dict[str, str]] = self._fws_logic_chat_template_obj.get_ticket_devices(
-            ticket_number,
-            prefecture,
-            building_name,
-            revision,
-        )
-        planned_parts: list[dict[str, str]] = self._fws_logic_chat_template_obj.get_ticket_planned_parts(
-            ticket_number,
-            prefecture,
-            building_name,
-            revision,
-        )
-        r_spares: list[dict[str, Any]] = self._fws_logic_chat_template_obj.get_ticket_r_spares(
+        devices: list[dict[str, Any]] = self._fws_logic_chat_template_obj.get_ticket_devices(
             ticket_number,
             prefecture,
             building_name,
@@ -1196,8 +1172,6 @@ class FwsEventChatTemplate:
 
         self._fws_view_chat_template_obj.blk_desc.set_text(ticket_data["description"])
         self._fws_view_chat_template_obj.tbl_device.set_data(devices)
-        self._fws_view_chat_template_obj.tbl_planned_part.set_data(planned_parts)
-        self._fws_view_chat_template_obj.tbl_r_spare.set_data(r_spares)
         self._fws_view_chat_template_obj.tbl_onsite_spare.set_data(onsite_spares)
         self._fws_view_chat_template_obj.tbl_onsite_engineer.set_data(onsite_info)
         self._fws_view_chat_template_obj.blk_timeline.set_cards_data(timeline_data)
@@ -1235,7 +1209,7 @@ class FwsEventChatTemplate:
         Summary:
             時系列タスクカード削除時のイベント処理を行います。
         Description:
-            Logic層経由で該当タスクおよび紐づくチェックリストをDBから即時論理削除します。
+            Logic層経由で該当タスクをDBから即時論理削除します。
         Args:
             card: fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard - 削除対象カード。
         Returns:
@@ -1261,125 +1235,31 @@ class FwsEventChatTemplate:
             )
 
     @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def _on_checklist_changed(
+    def _on_card_state_change(
         self,
         card: fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard,
-        item_seq: int,
-        is_checked: bool,
+        state_data: dict[str, Any],
     ) -> None:
         """
         Summary:
-            チェックリスト項目のチェック状態変更時のメモ自動追記およびオートセーブ処理を行います。
+            時系列タスクカード状態変更時のオートセーブ処理を行います。
         Description:
-            チェックON時は現在時刻付きの整形文言をメモ欄へ追記し、メモ本文およびextra_dataをDBへ即時更新します。
-            また、チェック状態（is_checked）もDBへ即時更新します。
+            チェック状態・スキップ状態・入力値が変更された際、Logic層経由で該当タスクの
+            state_data をDBへ即時更新します。
         Args:
             card: fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard - 対象カード。
-            item_seq: int - チェック項目連番。
-            is_checked: bool - チェック状態。
-        Returns:
-            None - 戻り値なし。
-        """
-        ticket_number, prefecture, building_name = self._get_ticket_keys()
-        if not (ticket_number and prefecture and building_name):
-            return
-
-        # 1. チェックON時: メモ自動追記およびDB即時更新
-        if is_checked:
-            now_time_str: str = datetime.now().strftime("%H:%M")
-            append_line: str = card.get_formatted_append_text(item_seq, now_time_str)
-            if append_line:
-                new_memo: str = card.append_memo_text(append_line)
-                self._fws_logic_chat_template_obj.update_timeline_task_memo(
-                    ticket_number=ticket_number,
-                    prefecture=prefecture,
-                    building_name=building_name,
-                    item_number=card.item_number,
-                    memo=new_memo,
-                )
-            # 補足UIが存在する場合はその入力値も即時オートセーブ
-            chk_info = card.get_check_item(item_seq)
-            if chk_info and chk_info.get("extra_ui"):
-                extra_data_dict = chk_info["extra_ui"].get_data()
-                extra_data_json = json.dumps(extra_data_dict, ensure_ascii=False) if extra_data_dict else ""
-                self._fws_logic_chat_template_obj.update_timeline_checklist_extra_data(
-                    ticket_number=ticket_number,
-                    prefecture=prefecture,
-                    building_name=building_name,
-                    task_item_number=card.item_number,
-                    item_seq=item_seq,
-                    extra_data=extra_data_json,
-                )
-
-        # 2. チェック状態のDB即時更新
-        self._fws_logic_chat_template_obj.update_timeline_checklist_status(
-            ticket_number=ticket_number,
-            prefecture=prefecture,
-            building_name=building_name,
-            task_item_number=card.item_number,
-            item_seq=item_seq,
-            is_checked=1 if is_checked else 0,
-        )
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def _on_checklist_skip_changed(
-        self,
-        card: fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard,
-        item_seq: int,
-        is_skip: bool,
-    ) -> None:
-        """
-        Summary:
-            チェックリスト項目のスキップ状態変更時のオートセーブ処理を行います。
-        Description:
-            Logic層経由で該当チェック項目の is_skip をDBへ即時更新します。
-        Args:
-            card: fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard - 対象カード。
-            item_seq: int - チェック項目連番。
-            is_skip: bool - スキップ状態。
+            state_data: dict[str, Any] - カード状態辞書。
         Returns:
             None - 戻り値なし。
         """
         ticket_number, prefecture, building_name = self._get_ticket_keys()
         if ticket_number and prefecture and building_name:
-            self._fws_logic_chat_template_obj.update_timeline_checklist_skip_status(
+            self._fws_logic_chat_template_obj.update_timeline_task_state(
                 ticket_number=ticket_number,
                 prefecture=prefecture,
                 building_name=building_name,
-                task_item_number=card.item_number,
-                item_seq=item_seq,
-                is_skip=1 if is_skip else 0,
-            )
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def _on_extra_data_changed(
-        self,
-        card: fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard,
-        item_seq: int,
-        extra_data: dict[str, Any],
-    ) -> None:
-        """
-        Summary:
-            チェックリスト補足UIの入力値変更（FocusOut）時のオートセーブ処理を行います。
-        Description:
-            補足UIからフォーカスが離脱した際に、最新の入力値辞書をJSON文字列化してDBへ即時更新します。
-        Args:
-            card: fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard - 対象カード。
-            item_seq: int - チェック項目連番。
-            extra_data: dict[str, Any] - 補足UI入力データ辞書。
-        Returns:
-            None - 戻り値なし。
-        """
-        ticket_number, prefecture, building_name = self._get_ticket_keys()
-        if ticket_number and prefecture and building_name:
-            extra_json: str = json.dumps(extra_data, ensure_ascii=False) if extra_data else ""
-            self._fws_logic_chat_template_obj.update_timeline_checklist_extra_data(
-                ticket_number=ticket_number,
-                prefecture=prefecture,
-                building_name=building_name,
-                task_item_number=card.item_number,
-                item_seq=item_seq,
-                extra_data=extra_json,
+                item_number=card.item_number,
+                state_data=state_data,
             )
 
     @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
@@ -1609,36 +1489,50 @@ class FwsEventChatTemplate:
             self._fws_view_chat_template_obj.cmb_building_name.get().strip(),
         )
 
-    def _get_device_records(self) -> list[dict[str, str]]:
+    def _get_device_records(self) -> list[dict[str, Any]]:
         """
         Summary:
-            左ペイン機器テーブルから入力済み全行の明細データを取得します。
+            左ペイン機器テーブルから入力済み全行の明細データ（交換予定パーツ含む）を取得します。
         Description:
             機器テーブルの get_data を呼び出し、入力済み明細行の辞書リストを返却します。
         Args:
             なし
         Returns:
-            list[dict[str, str]] - 明細行データ辞書リスト。
+            list[dict[str, Any]] - 明細行データ辞書リスト。
         """
         return self._fws_view_chat_template_obj.tbl_device.get_data()
 
-    def _get_device_hostnames(self) -> list[str]:
+    def _get_planned_parts_records(self) -> list[dict[str, Any]]:
         """
         Summary:
-            左ペイン機器テーブルから入力済みホスト名の一意・昇順ソート済み一覧を取得します。
+            左ペイン機器テーブル配下の全交換予定パーツ明細データをフラットに集約して取得します。
         Description:
-            機器テーブルの get_data を呼び出し、空文字を除外した一意のホスト名リストを昇順ソートして返却します。
+            全機器行の planned_parts リストを走査し、交換予定パーツ明細辞書のフラットなリストとして返却します。
         Args:
             なし
         Returns:
-            list[str] - 空文字除外・一意・昇順ソート済みホスト名リスト。
+            list[dict[str, Any]] - 集約された交換予定パーツ明細データ辞書リスト。
         """
-        hostnames: set[str] = {
-            record["hostname"]
-            for record in self._get_device_records()
-            if record["hostname"]
-        }
-        return sorted(hostnames)
+        planned_parts: list[dict[str, Any]] = []
+        for device in self._get_device_records():
+            planned_parts.extend(device.get("planned_parts", []))
+        return planned_parts
+
+    def _get_specified_spares_records(self) -> list[dict[str, str]]:
+        """
+        Summary:
+            左ペイン機器情報配下の全交換予定パーツに紐づく指定予備品データをフラットに集約して取得します。
+        Description:
+            全交換予定パーツの r_spares リストを走査し、指定予備品明細辞書のフラットなリストとして返却します。
+        Args:
+            なし
+        Returns:
+            list[dict[str, str]] - 集約された指定予備品明細データ辞書リスト。
+        """
+        specified_spares: list[dict[str, str]] = []
+        for part in self._get_planned_parts_records():
+            specified_spares.extend(part.get("r_spares", []))
+        return specified_spares
 
     def _get_device_docs(self, model_name: str) -> dict[str, Any]:
         """

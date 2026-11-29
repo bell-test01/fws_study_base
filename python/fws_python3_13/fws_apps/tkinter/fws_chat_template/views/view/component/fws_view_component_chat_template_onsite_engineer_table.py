@@ -1,10 +1,12 @@
 """
 Summary:
-    オンサイト報告保守員情報（階層型：所属・保守員・共通電話）コンポーネントモジュール。
+    オンサイト報告保守員情報（階層型：所属・保守員・複数連絡先電話）コンポーネントモジュール。
 Description:
-    所属ブロックの追加・削除、配下保守員行の追加・削除、および共通電話番号入力を提供する
-    FwsViewComponentChatTemplateOnsiteEngineerTable、所属単位のコンテナ FwsViewComponentChatTemplateOnsiteAffiliationGroup、
-    および保守員明細行 FwsViewComponentChatTemplateOnsiteEngineerRow をトップダウン順で定義します。
+    所属グループの追加・削除、配下保守員行の追加・削除、および複数行の連絡先電話番号入力を提供する
+    FwsViewComponentChatTemplateOnsiteEngineerTable、所属単位のグリッド配置コンテナ
+    FwsViewComponentChatTemplateOnsiteAffiliationGroup、保守員明細行
+    FwsViewComponentChatTemplateOnsiteEngineerRow、および電話番号明細行
+    FwsViewComponentChatTemplateOnsitePhoneRow をトップダウン順で定義します。
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 """
@@ -22,8 +24,8 @@ class FwsViewComponentChatTemplateOnsiteEngineerTable(ttk.Frame):
     Summary:
         オンサイト報告保守員情報テーブルコンポーネントクラス。
     Description:
-        ttk.Frame を継承し、上部ツールバー（所属追加ボタン）、所属ブロックコンテナ、
-        および共通電話番号入力欄を一体化した自律型GUIコンポーネントを提供します。
+        ttk.Frame を継承し、上段の所属テーブルコンテナ（3列グリッド構成）および
+        下段の連絡先（電話）LabelFrame（3列グリッド構成）を一体化した自律型GUIコンポーネントを提供します。
     """
 
     #region Constructor
@@ -36,8 +38,8 @@ class FwsViewComponentChatTemplateOnsiteEngineerTable(ttk.Frame):
         Summary:
             コンストラクタ。
         Description:
-            オンサイト報告保守員情報コンポーネントの各ウィジェット（ツールバー、所属コンテナ、共通電話欄）を初期化します。
-            初期表示状態では所属ブロックは0件です。
+            基底フレームおよび内部状態変数を初期化します。
+            ウィジェットの生成・配置は build_ui() で行います。
         Args:
             parent: Any - 親ウィジェット。
             **kwargs: Any - ttk.Frame に渡す追加オプション。
@@ -45,73 +47,86 @@ class FwsViewComponentChatTemplateOnsiteEngineerTable(ttk.Frame):
             None - 戻り値なし。
         """
         super().__init__(parent, **kwargs)
+        self.frm_rows: ttk.Frame
+        """ttk.Frame - 所属テーブル配置コンテナフレーム"""
         self.btn_add_affiliation: ttk.Button
         """ttk.Button - 所属追加ボタン"""
-        self.frm_groups: ttk.Frame
-        """ttk.Frame - 所属ブロック配置コンテナフレーム"""
-        self.ent_phone_number: ttk.Entry
-        """ttk.Entry - 共通電話番号入力テキストボックス"""
+        self.frm_contacts: ttk.LabelFrame
+        """ttk.LabelFrame - 連絡先（電話）配置コンテナフレーム"""
+        self.btn_add_phone: ttk.Button
+        """ttk.Button - 電話追加ボタン"""
         self.groups: list[FwsViewComponentChatTemplateOnsiteAffiliationGroup] = []
-        """list[FwsViewComponentChatTemplateOnsiteAffiliationGroup] - 所属ブロックインスタンス保持リスト"""
+        """list[FwsViewComponentChatTemplateOnsiteAffiliationGroup] - 所属グループインスタンス保持リスト"""
+        self.phone_rows: list[FwsViewComponentChatTemplateOnsitePhoneRow] = []
+        """list[FwsViewComponentChatTemplateOnsitePhoneRow] - 電話番号明細行インスタンス保持リスト"""
         self.history_affiliations: list[str] = []
         """list[str] - 履歴登録済み所属名候補リスト"""
         self.history_members: list[dict[str, str]] = []
         """list[dict[str, str]] - 履歴登録済み所属別保守員情報リスト"""
+        self._row_counter: int = 1
+        """int - 所属グリッド行番号カウンタ"""
+        self._phone_row_counter: int = 1
+        """int - 電話番号グリッド行番号カウンタ"""
+    #endregion
 
-        self._init_layout()
-
-    def _init_layout(self) -> None:
+    #region Public Methods
+    def build_ui(self) -> None:
         """
         Summary:
-            レイアウト初期化を行います。
+            コンポーネントのUIを構築・配置します。
         Description:
-            上部ツールバー（所属追加）、セパレーター、所属ブロックコンテナ、セパレーター、
-            および共通「電話」欄を配置します。
+            上段に所属テーブルコンテナ（3列構成、Row 0 ヘッダー付き）、
+            下段に連絡先（電話）LabelFrame（3列構成、Row 0 ヘッダー付き）を配置します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        # 1. 上部ツールバー（所属追加ボタン）
-        frm_toolbar: ttk.Frame = ttk.Frame(self)
-        frm_toolbar.pack(side=tk.TOP, fill=tk.X, padx=3, pady=(2, 4))
+        # 1. 上段: 所属テーブルコンテナ（3列構成）
+        self.frm_rows = ttk.Frame(self)
+        self.frm_rows.pack(side=tk.TOP, fill=tk.X, padx=2, pady=2)
+        self.frm_rows.columnconfigure(0, weight=0)
+        self.frm_rows.columnconfigure(1, weight=1)
+        self.frm_rows.columnconfigure(2, weight=0)
+
         self.btn_add_affiliation = ttk.Button(
-            frm_toolbar,
+            self.frm_rows,
             text="所属追加",
             width=10,
             command=self.add_affiliation_group,
         )
-        self.btn_add_affiliation.pack(side=tk.LEFT)
+        self.btn_add_affiliation.grid(row=0, column=0, padx=2, pady=(0, 4))
+        lbl_hdr_affiliation: ttk.Label = ttk.Label(self.frm_rows, text="所属", anchor=tk.W)
+        lbl_hdr_affiliation.grid(row=0, column=1, sticky="ew", padx=2, pady=(0, 4))
+        lbl_hdr_aff_action: ttk.Label = ttk.Label(self.frm_rows, text="操作", anchor=tk.CENTER, width=6)
+        lbl_hdr_aff_action.grid(row=0, column=2, sticky="ew", padx=2, pady=(0, 4))
 
-        # 2. セパレーター
-        sep_top: ttk.Separator = ttk.Separator(self, orient=tk.HORIZONTAL)
-        sep_top.pack(side=tk.TOP, fill=tk.X, padx=3, pady=(2, 6))
+        # 2. 下段: 連絡先（電話）フレーム（3列構成）
+        self.frm_contacts = ttk.LabelFrame(self, text="連絡先（電話）", padding=4)
+        self.frm_contacts.pack(side=tk.TOP, fill=tk.X, padx=2, pady=(4, 2))
+        self.frm_contacts.columnconfigure(0, weight=0)
+        self.frm_contacts.columnconfigure(1, weight=1)
+        self.frm_contacts.columnconfigure(2, weight=0)
 
-        # 3. 所属ブロック配置コンテナ
-        self.frm_groups = ttk.Frame(self)
-        self.frm_groups.pack(side=tk.TOP, fill=tk.X, padx=2, pady=2)
+        self.btn_add_phone = ttk.Button(
+            self.frm_contacts,
+            text="電話追加",
+            width=10,
+            command=self.add_phone_row,
+        )
+        self.btn_add_phone.grid(row=0, column=0, padx=(0, 4), pady=(0, 4))
+        lbl_hdr_phone: ttk.Label = ttk.Label(self.frm_contacts, text="電話番号", anchor=tk.W)
+        lbl_hdr_phone.grid(row=0, column=1, sticky="ew", padx=2, pady=(0, 4))
+        lbl_hdr_phone_action: ttk.Label = ttk.Label(self.frm_contacts, text="操作", anchor=tk.CENTER, width=6)
+        lbl_hdr_phone_action.grid(row=0, column=2, sticky="ew", padx=2, pady=(0, 4))
 
-        # 4. セパレーター
-        sep_phone: ttk.Separator = ttk.Separator(self, orient=tk.HORIZONTAL)
-        sep_phone.pack(side=tk.TOP, fill=tk.X, padx=3, pady=(6, 4))
-
-        # 5. 共通「電話」欄
-        frm_phone: ttk.Frame = ttk.Frame(self)
-        frm_phone.pack(side=tk.TOP, fill=tk.X, padx=3, pady=(2, 4))
-        lbl_phone: ttk.Label = ttk.Label(frm_phone, text="電話", anchor=tk.W)
-        lbl_phone.pack(side=tk.TOP, anchor=tk.W, pady=(0, 2))
-        self.ent_phone_number = ttk.Entry(frm_phone)
-        self.ent_phone_number.pack(side=tk.TOP, fill=tk.X)
-    #endregion
-
-    #region Public Methods
     def set_history_data(self, history_data: dict[str, Any]) -> None:
         """
         Summary:
             過去所属・保守員履歴データを設定・更新します。
         Description:
             内部の history_affiliations および history_members を更新し、
-            表示中の全所属ブロックおよび配下保守員行の候補リストへ即座に反映します。
+            表示中の全所属グループおよび配下保守員行の候補リストへ即座に反映します。
         Args:
             history_data: dict[str, Any] - 履歴データ辞書（affiliations, members）。
         Returns:
@@ -216,34 +231,61 @@ class FwsViewComponentChatTemplateOnsiteEngineerTable(ttk.Frame):
     ) -> FwsViewComponentChatTemplateOnsiteAffiliationGroup:
         """
         Summary:
-            所属ブロックを1件追加します。
+            所属グループを1件追加します。
         Description:
-            FwsViewComponentChatTemplateOnsiteAffiliationGroup インスタンスを生成してコンテナに配置し、
-            所属ブロックリストへ登録してそのインスタンスを返却します。
+            FwsViewComponentChatTemplateOnsiteAffiliationGroup インスタンスを生成して所属テーブルグリッドに配置し、
+            行番号カウンタを2加算して所属グループリストへ登録し、そのインスタンスを返却します。
         Args:
             affiliation_name: str - 初期表示所属名（デフォルト ""）。
             members: list[dict[str, str]] | None - 配下に初期生成する保守員データ辞書リスト（デフォルト None）。
         Returns:
-            FwsViewComponentChatTemplateOnsiteAffiliationGroup - 生成された所属ブロックインスタンス。
+            FwsViewComponentChatTemplateOnsiteAffiliationGroup - 生成された所属グループインスタンス。
         """
         group: FwsViewComponentChatTemplateOnsiteAffiliationGroup = (
             FwsViewComponentChatTemplateOnsiteAffiliationGroup(
                 table=self,
+                current_row=self._row_counter,
                 affiliation_name=affiliation_name,
                 members=members,
             )
         )
-        group.pack(side=tk.TOP, fill=tk.X, pady=(2, 6))
+        group.build_ui()
+        self._row_counter += 2
         self.groups.append(group)
         return group
+
+    def add_phone_row(
+        self,
+        phone_number: str = "",
+    ) -> FwsViewComponentChatTemplateOnsitePhoneRow:
+        """
+        Summary:
+            電話番号明細行を1行追加します。
+        Description:
+            FwsViewComponentChatTemplateOnsitePhoneRow インスタンスを生成して連絡先（電話）グリッドに配置し、
+            行番号カウンタを1加算して電話番号明細行リストへ登録し、そのインスタンスを返却します。
+        Args:
+            phone_number: str - 初期表示電話番号（デフォルト ""）。
+        Returns:
+            FwsViewComponentChatTemplateOnsitePhoneRow - 生成された電話番号明細行インスタンス。
+        """
+        phone_row: FwsViewComponentChatTemplateOnsitePhoneRow = FwsViewComponentChatTemplateOnsitePhoneRow(
+            table=self,
+            current_row=self._phone_row_counter,
+            phone_number=phone_number,
+        )
+        phone_row.build_ui()
+        self._phone_row_counter += 1
+        self.phone_rows.append(phone_row)
+        return phone_row
 
     def clear_all(self) -> None:
         """
         Summary:
-            所属ブロックおよび共通電話番号をすべてクリアします。
+            所属グループおよび電話番号明細行をすべてクリアします。
         Description:
-            登録されている全所属ブロックの delete メソッドを呼び出してウィジェットを破棄し、
-            共通電話番号入力欄を空にします。
+            登録されている全所属グループおよび全電話番号明細行の delete メソッドを呼び出してウィジェットを破棄し、
+            各保持リストを空にします。
         Args:
             なし
         Returns:
@@ -252,22 +294,23 @@ class FwsViewComponentChatTemplateOnsiteEngineerTable(ttk.Frame):
         for group in list(self.groups):
             group.delete()
         self.groups.clear()
-        self.frm_groups.configure(height=1)
-        self.ent_phone_number.delete(0, tk.END)
+        for phone_row in list(self.phone_rows):
+            phone_row.delete()
+        self.phone_rows.clear()
 
     def get_data(self) -> dict[str, Any]:
         """
         Summary:
             オンサイト報告保守員情報の全入力データを取得します。
         Description:
-            共通電話番号および全所属ブロックの入力データを階層辞書形式で返却します。
+            電話番号明細行リストおよび全所属グループの入力データを辞書形式で返却します。
         Args:
             なし
         Returns:
-            dict[str, Any] - 入力データ辞書（phone_number, affiliations）。
+            dict[str, Any] - 入力データ辞書（phone_numbers, affiliations）。
         """
         return {
-            "phone_number": str(self.ent_phone_number.get()).strip(),
+            "phone_numbers": [row.get_data() for row in self.phone_rows],
             "affiliations": [group.get_data() for group in self.groups],
         }
 
@@ -276,17 +319,17 @@ class FwsViewComponentChatTemplateOnsiteEngineerTable(ttk.Frame):
         Summary:
             オンサイト報告保守員情報データを一括設定します。
         Description:
-            現在の全入力内容をクリアした上で共通電話番号を設定し、所属データがある場合は各所属ブロック・配下保守員行を再生成します。
-            所属データが空の場合は0件状態で表示します。
+            現在の全入力内容をクリアした上で、電話番号明細行および所属グループ・配下保守員行を再生成します。
+            データがない項目は0行状態で表示します。
         Args:
-            data: dict[str, Any] - 設定するオンサイト報告保守員情報辞書（phone_number, affiliations）。
+            data: dict[str, Any] - 設定するオンサイト報告保守員情報辞書（phone_numbers, affiliations）。
         Returns:
             None - 戻り値なし。
         """
         self.clear_all()
-        self.ent_phone_number.insert(0, str(data.get("phone_number", "")))
-        affiliations: list[dict[str, Any]] = list(data.get("affiliations", []))
-        for aff in affiliations:
+        for phone in data.get("phone_numbers", []):
+            self.add_phone_row(str(phone))
+        for aff in data.get("affiliations", []):
             self.add_affiliation_group(
                 affiliation_name=str(aff.get("affiliation_name", "")),
                 members=aff.get("members", []),
@@ -329,13 +372,13 @@ class FwsViewComponentChatTemplateOnsiteEngineerTable(ttk.Frame):
     #endregion
 
 
-class FwsViewComponentChatTemplateOnsiteAffiliationGroup(ttk.Frame):
+class FwsViewComponentChatTemplateOnsiteAffiliationGroup:
     """
     Summary:
-        オンサイト報告所属ブロックコンポーネントクラス。
+        オンサイト報告所属グループクラス。
     Description:
-        1つの所属（所属ラベル・所属コンボボックス・削除ボタン）と、1段インデント下げた枠線付き配下コンテナ内の
-        保守員追加ボタン・明細テーブル（保守員名・フリガナヘッダーおよび各行の入力欄・削除ボタン）を管理し、
+        親テーブルのグリッドへ直接配置される所属コンボボックス・削除ボタン、および2行目に配置される
+        保守員 LabelFrame（保守員追加ボタン・4列明細テーブル）を管理し、
         自身の破棄や履歴連動を自律的に行います。
     """
 
@@ -343,6 +386,7 @@ class FwsViewComponentChatTemplateOnsiteAffiliationGroup(ttk.Frame):
     def __init__(
         self,
         table: FwsViewComponentChatTemplateOnsiteEngineerTable,
+        current_row: int,
         affiliation_name: str = "",
         members: list[dict[str, str]] | None = None,
     ) -> None:
@@ -350,121 +394,87 @@ class FwsViewComponentChatTemplateOnsiteAffiliationGroup(ttk.Frame):
         Summary:
             コンストラクタ。
         Description:
-            所属ヘッダー行および1段インデントされた配下保守員エリアを生成・初期化します。
-            members が None の場合はデフォルトで保守員明細行を1行生成し、リストが渡された場合はその内容どおりに行を生成します。
+            親テーブルおよび初期表示値・配下保守員リストを保持します。
+            ウィジェットの生成・配置は build_ui() で行います。
         Args:
             table: FwsViewComponentChatTemplateOnsiteEngineerTable - 所属する親テーブルインスタンス。
+            current_row: int - グリッド配置先の先頭行番号。
             affiliation_name: str - 初期表示所属名（デフォルト ""）。
             members: list[dict[str, str]] | None - 配下に初期生成する保守員データ辞書リスト（デフォルト None）。
         Returns:
             None - 戻り値なし。
         """
-        super().__init__(table.frm_groups)
         self.table: FwsViewComponentChatTemplateOnsiteEngineerTable = table
         """FwsViewComponentChatTemplateOnsiteEngineerTable - 所属する親テーブルインスタンス"""
+        self.current_row: int = current_row
+        """int - 配置先のグリッド先頭行番号"""
+        self._affiliation_name: str = affiliation_name
+        """str - 初期表示所属名"""
+        self._members: list[dict[str, str]] = list(members) if members else []
+        """list[dict[str, str]] - 配下に初期生成する保守員データ辞書リスト"""
         self.cmb_affiliation: ttk.Combobox
         """ttk.Combobox - 所属名選択コンボボックス"""
         self.btn_delete: ttk.Button
-        """ttk.Button - 所属ブロック削除ボタン"""
+        """ttk.Button - 所属グループ削除ボタン"""
+        self.frm_members: ttk.LabelFrame
+        """ttk.LabelFrame - 配下保守員エリアフレーム"""
         self.btn_add_member: ttk.Button
         """ttk.Button - 保守員追加ボタン"""
-        self.frm_rows: ttk.Frame
-        """ttk.Frame - 配下保守員明細行配置テーブルコンテナフレーム"""
         self.rows: list[FwsViewComponentChatTemplateOnsiteEngineerRow] = []
         """list[FwsViewComponentChatTemplateOnsiteEngineerRow] - 配下保守員明細行リスト"""
         self._row_counter: int = 1
         """int - 配下明細グリッド行番号カウンタ"""
+    #endregion
 
-        self._init_layout(affiliation_name)
-
-        if members is None:
-            self.add_row()
-        else:
-            for member in members:
-                self.add_row(
-                    engineer_name=str(member.get("engineer_name", "")),
-                    furigana=str(member.get("furigana", "")),
-                )
-
-    def _init_layout(self, affiliation_name: str) -> None:
+    #region Public Methods
+    def build_ui(self) -> None:
         """
         Summary:
-            所属ブロック内部レイアウトの初期化を行います。
+            所属グループのUIを構築・配置します。
         Description:
-            親行（所属ラベル＋所属コンボボックス＋削除ボタン）と、
-            1段インデントされた枠線付き配下コンテナ（保守員追加ボタン＋セパレーター＋明細テーブルヘッダー「保守員名」「フリガナ」）を構築します。
+            所属ヘッダー行（column 1〜2）および2行目の配下保守員 LabelFrame（column 1〜2 跨ぎ）を
+            親テーブルのグリッドへ2行単位で配置・初期化し、初期保守員データがあれば配下行を生成します。
         Args:
-            affiliation_name: str - 初期表示所属名。
+            なし
         Returns:
             None - 戻り値なし。
         """
-        # 親行: 所属ラベル + 所属Combobox + 削除ボタン
-        frm_header: ttk.Frame = ttk.Frame(self)
-        frm_header.pack(side=tk.TOP, fill=tk.X)
-        frm_header.columnconfigure(0, weight=0)
-        frm_header.columnconfigure(1, weight=1)
-        frm_header.columnconfigure(2, weight=0)
-
-        lbl_affiliation: ttk.Label = ttk.Label(frm_header, text="所属", anchor=tk.W)
-        lbl_affiliation.grid(row=0, column=0, sticky="w", padx=(2, 6), pady=2)
-
         self.cmb_affiliation = ttk.Combobox(
-            frm_header,
+            self.table.frm_rows,
             values=self.table.get_affiliation_candidates(),
             postcommand=self._on_affiliation_postcommand,
         )
-        self.cmb_affiliation.set(affiliation_name)
-        self.cmb_affiliation.grid(row=0, column=1, sticky="ew", padx=2, pady=2)
-
         self.btn_delete = ttk.Button(
-            frm_header,
+            self.table.frm_rows,
             text="削除",
             width=6,
             command=self.delete,
         )
-        self.btn_delete.grid(row=0, column=2, sticky="e", padx=2, pady=2)
+
+        self.cmb_affiliation.set(self._affiliation_name)
+        self.cmb_affiliation.grid(row=self.current_row, column=1, sticky="ew", padx=2, pady=2)
+        self.btn_delete.grid(row=self.current_row, column=2, sticky="ew", padx=2, pady=2)
+
+        self._create_members_area()
+
+        for member in self._members:
+            self.add_row(
+                engineer_name=str(member.get("engineer_name", "")),
+                furigana=str(member.get("furigana", "")),
+            )
 
         self.cmb_affiliation.bind("<KeyRelease>", self._on_affiliation_key_release)
         self.cmb_affiliation.bind("<<ComboboxSelected>>", self._on_affiliation_selected)
         self.cmb_affiliation.bind("<Button-1>", self._on_affiliation_button_press)
         self.cmb_affiliation.bind("<FocusOut>", self._on_affiliation_focus_out)
 
-        # 1段インデント配下コンテナフレーム
-        frm_members_area: ttk.Frame = ttk.Frame(self, padding=(6, 4), style="Border.TFrame")
-        frm_members_area.pack(side=tk.TOP, fill=tk.X, padx=(20, 4), pady=(4, 2))
-
-        frm_member_toolbar: ttk.Frame = ttk.Frame(frm_members_area)
-        frm_member_toolbar.pack(side=tk.TOP, fill=tk.X, padx=2, pady=(0, 4))
-        self.btn_add_member = ttk.Button(
-            frm_member_toolbar,
-            text="保守員追加",
-            width=11,
-            command=self.add_row,
-        )
-        self.btn_add_member.pack(side=tk.LEFT)
-
-        sep_members: ttk.Separator = ttk.Separator(frm_members_area, orient=tk.HORIZONTAL)
-        sep_members.pack(side=tk.TOP, fill=tk.X, padx=2, pady=(0, 4))
-
-        self.frm_rows = ttk.Frame(frm_members_area)
-        self.frm_rows.pack(side=tk.TOP, fill=tk.X, padx=2, pady=2)
-        self.frm_rows.columnconfigure(0, weight=3, uniform="onsite_member_cols")
-        self.frm_rows.columnconfigure(1, weight=3, uniform="onsite_member_cols")
-        self.frm_rows.columnconfigure(2, weight=0)
-
-        lbl_hdr_name: ttk.Label = ttk.Label(self.frm_rows, text="保守員名", anchor=tk.W)
-        lbl_hdr_name.grid(row=0, column=0, sticky="ew", padx=2, pady=(0, 4))
-        lbl_hdr_furigana: ttk.Label = ttk.Label(self.frm_rows, text="フリガナ", anchor=tk.W)
-        lbl_hdr_furigana.grid(row=0, column=1, sticky="ew", padx=2, pady=(0, 4))
-    #endregion
-
-    #region Public Methods
     def delete(self) -> None:
         """
         Summary:
-            所属ブロックおよび配下明細行をすべて破棄します。
+            所属グループおよび配下明細行をすべて破棄します。
         Description:
-            配下の全明細行をクリアした上で自身のフレームウィジェットを破棄し、親テーブルの groups リストから自身を除外します。
+            配下の全明細行をクリアした上で自身の各ウィジェット（frm_members、cmb_affiliation、btn_delete）を破棄し、
+            親テーブルの groups リストから自身を除外します。
         Args:
             なし
         Returns:
@@ -473,11 +483,11 @@ class FwsViewComponentChatTemplateOnsiteAffiliationGroup(ttk.Frame):
         for row in list(self.rows):
             row.delete()
         self.rows.clear()
-        self.destroy()
+        self.frm_members.destroy()
+        self.cmb_affiliation.destroy()
+        self.btn_delete.destroy()
         if self in self.table.groups:
             self.table.groups.remove(self)
-        if not self.table.groups:
-            self.table.frm_groups.configure(height=1)
 
     def add_row(
         self,
@@ -488,7 +498,7 @@ class FwsViewComponentChatTemplateOnsiteAffiliationGroup(ttk.Frame):
         Summary:
             配下に保守員明細行を1行追加します。
         Description:
-            FwsViewComponentChatTemplateOnsiteEngineerRow インスタンスを生成して明細グリッドへ配置し、
+            FwsViewComponentChatTemplateOnsiteEngineerRow インスタンスを生成して保守員グリッドへ配置し、
             rows リストへ登録してそのインスタンスを返却します。
         Args:
             engineer_name: str - 初期表示保守員名（デフォルト ""）。
@@ -502,6 +512,7 @@ class FwsViewComponentChatTemplateOnsiteAffiliationGroup(ttk.Frame):
             engineer_name=engineer_name,
             furigana=furigana,
         )
+        row.build_ui()
         self._row_counter += 1
         self.rows.append(row)
         return row
@@ -509,13 +520,13 @@ class FwsViewComponentChatTemplateOnsiteAffiliationGroup(ttk.Frame):
     def get_data(self) -> dict[str, Any]:
         """
         Summary:
-            所属ブロックおよび配下保守員行の入力データを取得します。
+            所属グループおよび配下保守員行の入力データを取得します。
         Description:
             所属名および配下各保守員行の get_data() 結果を辞書形式で返却します。
         Args:
             なし
         Returns:
-            dict[str, Any] - 所属ブロックデータ辞書（affiliation_name, members）。
+            dict[str, Any] - 所属グループデータ辞書（affiliation_name, members）。
         """
         return {
             "affiliation_name": str(self.cmb_affiliation.get()).strip(),
@@ -582,6 +593,51 @@ class FwsViewComponentChatTemplateOnsiteAffiliationGroup(ttk.Frame):
     #endregion
 
     #region Private Methods
+    def _create_members_area(self) -> None:
+        """
+        Summary:
+            所属行直下の配下保守員エリアを構築・配置します。
+        Description:
+            ttk.LabelFrame（frm_members）を2行目（column 1〜2）に配置し、
+            4列構成（保守員追加ボタン列、保守員名、フリガナ、操作）のヘッダー行を構築します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.frm_members = ttk.LabelFrame(
+            self.table.frm_rows,
+            text="保守員",
+            padding=4,
+        )
+        self.frm_members.grid(
+            row=self.current_row + 1,
+            column=1,
+            columnspan=2,
+            sticky="ew",
+            padx=2,
+            pady=(2, 8),
+        )
+        uniform_group: str = f"onsite_member_cols_{self.current_row}"
+        self.frm_members.columnconfigure(0, weight=0)
+        self.frm_members.columnconfigure(1, weight=3, uniform=uniform_group)
+        self.frm_members.columnconfigure(2, weight=3, uniform=uniform_group)
+        self.frm_members.columnconfigure(3, weight=0)
+
+        self.btn_add_member = ttk.Button(
+            self.frm_members,
+            text="保守員追加",
+            width=10,
+            command=self.add_row,
+        )
+        self.btn_add_member.grid(row=0, column=0, padx=(0, 4), pady=(0, 4))
+        lbl_hdr_name: ttk.Label = ttk.Label(self.frm_members, text="保守員名", anchor=tk.W)
+        lbl_hdr_name.grid(row=0, column=1, sticky="ew", padx=2, pady=(0, 4))
+        lbl_hdr_furigana: ttk.Label = ttk.Label(self.frm_members, text="フリガナ", anchor=tk.W)
+        lbl_hdr_furigana.grid(row=0, column=2, sticky="ew", padx=2, pady=(0, 4))
+        lbl_hdr_action: ttk.Label = ttk.Label(self.frm_members, text="操作", anchor=tk.CENTER, width=6)
+        lbl_hdr_action.grid(row=0, column=3, sticky="ew", padx=2, pady=(0, 4))
+
     def _on_affiliation_postcommand(self) -> None:
         """
         Summary:
@@ -666,9 +722,9 @@ class FwsViewComponentChatTemplateOnsiteEngineerRow:
     Summary:
         オンサイト報告保守員明細行クラス。
     Description:
-        所属ブロック内の1行分のウィジェット（保守員名Combobox、フリガナEntry、削除Button）を管理し、
-        データの取得、所属優先順履歴候補の曖昧検索・動的更新、選択時のフリガナ自動補完（共通電話は変更しない）、
-        および自身の破棄（self.delete）を自律的に行います。
+        所属グループ内の1行分のウィジェット（保守員名Combobox、フリガナEntry、削除Button）を
+        column 1〜3 に配置して管理し、データの取得、所属優先順履歴候補の曖昧検索・動的更新、
+        選択時のフリガナ自動補完、および自身の破棄（self.delete）を自律的に行います。
     """
 
     #region Constructor
@@ -683,10 +739,10 @@ class FwsViewComponentChatTemplateOnsiteEngineerRow:
         Summary:
             コンストラクタ。
         Description:
-            1行分のウィジェットを生成・初期化し、親所属ブロックのグリッド行に配置します。
-            削除ボタン押下時のコマンドとして自身の delete メソッドを設定します。
+            親所属グループ、配置行番号、および初期表示値を保持します。
+            ウィジェットの生成・配置は build_ui() で行います。
         Args:
-            group: FwsViewComponentChatTemplateOnsiteAffiliationGroup - 所属する親所属ブロックインスタンス。
+            group: FwsViewComponentChatTemplateOnsiteAffiliationGroup - 所属する親所属グループインスタンス。
             current_row: int - グリッド配置先の行番号。
             engineer_name: str - 初期表示保守員名（デフォルト ""）。
             furigana: str - 初期表示フリガナ（デフォルト ""）。
@@ -694,43 +750,65 @@ class FwsViewComponentChatTemplateOnsiteEngineerRow:
             None - 戻り値なし。
         """
         self.group: FwsViewComponentChatTemplateOnsiteAffiliationGroup = group
-        """FwsViewComponentChatTemplateOnsiteAffiliationGroup - 所属する親所属ブロックインスタンス"""
-        self.cmb_engineer_name: ttk.Combobox = ttk.Combobox(
-            group.frm_rows,
+        """FwsViewComponentChatTemplateOnsiteAffiliationGroup - 所属する親所属グループインスタンス"""
+        self.current_row: int = current_row
+        """int - 配置先のグリッド行番号"""
+        self._engineer_name: str = engineer_name
+        """str - 初期表示保守員名"""
+        self._furigana: str = furigana
+        """str - 初期表示フリガナ"""
+        self.cmb_engineer_name: ttk.Combobox
+        """ttk.Combobox - 保守員名選択コンボボックス"""
+        self.ent_furigana: ttk.Entry
+        """ttk.Entry - フリガナ入力テキストボックス"""
+        self.btn_delete: ttk.Button
+        """ttk.Button - 明細行削除ボタン"""
+    #endregion
+
+    #region Public Methods
+    def build_ui(self) -> None:
+        """
+        Summary:
+            保守員明細行のUIを構築・配置します。
+        Description:
+            1行分のウィジェットを生成・初期化し、親所属グループの frm_members グリッド行（column 1〜3）に配置します。
+            削除ボタン押下時のコマンドとして自身の delete メソッドを設定します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.cmb_engineer_name = ttk.Combobox(
+            self.group.frm_members,
             width=1,
-            values=group.get_member_candidates(),
+            values=self.group.get_member_candidates(),
             postcommand=self._on_engineer_postcommand,
         )
-        """ttk.Combobox - 保守員名選択コンボボックス"""
-        self.ent_furigana: ttk.Entry = ttk.Entry(group.frm_rows, width=1)
-        """ttk.Entry - フリガナ入力テキストボックス"""
-        self.btn_delete: ttk.Button = ttk.Button(
-            group.frm_rows,
+        self.ent_furigana = ttk.Entry(self.group.frm_members, width=1)
+        self.btn_delete = ttk.Button(
+            self.group.frm_members,
             text="削除",
             width=6,
             command=self.delete,
         )
-        """ttk.Button - 明細行削除ボタン"""
 
-        self.cmb_engineer_name.set(engineer_name)
-        self.ent_furigana.insert(0, furigana)
+        self.cmb_engineer_name.set(self._engineer_name)
+        self.ent_furigana.insert(0, self._furigana)
 
-        self.cmb_engineer_name.grid(row=current_row, column=0, sticky="ew", padx=2, pady=2)
-        self.ent_furigana.grid(row=current_row, column=1, sticky="ew", padx=2, pady=2)
-        self.btn_delete.grid(row=current_row, column=2, sticky="ew", padx=2, pady=2)
+        self.cmb_engineer_name.grid(row=self.current_row, column=1, sticky="ew", padx=2, pady=2)
+        self.ent_furigana.grid(row=self.current_row, column=2, sticky="ew", padx=2, pady=2)
+        self.btn_delete.grid(row=self.current_row, column=3, sticky="ew", padx=2, pady=2)
 
         self.cmb_engineer_name.bind("<KeyRelease>", self._on_engineer_key_release)
         self.cmb_engineer_name.bind("<<ComboboxSelected>>", self._on_engineer_selected)
         self.cmb_engineer_name.bind("<Button-1>", self._on_engineer_button_press)
-    #endregion
 
-    #region Public Methods
     def delete(self) -> None:
         """
         Summary:
             明細行を破棄します。
         Description:
-            自身が保持する全ウィジェットを破棄し、親所属ブロックの rows リストから自身を除外します。
+            自身が保持する全ウィジェットを破棄し、親所属グループの rows リストから自身を除外します。
         Args:
             なし
         Returns:
@@ -763,7 +841,7 @@ class FwsViewComponentChatTemplateOnsiteEngineerRow:
         Summary:
             保守員名コンボボックスの候補一覧を最新化します。
         Description:
-            親所属ブロックの get_member_candidates() から最新の優先順履歴候補リストを取得し、選択肢を更新します。
+            親所属グループの get_member_candidates() から最新の優先順履歴候補リストを取得し、選択肢を更新します。
         Args:
             なし
         Returns:
@@ -827,7 +905,7 @@ class FwsViewComponentChatTemplateOnsiteEngineerRow:
             保守員名コンボボックスの候補選択後に全候補へ復元し、フリガナを自動補完します。
         Description:
             選択肢を最新の優先順全候補へ復元した上で、選択された保守員名に対応する履歴情報から
-            フリガナのみを ent_furigana へ自動セットします（共通電話番号は変更しません）。
+            フリガナのみを ent_furigana へ自動セットします。
         Args:
             event: tk.Event - コンボボックス選択イベントオブジェクト。
         Returns:
@@ -839,5 +917,102 @@ class FwsViewComponentChatTemplateOnsiteEngineerRow:
         if furigana is not None:
             self.ent_furigana.delete(0, tk.END)
             self.ent_furigana.insert(0, furigana)
+    #endregion
+
+
+class FwsViewComponentChatTemplateOnsitePhoneRow:
+    """
+    Summary:
+        オンサイト報告連絡先（電話）明細行クラス。
+    Description:
+        親テーブルの連絡先（電話）フレーム内の1行分のウィジェット（電話番号Entry、削除Button）を
+        column 1〜2 に配置して管理し、データの取得および自身の破棄（self.delete）を自律的に行います。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        table: FwsViewComponentChatTemplateOnsiteEngineerTable,
+        current_row: int,
+        phone_number: str = "",
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            親テーブル、配置行番号、および初期表示電話番号を保持します。
+            ウィジェットの生成・配置は build_ui() で行います。
+        Args:
+            table: FwsViewComponentChatTemplateOnsiteEngineerTable - 所属する親テーブルインスタンス。
+            current_row: int - グリッド配置先の行番号。
+            phone_number: str - 初期表示電話番号（デフォルト ""）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.table: FwsViewComponentChatTemplateOnsiteEngineerTable = table
+        """FwsViewComponentChatTemplateOnsiteEngineerTable - 所属する親テーブルインスタンス"""
+        self.current_row: int = current_row
+        """int - 配置先のグリッド行番号"""
+        self._phone_number: str = phone_number
+        """str - 初期表示電話番号"""
+        self.ent_phone_number: ttk.Entry
+        """ttk.Entry - 電話番号入力テキストボックス"""
+        self.btn_delete: ttk.Button
+        """ttk.Button - 電話番号明細行削除ボタン"""
+    #endregion
+
+    #region Public Methods
+    def build_ui(self) -> None:
+        """
+        Summary:
+            電話番号明細行のUIを構築・配置します。
+        Description:
+            1行分の電話番号入力ウィジェットおよび削除ボタンを生成・初期化し、
+            親テーブルの frm_contacts グリッド行（column 1〜2）に配置します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.ent_phone_number = ttk.Entry(self.table.frm_contacts)
+        self.btn_delete = ttk.Button(
+            self.table.frm_contacts,
+            text="削除",
+            width=6,
+            command=self.delete,
+        )
+
+        self.ent_phone_number.insert(0, self._phone_number)
+        self.ent_phone_number.grid(row=self.current_row, column=1, sticky="ew", padx=2, pady=2)
+        self.btn_delete.grid(row=self.current_row, column=2, sticky="ew", padx=2, pady=2)
+
+    def delete(self) -> None:
+        """
+        Summary:
+            電話番号明細行を破棄します。
+        Description:
+            自身が保持する全ウィジェットを破棄し、親テーブルの phone_rows リストから自身を除外します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.ent_phone_number.destroy()
+        self.btn_delete.destroy()
+        if self in self.table.phone_rows:
+            self.table.phone_rows.remove(self)
+
+    def get_data(self) -> str:
+        """
+        Summary:
+            電話番号明細行の入力データを取得します。
+        Description:
+            電話番号入力値の前後の空白を除去して文字列で返却します。
+        Args:
+            なし
+        Returns:
+            str - 入力された電話番号文字列。
+        """
+        return str(self.ent_phone_number.get()).strip()
     #endregion
 #endregion

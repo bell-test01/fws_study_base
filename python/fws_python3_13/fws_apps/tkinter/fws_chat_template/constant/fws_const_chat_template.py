@@ -24,7 +24,7 @@ from fws_lib.tkinter.views.logic import fws_logic_lib_event_exception_util
 #------------------------------------------------------------------------------
 # アプリケーション管理値
 #------------------------------------------------------------------------------
-APP_VERSION: str = "0.31.0.0"
+APP_VERSION: str = "0.37.0.0"
 """str - アプリケーションバージョン"""
 APP_NAME_ENGLISH: str = "fws_chat_template"
 """str - アプリケーション英語名称"""
@@ -32,18 +32,70 @@ APP_FONT_NAME: str = "Meiryo UI"
 """str - アプリケーション標準フォント名"""
 TICKET_URL_TEMPLATE: str = "https://example.com/tickets/{ticket_number}"
 """str - チケット番号埋め込み用URLテンプレート"""
-WORK_FOLDER_ROOT_PATH: str = str(Path(__file__).resolve().parent.parent / "tmp")
+WORK_FOLDER_ROOT_PATH: str = "C:/Users/bell/FugashiWorkShop/tools/develop/fws_develop_python/fws_python3_13/fws_apps/tkinter/fws_chat_template/BehaviorVerification/work_folders"
 """str - 作業フォルダ検索起点パス"""
 WORK_FOLDER_SEARCH_MAX_DEPTH: int = 2
 """int - 作業フォルダ探索の最大階層数"""
-MANUAL_FOLDER_ROOT_PATH: str = str(Path(__file__).resolve().parent.parent / "tmp" / "manuals")
+MANUAL_FOLDER_ROOT_PATH: str = "C:/Users/bell/FugashiWorkShop/tools/develop/fws_develop_python/fws_python3_13/fws_apps/tkinter/fws_chat_template/BehaviorVerification/manuals"
 """str - 手順書フォルダ検索起点パス"""
 MANUAL_FOLDER_SEARCH_MAX_DEPTH: int = 2
 """int - 手順書フォルダ探索の最大階層数"""
-CHECKSHEET_FOLDER_ROOT_PATH: str = str(Path(__file__).resolve().parent.parent / "tmp" / "checksheets")
+CHECKSHEET_FOLDER_ROOT_PATH: str = "C:/Users/bell/FugashiWorkShop/tools/develop/fws_develop_python/fws_python3_13/fws_apps/tkinter/fws_chat_template/BehaviorVerification/checksheets"
 """str - チェックシートフォルダ検索起点パス"""
 CHECKSHEET_FOLDER_SEARCH_MAX_DEPTH: int = 2
 """int - チェックシートフォルダ探索の最大階層数"""
+
+#------------------------------------------------------------------------------
+# 固定手順書パス・キー定数（TODO: 将来的に共通DBのKeyValueテーブルへ移行予定）
+#------------------------------------------------------------------------------
+FIXED_MANUAL_APPS_FAULT_PATH: str = (
+    "C:/Users/bell/FugashiWorkShop/tools/develop/fws_develop_python/fws_python3_13/fws_apps/tkinter/fws_chat_template/BehaviorVerification/fixed_manuals/Apps故障票起票手順書.txt"
+)
+"""str - Apps故障票起票手順書ファイルパス"""
+FIXED_MANUAL_SYS_FAULT_PATH: str = (
+    "C:/Users/bell/FugashiWorkShop/tools/develop/fws_develop_python/fws_python3_13/fws_apps/tkinter/fws_chat_template/BehaviorVerification/fixed_manuals/システム故障票起票手順書.txt"
+)
+"""str - システム故障票起票手順書ファイルパス"""
+FIXED_MANUAL_SYS_WT_PATH: str = (
+    "C:/Users/bell/FugashiWorkShop/tools/develop/fws_develop_python/fws_python3_13/fws_apps/tkinter/fws_chat_template/BehaviorVerification/fixed_manuals/システムWT起票手順書.txt"
+)
+"""str - システムWT起票手順書ファイルパス"""
+FIXED_MANUAL_ONSITE_ARRANGE_PATH: str = (
+    "C:/Users/bell/FugashiWorkShop/tools/develop/fws_develop_python/fws_python3_13/fws_apps/tkinter/fws_chat_template/BehaviorVerification/fixed_manuals/オンサイト手配手順書.txt"
+)
+"""str - オンサイト手配手順書ファイルパス"""
+
+KEY_MANUAL_APPS_FAULT: str = "MANUAL_APPS_FAULT"
+"""str - Apps故障票起票手順書キー"""
+KEY_MANUAL_SYS_FAULT: str = "MANUAL_SYS_FAULT"
+"""str - システム故障票起票手順書キー"""
+KEY_MANUAL_SYS_WT: str = "MANUAL_SYS_WT"
+"""str - システムWT起票手順書キー"""
+KEY_MANUAL_ONSITE_ARRANGE: str = "MANUAL_ONSITE_ARRANGE"
+"""str - オンサイト手配手順書キー"""
+
+FIXED_VALUES: dict[str, str] = {
+    KEY_MANUAL_APPS_FAULT: FIXED_MANUAL_APPS_FAULT_PATH,
+    KEY_MANUAL_SYS_FAULT: FIXED_MANUAL_SYS_FAULT_PATH,
+    KEY_MANUAL_SYS_WT: FIXED_MANUAL_SYS_WT_PATH,
+    KEY_MANUAL_ONSITE_ARRANGE: FIXED_MANUAL_ONSITE_ARRANGE_PATH,
+}
+"""dict[str, str] - 固定値キー・設定値対応辞書"""
+
+
+def get_fixed_value(fixed_key: str) -> str:
+    """
+    Summary:
+        固定値キーに対応する設定値を取得します。
+    Description:
+        TODO: 将来的に共通DBのKeyValueテーブルへ移行予定。
+        FIXED_VALUES から指定キーに対応する値を取得し、未登録キーの場合は fixed_key をそのまま返却します。
+    Args:
+        fixed_key: str - 解決対象の固定値キー。
+    Returns:
+        str - 対応する設定値文字列。
+    """
+    return FIXED_VALUES.get(fixed_key, fixed_key)
 
 #------------------------------------------------------------------------------
 # 時系列並び替え種別定数
@@ -530,6 +582,11 @@ MSG_PARAM_LIGHT_MODE: str = "P013"
 """str - 埋め込み語句ID（ライトモード）"""
 MSG_PARAM_TIMELINE_CARD_ORDER: str = "P014"
 """str - 埋め込み語句ID（時系列カードの並び順）"""
+
+MSG_MEMO_START_REPORT: str = "M001"
+"""str - メモ転記文言ID（工程開始連絡）"""
+MSG_MEMO_END_REPORT: str = "M002"
+"""str - メモ転記文言ID（工程完了連絡）"""
 
 def _setup_messages() -> None:
     """

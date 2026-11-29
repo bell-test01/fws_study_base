@@ -61,6 +61,7 @@ class FwsEventChatTemplateWorkFolderSelect:
             message=message,
         )
         """fws_view_chat_template_work_folder_select.FwsViewChatTemplateWorkFolderSelect - 作業フォルダ選択ビューオブジェクト"""
+        self._fws_view_chat_template_work_folder_select_obj.build_ui()
 
         self._init_window(parent_view)
         self._bind_events()

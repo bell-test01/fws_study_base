@@ -12,6 +12,7 @@ businesses/entity/fws_entity_chat_template_ticket_onsite_spare.py
 businesses/entity/fws_entity_chat_template_ticket_planned_part.py
 businesses/entity/fws_entity_chat_template_ticket_r_spare.py
 businesses/entity/fws_entity_chat_template_ticket_timeline_task.py
+businesses/entity/fws_entity_chat_template_ui_part.py
 constant/fws_const_chat_template.py
 data/init_db.sql
 data/init_db_data.sql
@@ -31,8 +32,9 @@ views/view/component/fws_view_component_chat_template_description_block.py
 views/view/component/fws_view_component_chat_template_device_table.py
 views/view/component/fws_view_component_chat_template_onsite_engineer_table.py
 views/view/component/fws_view_component_chat_template_onsite_spare_table.py
-views/view/component/fws_view_component_chat_template_planned_part_table.py
-views/view/component/fws_view_component_chat_template_r_spare_table.py
 views/view/component/fws_view_component_chat_template_timeline_block.py
+views/view/component/fws_view_component_chat_template_timeline_checklist.py
+views/view/component/fws_view_component_chat_template_timeline_onsite.py
+views/view/component/fws_view_component_chat_template_timeline_parts.py
 views/view/fws_view_chat_template.py
 views/view/fws_view_chat_template_work_folder_select.py

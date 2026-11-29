@@ -14,8 +14,6 @@ from fws_apps.tkinter.fws_chat_template.businesses.entity import (
     fws_entity_chat_template_ticket_device,
     fws_entity_chat_template_ticket_onsite_engineer,
     fws_entity_chat_template_ticket_onsite_spare,
-    fws_entity_chat_template_ticket_planned_part,
-    fws_entity_chat_template_ticket_r_spare,
 )
 #endregion
 
@@ -43,14 +41,6 @@ class FwsEntityChatTemplateTicket:
         default_factory=list
     )
     """list[fws_entity_chat_template_ticket_device.FwsEntityChatTemplateTicketDevice] - 機器明細エンティティリスト"""
-    planned_parts: list[fws_entity_chat_template_ticket_planned_part.FwsEntityChatTemplateTicketPlannedPart] = field(
-        default_factory=list
-    )
-    """list[fws_entity_chat_template_ticket_planned_part.FwsEntityChatTemplateTicketPlannedPart] - 交換予定パーツエンティティリスト"""
-    r_spares: list[fws_entity_chat_template_ticket_r_spare.FwsEntityChatTemplateTicketRSpare] = field(
-        default_factory=list
-    )
-    """list[fws_entity_chat_template_ticket_r_spare.FwsEntityChatTemplateTicketRSpare] - R指定予備品エンティティリスト"""
     onsite_spares: list[fws_entity_chat_template_ticket_onsite_spare.FwsEntityChatTemplateTicketOnsiteSpare] = field(
         default_factory=list
     )

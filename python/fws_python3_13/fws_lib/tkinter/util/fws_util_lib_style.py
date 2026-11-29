@@ -257,6 +257,7 @@ def _configure_ttk_styles(style: ttk.Style, palette: dict[str, str]) -> None:
         bordercolor=palette["border"],
         lightcolor=palette["button_bg"],
         darkcolor=palette["border"],
+        padding=(5, 1),
     )
     style.map(
         "TButton",

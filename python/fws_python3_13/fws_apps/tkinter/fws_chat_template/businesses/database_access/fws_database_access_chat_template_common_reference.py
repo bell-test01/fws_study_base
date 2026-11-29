@@ -14,7 +14,6 @@ from fws_lib.database import fws_sqlite_util
 
 from fws_apps.tkinter.fws_chat_template.businesses.entity import (
     fws_entity_chat_template_r_spare_master,
-    fws_entity_chat_template_task_checklist_template,
     fws_entity_chat_template_task_template,
 )
 from fws_apps.tkinter.fws_chat_template.constant import fws_const_chat_template
@@ -176,120 +175,6 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         )
         rows: list[Any] = self._fetch_rows(sql_text, (category_name, category_name, category_name))
         return [self._map_row_to_task_template_entity(row) for row in rows]
-
-    def select_checklist_templates(
-        self,
-        category_name: str,
-        task_name: str,
-    ) -> list[fws_entity_chat_template_task_checklist_template.FwsEntityChatTemplateTaskChecklistTemplate]:
-        """
-        Summary:
-            指定された作業のチェックリスト項目テンプレート一覧を取得します。
-        Description:
-            作業分類名および作業項目名に紐づくチェックリスト項目を item_seq 昇順で取得します。
-        Args:
-            category_name: str - 作業分類名。
-            task_name: str - 作業項目名。
-        Returns:
-            list[fws_entity_chat_template_task_checklist_template.FwsEntityChatTemplateTaskChecklistTemplate] - チェックリストテンプレートエンティティのリスト。
-        """
-        sql_text: str = (
-            "SELECT"
-            "   checklist_template_id"
-            "   , task_template_id"
-            "   , category_name"
-            "   , task_name, item_seq"
-            "   , title"
-            "   , display_text, append_text"
-            "   , extra_builder"
-            "   , extra_data"
-            "   , created_at, updated_at "
-            "FROM"
-            "   fws_mst_r.mst_task_checklist_templates "
-            "WHERE"
-            "   category_name = ?"
-            "   AND task_name = ? "
-            "ORDER BY"
-            "   item_seq ASC"
-        )
-        rows: list[Any] = self._fetch_rows(sql_text, (category_name, task_name))
-        return [self._map_row_to_checklist_template_entity(row) for row in rows]
-
-    def select_all_ticket_numbers(self) -> list[str]:
-        """
-        Summary:
-            全チケット番号一覧を取得します。
-        Description:
-            tickets テーブルから重複を除いたチケット番号を昇順で取得し、リストで返却します。
-        Args:
-            なし
-        Returns:
-            list[str] - チケット番号の文字列リスト。
-        """
-        sql_text: str = (
-            "SELECT DISTINCT"
-            "   ticket_number "
-            "FROM"
-            "   tickets "
-            "WHERE"
-            "   is_deleted = 0 "
-            "ORDER BY"
-            "   ticket_number ASC"
-        )
-        rows: list[Any] = self._fetch_rows(sql_text)
-        return [str(row["ticket_number"]) for row in rows]
-
-    def select_prefectures_by_ticket_number(self, ticket_number: str) -> list[str]:
-        """
-        Summary:
-            指定されたチケット番号に紐づく県域一覧を取得します。
-        Description:
-            tickets テーブルから指定された ticket_number の重複を除いた県域を昇順で取得し、リストで返却します。
-        Args:
-            ticket_number: str - チケット管理番号。
-        Returns:
-            list[str] - 県域の文字列リスト。
-        """
-        sql_text: str = (
-            "SELECT DISTINCT"
-            "   prefecture "
-            "FROM"
-            "   tickets "
-            "WHERE"
-            "   ticket_number = ?"
-            "   AND is_deleted = 0 "
-            "ORDER BY"
-            "   prefecture ASC"
-        )
-        rows: list[Any] = self._fetch_rows(sql_text, (ticket_number,))
-        return [str(row["prefecture"]) for row in rows]
-
-    def select_building_names_by_ticket_number(self, ticket_number: str, prefecture: str) -> list[str]:
-        """
-        Summary:
-            指定されたチケット番号および県域に紐づくビル名一覧を取得します。
-        Description:
-            tickets テーブルから指定された ticket_number および prefecture の重複を除いたビル名を昇順で取得し、リストで返却します。
-        Args:
-            ticket_number: str - チケット管理番号。
-            prefecture: str - 都道府県。
-        Returns:
-            list[str] - ビル名の文字列リスト。
-        """
-        sql_text: str = (
-            "SELECT DISTINCT"
-            "   building_name "
-            "FROM"
-            "   tickets "
-            "WHERE"
-            "   ticket_number = ?"
-            "   AND prefecture = ?"
-            "   AND is_deleted = 0 "
-            "ORDER BY"
-            "   building_name ASC"
-        )
-        rows: list[Any] = self._fetch_rows(sql_text, (ticket_number, prefecture))
-        return [str(row["building_name"]) for row in rows]
 
     def select_distinct_ticket_numbers(
         self,
@@ -558,35 +443,6 @@ class FwsDatabaseAccessChatTemplateCommonReference:
             category_name=str(row["category_name"]),
             task_name=str(row["task_name"]),
             sort_order=int(row["sort_order"]),
-            created_at=str(row["created_at"]),
-            updated_at=str(row["updated_at"]),
-        )
-
-    def _map_row_to_checklist_template_entity(
-        self,
-        row: Any,
-    ) -> fws_entity_chat_template_task_checklist_template.FwsEntityChatTemplateTaskChecklistTemplate:
-        """
-        Summary:
-            DB取得行データをチェックリストテンプレートEntityへマッピングします。
-        Description:
-            sqlite3.Row オブジェクトの各列を FwsEntityChatTemplateTaskChecklistTemplate の属性に設定して返却します。
-        Args:
-            row: Any - sqlite3.Row またはマッピング互換オブジェクト。
-        Returns:
-            fws_entity_chat_template_task_checklist_template.FwsEntityChatTemplateTaskChecklistTemplate - マッピングされたエンティティ。
-        """
-        return fws_entity_chat_template_task_checklist_template.FwsEntityChatTemplateTaskChecklistTemplate(
-            checklist_template_id=str(row["checklist_template_id"]),
-            task_template_id=str(row["task_template_id"]),
-            category_name=str(row["category_name"]),
-            task_name=str(row["task_name"]),
-            item_seq=int(row["item_seq"]),
-            title=str(row["title"]),
-            display_text=str(row["display_text"]),
-            append_text=str(row["append_text"]),
-            extra_builder=str(row["extra_builder"]),
-            extra_data=str(row["extra_data"]),
             created_at=str(row["created_at"]),
             updated_at=str(row["updated_at"]),
         )

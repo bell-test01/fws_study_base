@@ -29,7 +29,6 @@ _LEFT_PANE_TARGET_TABLES: tuple[str, ...] = (
     "ticket_devices",
     "ticket_planned_parts",
     "ticket_r_spares",
-    "ticket_r_spare_compats",
     "ticket_onsite_spares",
     "ticket_onsite_contacts",
     "ticket_onsite_affiliations",
@@ -43,7 +42,7 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
     Summary:
         チケット操作データアクセスクラス。
     Description:
-        tickets および左ペイン9子テーブルの取得、単一トランザクション一括保存、および一括論理削除を担当します。
+        tickets および左ペイン8子テーブルの取得、単一トランザクション一括保存、および一括論理削除を担当します。
     """
 
     #region Constructor
@@ -127,10 +126,10 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
     ) -> list[fws_entity_chat_template_ticket_device.FwsEntityChatTemplateTicketDevice]:
         """
         Summary:
-            指定された複合キーおよびリビジョンに属する機器明細一覧を取得します。
+            指定された複合キーおよびリビジョンに属する機器明細（交換予定パーツ・指定予備品リスト内包）一覧を取得します。
         Description:
-            ticket_devices テーブルから指定された複合キー、リビジョンかつ有効（is_deleted = 0）なレコードを
-            item_number 昇順で取得し、Entityリストで返却します。存在しない場合は空リストを返却します。
+            単一の FwsSqliteUtil コネクション内で ticket_devices、ticket_planned_parts、および ticket_r_spares テーブルから
+            有効（is_deleted = 0）なレコードを取得し、3階層集約した Entity リストを返却します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
@@ -139,7 +138,7 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
         Returns:
             list[fws_entity_chat_template_ticket_device.FwsEntityChatTemplateTicketDevice] - 機器明細エンティティのリスト。
         """
-        sql_text: str = (
+        device_sql: str = (
             "SELECT"
             "   ticket_number"
             "   ,prefecture"
@@ -164,40 +163,17 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
             "ORDER BY"
             "   item_number ASC"
         )
-        rows: list[Any] = self._fetch_rows(sql_text, (ticket_number, prefecture, building_name, revision))
-        return [self._map_row_to_device_entity(row) for row in rows]
-
-    def select_planned_parts_by_revision(
-        self,
-        ticket_number: str,
-        prefecture: str,
-        building_name: str,
-        revision: int,
-    ) -> list[fws_entity_chat_template_ticket_planned_part.FwsEntityChatTemplateTicketPlannedPart]:
-        """
-        Summary:
-            指定された複合キーおよびリビジョンに属する交換予定パーツ一覧を取得します。
-        Description:
-            ticket_planned_parts テーブルから指定された複合キー、リビジョンかつ有効（is_deleted = 0）なレコードを
-            item_number 昇順で取得し、Entityリストで返却します。存在しない場合は空リストを返却します。
-        Args:
-            ticket_number: str - チケット管理番号。
-            prefecture: str - 都道府県。
-            building_name: str - 物件名。
-            revision: int - リビジョン番号。
-        Returns:
-            list[fws_entity_chat_template_ticket_planned_part.FwsEntityChatTemplateTicketPlannedPart] - 交換予定パーツエンティティのリスト。
-        """
-        sql_text: str = (
+        part_sql: str = (
             "SELECT"
             "   ticket_number"
             "   ,prefecture"
             "   ,building_name"
             "   ,revision"
+            "   ,device_item_number"
             "   ,item_number"
-            "   ,hostname"
             "   ,part_name"
             "   ,serial_number"
+            "   ,manual_file_name"
             "   ,is_deleted"
             "   ,created_at"
             "   ,updated_at "
@@ -210,40 +186,20 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
             "   AND revision = ?"
             "   AND is_deleted = 0 "
             "ORDER BY"
-            "   item_number ASC"
+            "   device_item_number ASC"
+            "   ,item_number ASC"
         )
-        rows: list[Any] = self._fetch_rows(sql_text, (ticket_number, prefecture, building_name, revision))
-        return [self._map_row_to_planned_part_entity(row) for row in rows]
-
-    def select_r_spares_by_revision(
-        self,
-        ticket_number: str,
-        prefecture: str,
-        building_name: str,
-        revision: int,
-    ) -> list[fws_entity_chat_template_ticket_r_spare.FwsEntityChatTemplateTicketRSpare]:
-        """
-        Summary:
-            指定された複合キーおよびリビジョンに属するR指定予備品（互換品リスト内包）一覧を取得します。
-        Description:
-            単一の FwsSqliteUtil コネクション内で ticket_r_spares および ticket_r_spare_compats テーブルから
-            有効（is_deleted = 0）なレコードを取得し、親の compats に互換背番号リストを格納した Entity リストを返却します。
-        Args:
-            ticket_number: str - チケット管理番号。
-            prefecture: str - 都道府県。
-            building_name: str - 物件名。
-            revision: int - リビジョン番号。
-        Returns:
-            list[fws_entity_chat_template_ticket_r_spare.FwsEntityChatTemplateTicketRSpare] - R指定予備品エンティティのリスト。
-        """
-        spare_sql: str = (
+        r_spare_sql: str = (
             "SELECT"
             "   ticket_number"
             "   ,prefecture"
             "   ,building_name"
             "   ,revision"
+            "   ,device_item_number"
+            "   ,planned_part_item_number"
             "   ,item_number"
             "   ,rm_number"
+            "   ,model_name"
             "   ,is_deleted"
             "   ,created_at"
             "   ,updated_at "
@@ -256,41 +212,49 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
             "   AND revision = ?"
             "   AND is_deleted = 0 "
             "ORDER BY"
-            "   item_number ASC"
-        )
-        compat_sql: str = (
-            "SELECT"
-            "   r_spare_item_number"
-            "   ,compat_rm_number "
-            "FROM"
-            "   ticket_r_spare_compats "
-            "WHERE"
-            "   ticket_number = ?"
-            "   AND prefecture = ?"
-            "   AND building_name = ?"
-            "   AND revision = ?"
-            "   AND is_deleted = 0 "
-            "ORDER BY"
-            "   r_spare_item_number ASC"
+            "   device_item_number ASC"
+            "   ,planned_part_item_number ASC"
             "   ,item_number ASC"
         )
         params: tuple[Any, ...] = (ticket_number, prefecture, building_name, revision)
         with fws_sqlite_util.FwsSqliteUtil(self._db_path, self._attache_db_paths) as fws_sqlite_util_obj:
-            spare_rows: list[Any] = fws_sqlite_util_obj.execute_fetch_all(spare_sql, params)
-            compat_rows: list[Any] = fws_sqlite_util_obj.execute_fetch_all(compat_sql, params)
+            device_rows: list[Any] = fws_sqlite_util_obj.execute_fetch_all(device_sql, params)
+            part_rows: list[Any] = fws_sqlite_util_obj.execute_fetch_all(part_sql, params)
+            r_spare_rows: list[Any] = fws_sqlite_util_obj.execute_fetch_all(r_spare_sql, params)
 
-        compats_by_parent: dict[int, list[str]] = {}
-        for compat_row in compat_rows:
-            compats_by_parent.setdefault(int(compat_row["r_spare_item_number"]), []).append(
-                str(compat_row["compat_rm_number"])
+        r_spares_by_part: dict[
+            tuple[int, int],
+            list[fws_entity_chat_template_ticket_r_spare.FwsEntityChatTemplateTicketRSpare],
+        ] = {}
+        for r_spare_row in r_spare_rows:
+            spare_key: tuple[int, int] = (
+                int(r_spare_row["device_item_number"]),
+                int(r_spare_row["planned_part_item_number"]),
+            )
+            r_spares_by_part.setdefault(spare_key, []).append(
+                self._map_row_to_r_spare_entity(r_spare_row)
+            )
+
+        parts_by_device: dict[
+            int,
+            list[fws_entity_chat_template_ticket_planned_part.FwsEntityChatTemplateTicketPlannedPart],
+        ] = {}
+        for part_row in part_rows:
+            device_item_number: int = int(part_row["device_item_number"])
+            part_item_number: int = int(part_row["item_number"])
+            parts_by_device.setdefault(device_item_number, []).append(
+                self._map_row_to_planned_part_entity(
+                    part_row,
+                    r_spares_by_part.get((device_item_number, part_item_number), []),
+                )
             )
 
         return [
-            self._map_row_to_r_spare_entity(
+            self._map_row_to_device_entity(
                 row,
-                compats_by_parent.get(int(row["item_number"]), []),
+                parts_by_device.get(int(row["item_number"]), []),
             )
-            for row in spare_rows
+            for row in device_rows
         ]
 
     def select_onsite_spares_by_revision(
@@ -367,7 +331,7 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
             "SELECT phone_number "
             "FROM ticket_onsite_contacts "
             "WHERE ticket_number = ? AND prefecture = ? AND building_name = ? AND revision = ? AND is_deleted = 0 "
-            "LIMIT 1"
+            "ORDER BY item_number ASC"
         )
         affiliation_sql: str = (
             "SELECT item_number, affiliation_name "
@@ -403,14 +367,14 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
             }
             for aff_row in affiliation_rows
         ]
-        phone_number: str = str(contact_rows[0]["phone_number"]) if contact_rows else ""
+        phone_numbers: list[str] = [str(row["phone_number"]) for row in contact_rows]
 
         return fws_entity_chat_template_ticket_onsite_engineer.FwsEntityChatTemplateTicketOnsiteEngineer(
             ticket_number=ticket_number,
             prefecture=prefecture,
             building_name=building_name,
             revision=revision,
-            phone_number=phone_number,
+            phone_numbers=phone_numbers,
             affiliations=affiliations,
         )
 
@@ -469,7 +433,24 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
                 ticket_entity.devices,
                 new_rev,
             )
-            self._insert_entities_in_tx(
+
+            planned_part_rows: list[tuple[Any, ...]] = [
+                (
+                    ticket_number,
+                    prefecture,
+                    building_name,
+                    new_rev,
+                    device.item_number,
+                    part_idx,
+                    part.part_name.strip(),
+                    part.serial_number.strip(),
+                    part.manual_file_name.strip(),
+                    0,
+                )
+                for device in ticket_entity.devices
+                for part_idx, part in enumerate(device.planned_parts, start=0)
+            ]
+            self._insert_rows_in_tx(
                 fws_sqlite_util_obj,
                 "ticket_planned_parts",
                 (
@@ -477,51 +458,48 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
                     "prefecture",
                     "building_name",
                     "revision",
+                    "device_item_number",
                     "item_number",
-                    "hostname",
                     "part_name",
                     "serial_number",
+                    "manual_file_name",
                     "is_deleted",
                 ),
-                ticket_entity.planned_parts,
-                new_rev,
+                planned_part_rows,
             )
-            self._insert_entities_in_tx(
-                fws_sqlite_util_obj,
-                "ticket_r_spares",
-                ("ticket_number", "prefecture", "building_name", "revision", "item_number", "rm_number", "is_deleted"),
-                ticket_entity.r_spares,
-                new_rev,
-            )
-
-            compat_rows: list[tuple[Any, ...]] = [
+            r_spare_rows: list[tuple[Any, ...]] = [
                 (
                     ticket_number,
                     prefecture,
                     building_name,
                     new_rev,
-                    spare.item_number,
-                    compat_idx,
-                    str(compat_rm_number).strip(),
+                    device.item_number,
+                    part_idx,
+                    spare_idx,
+                    spare.rm_number.strip(),
+                    spare.model_name.strip(),
                     0,
                 )
-                for spare in ticket_entity.r_spares
-                for compat_idx, compat_rm_number in enumerate(spare.compats, start=0)
+                for device in ticket_entity.devices
+                for part_idx, part in enumerate(device.planned_parts, start=0)
+                for spare_idx, spare in enumerate(part.r_spares, start=0)
             ]
             self._insert_rows_in_tx(
                 fws_sqlite_util_obj,
-                "ticket_r_spare_compats",
+                "ticket_r_spares",
                 (
                     "ticket_number",
                     "prefecture",
                     "building_name",
                     "revision",
-                    "r_spare_item_number",
+                    "device_item_number",
+                    "planned_part_item_number",
                     "item_number",
-                    "compat_rm_number",
+                    "rm_number",
+                    "model_name",
                     "is_deleted",
                 ),
-                compat_rows,
+                r_spare_rows,
             )
 
             self._insert_entities_in_tx(
@@ -548,14 +526,24 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
             engineer.revision = new_rev
             engineer.is_deleted = 0
 
-            phone_number: str = engineer.phone_number.strip()
-            if phone_number:
-                self._insert_rows_in_tx(
-                    fws_sqlite_util_obj,
-                    "ticket_onsite_contacts",
-                    ("ticket_number", "prefecture", "building_name", "revision", "phone_number", "is_deleted"),
-                    [(ticket_number, prefecture, building_name, new_rev, phone_number, 0)],
+            contact_rows: list[tuple[Any, ...]] = [
+                (
+                    ticket_number,
+                    prefecture,
+                    building_name,
+                    new_rev,
+                    phone_idx,
+                    str(phone_number).strip(),
+                    0,
                 )
+                for phone_idx, phone_number in enumerate(engineer.phone_numbers, start=0)
+            ]
+            self._insert_rows_in_tx(
+                fws_sqlite_util_obj,
+                "ticket_onsite_contacts",
+                ("ticket_number", "prefecture", "building_name", "revision", "item_number", "phone_number", "is_deleted"),
+                contact_rows,
+            )
 
             affiliation_rows: list[tuple[Any, ...]] = []
             member_rows: list[tuple[Any, ...]] = []
@@ -625,9 +613,9 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
     ) -> None:
         """
         Summary:
-            指定された複合キーのチケット基本情報および左ペイン9子テーブルを一括論理削除します。
+            指定された複合キーのチケット基本情報および左ペイン8子テーブルを一括論理削除します。
         Description:
-            単一の FwsSqliteUtil トランザクション内で、tickets および左ペイン9子テーブルの全リビジョンの
+            単一の FwsSqliteUtil トランザクション内で、tickets および左ペイン8子テーブルの全リビジョンの
             is_deleted を 1 に、updated_at を現在日時に一括更新します。
         Args:
             ticket_number: str - チケット管理番号。
@@ -816,14 +804,16 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
     def _map_row_to_device_entity(
         self,
         row: Any,
+        planned_parts: list[fws_entity_chat_template_ticket_planned_part.FwsEntityChatTemplateTicketPlannedPart],
     ) -> fws_entity_chat_template_ticket_device.FwsEntityChatTemplateTicketDevice:
         """
         Summary:
             DB取得行データを機器明細Entityへマッピングします。
         Description:
-            sqlite3.Row オブジェクトの各列を FwsEntityChatTemplateTicketDevice の属性に設定して返却します。
+            sqlite3.Row オブジェクトの各列および配下の交換予定パーツリストを FwsEntityChatTemplateTicketDevice に設定して返却します。
         Args:
             row: Any - sqlite3.Row またはマッピング互換オブジェクト。
+            planned_parts: list[fws_entity_chat_template_ticket_planned_part.FwsEntityChatTemplateTicketPlannedPart] - 配下の交換予定パーツリスト。
         Returns:
             fws_entity_chat_template_ticket_device.FwsEntityChatTemplateTicketDevice - マッピングされた機器明細エンティティ。
         """
@@ -837,6 +827,7 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
             hostname=str(row["hostname"]),
             model_name=str(row["model_name"]),
             serial_number=str(row["serial_number"]),
+            planned_parts=planned_parts,
             is_deleted=int(row["is_deleted"]),
             created_at=str(row["created_at"]),
             updated_at=str(row["updated_at"]),
@@ -845,14 +836,16 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
     def _map_row_to_planned_part_entity(
         self,
         row: Any,
+        r_spares: list[fws_entity_chat_template_ticket_r_spare.FwsEntityChatTemplateTicketRSpare],
     ) -> fws_entity_chat_template_ticket_planned_part.FwsEntityChatTemplateTicketPlannedPart:
         """
         Summary:
             DB取得行データを交換予定パーツEntityへマッピングします。
         Description:
-            sqlite3.Row オブジェクトの各列を FwsEntityChatTemplateTicketPlannedPart の属性に設定して返却します。
+            sqlite3.Row オブジェクトの各列および配下の指定予備品リストを FwsEntityChatTemplateTicketPlannedPart に設定して返却します。
         Args:
             row: Any - sqlite3.Row またはマッピング互換オブジェクト。
+            r_spares: list[fws_entity_chat_template_ticket_r_spare.FwsEntityChatTemplateTicketRSpare] - 配下の指定予備品リスト。
         Returns:
             fws_entity_chat_template_ticket_planned_part.FwsEntityChatTemplateTicketPlannedPart - マッピングされた交換予定パーツエンティティ。
         """
@@ -861,10 +854,12 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
             prefecture=str(row["prefecture"]),
             building_name=str(row["building_name"]),
             revision=int(row["revision"]),
+            device_item_number=int(row["device_item_number"]),
             item_number=int(row["item_number"]),
-            hostname=str(row["hostname"]),
             part_name=str(row["part_name"]),
             serial_number=str(row["serial_number"]),
+            manual_file_name=str(row["manual_file_name"]),
+            r_spares=r_spares,
             is_deleted=int(row["is_deleted"]),
             created_at=str(row["created_at"]),
             updated_at=str(row["updated_at"]),
@@ -873,27 +868,27 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
     def _map_row_to_r_spare_entity(
         self,
         row: Any,
-        compats: list[str],
     ) -> fws_entity_chat_template_ticket_r_spare.FwsEntityChatTemplateTicketRSpare:
         """
         Summary:
-            DB取得行データをR指定予備品Entityへマッピングします。
+            DB取得行データを指定予備品Entityへマッピングします。
         Description:
-            sqlite3.Row オブジェクトの各列および互換背番号リストを FwsEntityChatTemplateTicketRSpare に設定して返却します。
+            sqlite3.Row オブジェクトの各列を FwsEntityChatTemplateTicketRSpare の属性に設定して返却します。
         Args:
             row: Any - sqlite3.Row またはマッピング互換オブジェクト。
-            compats: list[str] - 配下の互換背番号リスト。
         Returns:
-            fws_entity_chat_template_ticket_r_spare.FwsEntityChatTemplateTicketRSpare - マッピングされたR指定予備品エンティティ。
+            fws_entity_chat_template_ticket_r_spare.FwsEntityChatTemplateTicketRSpare - マッピングされた指定予備品エンティティ。
         """
         return fws_entity_chat_template_ticket_r_spare.FwsEntityChatTemplateTicketRSpare(
             ticket_number=str(row["ticket_number"]),
             prefecture=str(row["prefecture"]),
             building_name=str(row["building_name"]),
             revision=int(row["revision"]),
+            device_item_number=int(row["device_item_number"]),
+            planned_part_item_number=int(row["planned_part_item_number"]),
             item_number=int(row["item_number"]),
             rm_number=str(row["rm_number"]),
-            compats=compats,
+            model_name=str(row["model_name"]),
             is_deleted=int(row["is_deleted"]),
             created_at=str(row["created_at"]),
             updated_at=str(row["updated_at"]),

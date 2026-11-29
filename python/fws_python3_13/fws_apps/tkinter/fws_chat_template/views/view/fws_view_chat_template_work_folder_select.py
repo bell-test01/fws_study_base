@@ -32,7 +32,8 @@ class FwsViewChatTemplateWorkFolderSelect(tk.Toplevel):
         Summary:
             コンストラクタ。
         Description:
-            親ウィンドウ、候補パスリスト、タイトルおよび案内メッセージに基づき、モーダル選択ダイアログを初期化・配置します。
+            親ウィンドウ、候補パスリスト、タイトルおよび案内メッセージを保持し、ウィンドウインスタンスを初期化します。
+            画面ウィジェットの生成・配置は build_ui() で行います。
         Args:
             parent: tk.Widget - 親ウィンドウ。
             folder_paths: list[str] - 選択候補となる作業フォルダパスの文字列リスト。
@@ -42,9 +43,14 @@ class FwsViewChatTemplateWorkFolderSelect(tk.Toplevel):
             None - 戻り値なし。
         """
         super().__init__(parent)
-        self.transient(parent)
-        self.grab_set()
-        self.title(title)
+        self._parent: tk.Widget = parent
+        """tk.Widget - 親ウィンドウ"""
+        self._folder_paths: list[str] = folder_paths
+        """list[str] - 選択候補となる作業フォルダパスの文字列リスト"""
+        self._title: str = title
+        """str - ダイアログタイトル文字列"""
+        self._message: str = message
+        """str - 案内メッセージ文字列"""
 
         self.lst_folders: tk.Listbox
         """tk.Listbox - 作業フォルダ候補表示用リストボックス"""
@@ -52,10 +58,29 @@ class FwsViewChatTemplateWorkFolderSelect(tk.Toplevel):
         """ttk.Button - 選択フォルダを開く実行ボタン"""
         self.btn_cancel: ttk.Button
         """ttk.Button - キャンセルボタン"""
+    #endregion
 
-        self._create_widgets(folder_paths, message)
+    #region Public Methods
+    def build_ui(self) -> None:
+        """
+        Summary:
+            ダイアログのUIを構築・配置します。
+        Description:
+            モーダル設定・タイトル設定を行った上で、ウィジェットを生成・配置し、レイアウト計算を更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.transient(self._parent)
+        self.grab_set()
+        self.title(self._title)
+
+        self._create_widgets(self._folder_paths, self._message)
         self.update_idletasks()
+    #endregion
 
+    #region Private Methods
     def _create_widgets(self, folder_paths: list[str], message: str) -> None:
         """
         Summary:

@@ -24,8 +24,6 @@ from fws_apps.tkinter.fws_chat_template.views.view.component import (
     fws_view_component_chat_template_device_table,
     fws_view_component_chat_template_onsite_engineer_table,
     fws_view_component_chat_template_onsite_spare_table,
-    fws_view_component_chat_template_planned_part_table,
-    fws_view_component_chat_template_r_spare_table,
     fws_view_component_chat_template_timeline_block,
 )
 #endregion
@@ -47,7 +45,8 @@ class FwsViewChatTemplate(tk.Tk):
         Summary:
             コンストラクタ。
         Description:
-            親クラス（tk.Tk）の初期化、ウィンドウ属性設定、およびウィジェットの生成と配置を行います。
+            親クラス（tk.Tk）の初期化および内部保持属性の型宣言を行います。
+            ウィンドウ属性設定およびウィジェット生成・配置は build_ui() で行います。
         Args:
             なし
         Returns:
@@ -64,11 +63,11 @@ class FwsViewChatTemplate(tk.Tk):
         """ttk.Label - ステータスバーラベル"""
         self.app_font: tkfont.Font
         """tkfont.Font - アプリケーション標準名前付きフォント"""
-        self._var_ticket_number: tk.StringVar = tk.StringVar()
+        self._var_ticket_number: tk.StringVar
         """tk.StringVar - チケット番号入力値保持変数"""
-        self._var_prefecture: tk.StringVar = tk.StringVar()
+        self._var_prefecture: tk.StringVar
         """tk.StringVar - 県域入力値保持変数"""
-        self._var_building_name: tk.StringVar = tk.StringVar()
+        self._var_building_name: tk.StringVar
         """tk.StringVar - ビル名入力値保持変数"""
         self.txt_ticket_url: fws_view_component_lib_hyperlink.FwsViewComponentLibHyperlink
         """fws_view_component_lib_hyperlink.FwsViewComponentLibHyperlink - チケットURLハイパーリンクテキスト"""
@@ -102,14 +101,6 @@ class FwsViewChatTemplate(tk.Tk):
         """fws_view_component_lib_accordion_block.FwsViewComponentLibAccordionBlock - 機器情報アコーディオンブロック"""
         self.tbl_device: fws_view_component_chat_template_device_table.FwsViewComponentChatTemplateDeviceTable
         """fws_view_component_chat_template_device_table.FwsViewComponentChatTemplateDeviceTable - 機器情報テーブルコンポーネント"""
-        self.blk_planned_part: fws_view_component_lib_accordion_block.FwsViewComponentLibAccordionBlock
-        """fws_view_component_lib_accordion_block.FwsViewComponentLibAccordionBlock - 交換予定パーツリストアコーディオンブロック"""
-        self.tbl_planned_part: fws_view_component_chat_template_planned_part_table.FwsViewComponentChatTemplatePlannedPartTable
-        """fws_view_component_chat_template_planned_part_table.FwsViewComponentChatTemplatePlannedPartTable - 交換予定パーツリストテーブルコンポーネント"""
-        self.blk_r_spare: fws_view_component_lib_accordion_block.FwsViewComponentLibAccordionBlock
-        """fws_view_component_lib_accordion_block.FwsViewComponentLibAccordionBlock - R指定予備品リストアコーディオンブロック"""
-        self.tbl_r_spare: fws_view_component_chat_template_r_spare_table.FwsViewComponentChatTemplateRSpareTable
-        """fws_view_component_chat_template_r_spare_table.FwsViewComponentChatTemplateRSpareTable - R指定予備品リストテーブルコンポーネント"""
         self.blk_onsite_spare: fws_view_component_lib_accordion_block.FwsViewComponentLibAccordionBlock
         """fws_view_component_lib_accordion_block.FwsViewComponentLibAccordionBlock - オンサイト報告予備品管理アコーディオンブロック"""
         self.tbl_onsite_spare: fws_view_component_chat_template_onsite_spare_table.FwsViewComponentChatTemplateOnsiteSpareTable
@@ -142,10 +133,51 @@ class FwsViewChatTemplate(tk.Tk):
         """tk.BooleanVar - ダークモード有効状態フラグ"""
         self.chk_dark_mode: ttk.Checkbutton
         """ttk.Checkbutton - ダークモード有効化チェックボックス"""
+    #endregion
 
+    #region Public Methods
+    def build_ui(self) -> None:
+        """
+        Summary:
+            メイン画面のUIを構築・配置します。
+        Description:
+            画面の基本属性初期化および全ウィジェット・内包コンポーネントの生成と配置を行います。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
         self._init_screen()
         self._create_widgets()
 
+    def set_key_lock_display(self, is_lock: bool) -> None:
+        """
+        Summary:
+            キー入力3項目のロック状態に応じて表示ウィジェットを切り替えます。
+        Description:
+            is_lock が True の場合はコンボボックスを非表示（grid_remove）にし、
+            文字列のドラッグ選択およびコピーが可能な読み取り専用エントリーを同一位置に表示（grid）します。
+            is_lock が False の場合は読み取り専用エントリーを非表示にし、コンボボックスを再表示します。
+        Args:
+            is_lock: bool - ロック状態（True: 読み取り専用エントリー表示、False: コンボボックス表示）。
+        Returns:
+            None - 戻り値なし。
+        """
+        key_pairs: tuple[tuple[ttk.Combobox, ttk.Entry], ...] = (
+            (self.cmb_ticket_number, self.ent_ticket_number_locked),
+            (self.cmb_prefecture, self.ent_prefecture_locked),
+            (self.cmb_building_name, self.ent_building_name_locked),
+        )
+        for cmb_widget, ent_locked_widget in key_pairs:
+            if is_lock:
+                cmb_widget.grid_remove()
+                ent_locked_widget.grid()
+            else:
+                ent_locked_widget.grid_remove()
+                cmb_widget.grid()
+    #endregion
+
+    #region Private Methods
     def _init_screen(self) -> None:
         """
         Summary:
@@ -244,6 +276,9 @@ class FwsViewChatTemplate(tk.Tk):
         _frm_input_key.columnconfigure(1, weight=1)
 
         # チケット番号ヘッダー（2列結合して左揃え配置）
+        self._var_ticket_number = tk.StringVar()
+        self._var_prefecture = tk.StringVar()
+        self._var_building_name = tk.StringVar()
         lbl_ticket_number: ttk.Label = ttk.Label(_frm_input_key, text="チケット番号:")
         lbl_ticket_number.grid(row=0, column=0, columnspan=2, sticky=tk.W, pady=(0, 2))
         self.cmb_ticket_number = ttk.Combobox(_frm_input_key, textvariable=self._var_ticket_number)
@@ -358,6 +393,7 @@ class FwsViewChatTemplate(tk.Tk):
         self.blk_desc = fws_view_component_chat_template_description_block.FwsViewComponentChatTemplateDescriptionBlock(
             self._paned_left,
         )
+        self.blk_desc.build_ui()
         self._paned_left.add(self.blk_desc, weight=0)
         self.blk_desc.blk_accordion.bind("<<AccordionToggled>>", self._on_desc_accordion_toggled)
 
@@ -378,39 +414,8 @@ class FwsViewChatTemplate(tk.Tk):
 
         # 機器情報テーブルコンポーネント（配置するだけ！）
         self.tbl_device = fws_view_component_chat_template_device_table.FwsViewComponentChatTemplateDeviceTable(self.blk_device.container)
+        self.tbl_device.build_ui()
         self.tbl_device.pack(side=tk.TOP, fill=tk.X, padx=2, pady=2)
-
-        # 交換予定パーツリストアコーディオンブロック
-        self.blk_planned_part = fws_view_component_lib_accordion_block.FwsViewComponentLibAccordionBlock(
-            self.scr_base_data.content_frame,
-            title="交換予定パーツリスト:",
-            is_expanded=False,
-        )
-        self.blk_planned_part.pack(side=tk.TOP, fill=tk.X, padx=5, pady=(5, 5))
-
-        # 交換予定パーツリストテーブルコンポーネント
-        self.tbl_planned_part = (
-            fws_view_component_chat_template_planned_part_table.FwsViewComponentChatTemplatePlannedPartTable(
-                self.blk_planned_part.container
-            )
-        )
-        self.tbl_planned_part.pack(side=tk.TOP, fill=tk.X, padx=2, pady=2)
-
-        # R指定予備品リストアコーディオンブロック
-        self.blk_r_spare = fws_view_component_lib_accordion_block.FwsViewComponentLibAccordionBlock(
-            self.scr_base_data.content_frame,
-            title="R指定予備品リスト:",
-            is_expanded=False,
-        )
-        self.blk_r_spare.pack(side=tk.TOP, fill=tk.X, padx=5, pady=(5, 5))
-
-        # R指定予備品リストテーブルコンポーネント
-        self.tbl_r_spare = (
-            fws_view_component_chat_template_r_spare_table.FwsViewComponentChatTemplateRSpareTable(
-                self.blk_r_spare.container
-            )
-        )
-        self.tbl_r_spare.pack(side=tk.TOP, fill=tk.X, padx=2, pady=2)
 
         # オンサイト報告予備品管理アコーディオンブロック
         self.blk_onsite_spare = fws_view_component_lib_accordion_block.FwsViewComponentLibAccordionBlock(
@@ -426,6 +431,7 @@ class FwsViewChatTemplate(tk.Tk):
                 self.blk_onsite_spare.container
             )
         )
+        self.tbl_onsite_spare.build_ui()
         self.tbl_onsite_spare.pack(side=tk.TOP, fill=tk.X, padx=2, pady=2)
 
         # オンサイト報告保守員情報アコーディオンブロック
@@ -442,6 +448,7 @@ class FwsViewChatTemplate(tk.Tk):
                 self.blk_onsite_engineer.container
             )
         )
+        self.tbl_onsite_engineer.build_ui()
         self.tbl_onsite_engineer.pack(side=tk.TOP, fill=tk.X, padx=2, pady=2)
 
         self._paned_left.add(self.scr_base_data, weight=1)
@@ -501,6 +508,7 @@ class FwsViewChatTemplate(tk.Tk):
             padding=5,
             style="Border.TFrame",
         )
+        self.blk_timeline.build_ui()
         self.paned_timeline.add(self.blk_timeline, weight=2)
 
         # タブ2: 「設定」タブ
@@ -529,37 +537,7 @@ class FwsViewChatTemplate(tk.Tk):
         self.nbk_right.select(frm_tab_timeline)
 
         _paned_operation.add(_frm_right, weight=1)
-    #endregion
 
-    #region Public Methods
-    def set_key_lock_display(self, is_lock: bool) -> None:
-        """
-        Summary:
-            キー入力3項目のロック状態に応じて表示ウィジェットを切り替えます。
-        Description:
-            is_lock が True の場合はコンボボックスを非表示（grid_remove）にし、
-            文字列のドラッグ選択およびコピーが可能な読み取り専用エントリーを同一位置に表示（grid）します。
-            is_lock が False の場合は読み取り専用エントリーを非表示にし、コンボボックスを再表示します。
-        Args:
-            is_lock: bool - ロック状態（True: 読み取り専用エントリー表示、False: コンボボックス表示）。
-        Returns:
-            None - 戻り値なし。
-        """
-        key_pairs: tuple[tuple[ttk.Combobox, ttk.Entry], ...] = (
-            (self.cmb_ticket_number, self.ent_ticket_number_locked),
-            (self.cmb_prefecture, self.ent_prefecture_locked),
-            (self.cmb_building_name, self.ent_building_name_locked),
-        )
-        for cmb_widget, ent_locked_widget in key_pairs:
-            if is_lock:
-                cmb_widget.grid_remove()
-                ent_locked_widget.grid()
-            else:
-                ent_locked_widget.grid_remove()
-                cmb_widget.grid()
-    #endregion
-
-    #region Private Methods
     def _on_desc_accordion_toggled(self, event: Any = None) -> None:
         """
         Summary:

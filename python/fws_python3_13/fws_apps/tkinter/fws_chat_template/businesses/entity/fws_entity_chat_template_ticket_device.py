@@ -2,12 +2,15 @@
 Summary:
     チケット機器明細情報エンティティモジュール。
 Description:
-    データベースの ticket_devices テーブルの1レコードに対応するデータ構造を提供します。
+    データベースの ticket_devices テーブルおよび配下の ticket_planned_parts テーブルの
+    集約構造に対応するデータ構造を提供します。
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 """
 #region imports
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from fws_apps.tkinter.fws_chat_template.businesses.entity import fws_entity_chat_template_ticket_planned_part
 #endregion
 
 #region classes
@@ -17,7 +20,7 @@ class FwsEntityChatTemplateTicketDevice:
     Summary:
         チケット機器明細情報エンティティクラス。
     Description:
-        データベースの ticket_devices テーブルの1レコード構造を保持します。
+        データベースの ticket_devices テーブルの1レコード構造および配下の交換予定パーツリストを保持します。
     """
 
     ticket_number: str = ""
@@ -38,6 +41,10 @@ class FwsEntityChatTemplateTicketDevice:
     """str - 機器機種名"""
     serial_number: str = ""
     """str - シリアル番号"""
+    planned_parts: list[fws_entity_chat_template_ticket_planned_part.FwsEntityChatTemplateTicketPlannedPart] = field(
+        default_factory=list
+    )
+    """list[fws_entity_chat_template_ticket_planned_part.FwsEntityChatTemplateTicketPlannedPart] - 交換予定パーツエンティティリスト"""
     is_deleted: int = 0
     """int - 論理削除フラグ（0: 有効, 1: 削除済み）"""
     created_at: str = ""

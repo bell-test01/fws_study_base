@@ -11,19 +11,11 @@ INSERT OR IGNORE INTO fws_mst_r.mst_device_models (model_id, model_name, sort_or
 INSERT OR IGNORE INTO fws_mst_r.mst_task_templates (task_template_id, category_name, task_name, sort_order) VALUES
 ('T0006', '手配', '手配受領', 10),
 ('T0007', '手配', '手順書確認', 20),
-('T0008', '現地対応', '現地対応', 30);
-
--- 初期マスタデータ投入（タスクチェックリストテンプレートマスタ）
-INSERT OR IGNORE INTO fws_mst_r.mst_task_checklist_templates (checklist_template_id, task_template_id, category_name, task_name, item_seq, title, display_text, append_text, extra_builder, extra_data) VALUES
-('C0021', 'T0006', '手配', '手配受領', 1, '手配開始報告', '手配開始報告実施した。', 'NOC ⇒ A
-・手配開始報告実施', 'readonly_entry', '{"label": "・手配開始報告実施", "text": "手配開始いたします"}'),
-('C0022', 'T0006', '手配', '手配受領', 2, '次のアクション指示', '故障票に次のアクションを転記した。', '', 'template_text', '{"text": "■次のアクション\n・", "append_mode": "raw"}'),
-('C0023', 'T0007', '手配', '手順書確認', 1, '手順書確認', '手順書確認実施した。', 'NOC ⇒ A
-・手順書確認実施', 'template_text', '{"text": "本件利用の手順書は以下で相違ないでしょうか。\n・", "append_mode": "base"}'),
-('C0024', 'T0007', '手配', '手順書確認', 2, '次のアクション指示', '故障票に次のアクションを転記した。', '', 'template_text', '{"text": "■次のアクション\n・", "append_mode": "raw"}'),
-('C0025', 'T0008', '現地対応', '現地対応', 1, '事前準備', '事前準備報告を実施した。', '事前準備報告実施', 'onsite_prep', ''),
-('C0026', 'T0008', '現地対応', '現地対応', 2, '作業開始', '作業工程が全て完了した。', '作業工程完了', 'onsite_work', ''),
-('C0027', 'T0008', '現地対応', '現地対応', 3, '退局指示', '退局指示を実施した。', '退局指示実施', 'text_only', '{"label": "現地からの指摘", "append_mode": "base"}');
+('T0008', '現地対応', '現地対応', 30),
+('T0009', '手配', 'Apps故障票起票', 21),
+('T0010', '手配', 'システム故障票起票', 22),
+('T0011', '手配', 'システムWT起票', 23),
+('T0012', '手配', 'オンサイト手配実施', 24);
 
 -- 初期マスタデータ投入（交換パーツマスタ）
 INSERT OR IGNORE INTO fws_mst_r.mst_parts (part_id, part_name, sort_order) VALUES
@@ -83,7 +75,9 @@ INSERT OR REPLACE INTO fws_mst_common.mst_messages (message_id, message_text, de
 ('P011', 'カラーモード', '埋め込み語句: カラーモード'),
 ('P012', 'ダークモード', '埋め込み語句: ダークモード'),
 ('P013', 'ライトモード', '埋め込み語句: ライトモード'),
-('P014', '時系列カードの並び順', '埋め込み語句: 時系列カードの並び順');
+('P014', '時系列カードの並び順', '埋め込み語句: 時系列カードの並び順'),
+('M001', '工程開始連絡', '時系列作業ブロック開始連絡メモ文言'),
+('M002', '工程完了連絡', '時系列作業ブロック完了連絡メモ文言');
 
 -- 初期ダミーデータ投入（チケット基本情報）
 INSERT OR IGNORE INTO tickets (ticket_number, prefecture, building_name, revision, is_deleted) VALUES
@@ -108,32 +102,21 @@ INSERT OR IGNORE INTO ticket_devices (ticket_number, prefecture, building_name, 
 ('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, 'ラックB-01', 'FW-YOKOHAMA-01', 'FortiGate 60F', 'SN-FG-55555', 0);
 
 -- 初期ダミーデータ投入（時系列タスク情報）
-INSERT OR IGNORE INTO ticket_timeline_tasks (ticket_number, prefecture, building_name, revision, item_number, display_order, task_template_id, category_name, task_name, task_time, memo, is_completed, is_deleted) VALUES
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 0, 'T0006', '手配', '手配受領', '10:00', 'タスク初期手配メモ', 0, 0);
-
--- 初期ダミーデータ投入（時系列タスクチェックリスト状態）
-INSERT OR IGNORE INTO ticket_timeline_task_checklists (ticket_number, prefecture, building_name, revision, task_item_number, item_seq, checklist_template_id, extra_builder, extra_data, title, display_text, append_text, is_checked, is_skip, is_deleted) VALUES
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 1, 'C0021', 'readonly_entry', '{"label": "・手配開始報告実施", "text": "手配開始いたします"}', '手配開始報告', '手配開始報告実施した。', 'NOC ⇒ A
-・手配開始報告実施', 1, 0, 0),
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 2, 'C0022', 'template_text', '{"text": "■次のアクション\n・", "append_mode": "raw"}', '次のアクション指示', '故障票に次のアクションを転記した。', '', 0, 0, 0);
+INSERT OR IGNORE INTO ticket_timeline_tasks (ticket_number, prefecture, building_name, revision, item_number, display_order, task_template_id, category_name, task_name, task_time, memo, is_completed, state_data, is_deleted) VALUES
+('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 0, 'T0006', '手配', '手配受領', '10:00', 'タスク初期手配メモ', 0, '{"tehai_start": {"is_skip": false, "is_checked": true}, "next_action": {"is_skip": false, "note_text": "■次のアクション\n・", "is_checked": false}}', 0);
 
 -- 初期ダミーデータ投入（交換予定パーツ情報）
-INSERT OR IGNORE INTO ticket_planned_parts (ticket_number, prefecture, building_name, revision, item_number, hostname, part_name, serial_number, is_deleted) VALUES
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 'RT-SHIBUYA-01', '電源ユニット (PSU)', 'SN-PSU-0001', 0),
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 1, 'SW-SHIBUYA-01', 'SFP / SFP+ モジュール', 'SN-SFP-0002', 0),
-('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, 'FW-YOKOHAMA-01', '本体（シャーシ）', 'SN-FG-55555', 0);
+INSERT OR IGNORE INTO ticket_planned_parts (ticket_number, prefecture, building_name, revision, device_item_number, item_number, part_name, serial_number, manual_file_name, is_deleted) VALUES
+('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 0, '電源ユニット (PSU)', 'SN-PSU-0001', 'RTX1220_電源ユニット交換手順.pdf', 0),
+('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 1, 0, 'SFP / SFP+ モジュール', 'SN-SFP-0002', 'Catalyst2960_SFP交換手順.pdf', 0),
+('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, 0, '本体（シャーシ）', 'SN-FG-55555', 'FortiGate60F_本体交換手順.pdf', 0);
 
--- 初期ダミーデータ投入（R指定予備品情報: 親1件＋互換品2件 / 親1件＋互換品0件パターン）
-INSERT OR IGNORE INTO ticket_r_spares (ticket_number, prefecture, building_name, revision, item_number, rm_number, is_deleted) VALUES
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 'RM-0002', 0),
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 1, 'RM-0003', 0),
-('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, 'RM-0006', 0);
-
--- 初期ダミーデータ投入（R指定予備品互換品情報）
-INSERT OR IGNORE INTO ticket_r_spare_compats (ticket_number, prefecture, building_name, revision, r_spare_item_number, item_number, compat_rm_number, is_deleted) VALUES
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 0, 'RM-1002', 0),
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 1, 'RM-0001', 0),
-('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, 0, 'RM-0005', 0);
+-- 初期ダミーデータ投入（指定予備品情報）
+INSERT OR IGNORE INTO ticket_r_spares (ticket_number, prefecture, building_name, revision, device_item_number, planned_part_item_number, item_number, rm_number, model_name, is_deleted) VALUES
+('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 0, 0, 'RM-0002', 'RTX1220', 0),
+('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 0, 1, 'RM-1002', 'RTX1220', 0),
+('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 1, 0, 0, 'RM-0003', 'Catalyst 2960', 0),
+('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, 0, 0, 'RM-0006', 'FortiGate 60F', 0);
 
 -- 初期ダミーデータ投入（オンサイト報告予備品情報）
 INSERT OR IGNORE INTO ticket_onsite_spares (ticket_number, prefecture, building_name, revision, item_number, rm_number, model_name, serial_number, is_deleted) VALUES
@@ -141,9 +124,10 @@ INSERT OR IGNORE INTO ticket_onsite_spares (ticket_number, prefecture, building_
 ('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 1, 'RM-0003', 'Catalyst 2960', 'SN-OS-00031', 0);
 
 -- 初期ダミーデータ投入（オンサイト報告連絡先情報）
-INSERT OR IGNORE INTO ticket_onsite_contacts (ticket_number, prefecture, building_name, revision, phone_number, is_deleted) VALUES
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, '03-1234-5678', 0),
-('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, '045-987-6543', 0);
+INSERT OR IGNORE INTO ticket_onsite_contacts (ticket_number, prefecture, building_name, revision, item_number, phone_number, is_deleted) VALUES
+('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, '03-1234-5678', 0),
+('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 1, '090-1234-5678', 0),
+('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, '045-987-6543', 0);
 
 -- 初期ダミーデータ投入（オンサイト報告所属情報）
 INSERT OR IGNORE INTO ticket_onsite_affiliations (ticket_number, prefecture, building_name, revision, item_number, affiliation_name, is_deleted) VALUES

@@ -2,7 +2,7 @@
 Summary:
     時系列操作データアクセスモジュール。
 Description:
-    ticket_timeline_tasks および ticket_timeline_task_checklists テーブルに対する取得（マスタJOIN・チェックリスト集約含む）・追加・並び替え・状態更新・論理削除を提供します。
+    ticket_timeline_tasks テーブルに対する取得（マスタJOIN含む）・追加・並び替え・状態更新・論理削除を提供します。
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 """
@@ -20,7 +20,6 @@ from fws_apps.tkinter.fws_chat_template.constant import fws_const_chat_template
 
 _TIMELINE_TABLES: tuple[str, ...] = (
     "ticket_timeline_tasks",
-    "ticket_timeline_task_checklists",
 )
 """tuple[str, ...] - チケット単位で論理削除する時系列関連テーブル一覧"""
 
@@ -30,7 +29,7 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
     Summary:
         時系列操作データアクセスクラス。
     Description:
-        時系列タスクおよびチェックリストの取得、単一トランザクション追加、表示順更新、状態更新、および論理削除を担当します。
+        時系列タスクの取得、単一トランザクション追加、表示順更新、状態更新、および論理削除を担当します。
     """
 
     #region Constructor
@@ -66,18 +65,18 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
     ) -> list[fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask]:
         """
         Summary:
-            指定された複合キーの最新有効リビジョンに属する時系列タスク（チェックリスト内包）一覧を取得します。
+            指定された複合キーの最新有効リビジョンに属する時系列タスク一覧を取得します。
         Description:
-            単一の FwsSqliteUtil コネクション内で ticket_timeline_tasks（fws_mst_r.mst_task_templates と LEFT JOIN）および
-            ticket_timeline_task_checklists テーブルから指定された複合キーかつ有効（is_deleted = 0）な最大 revision のレコードを取得し、
-            check_items を各タスク Entity に格納して返却します。存在しない場合は空リストを返却します。
+            ticket_timeline_tasks（fws_mst_r.mst_task_templates と LEFT JOIN）から
+            指定された複合キーかつ有効（is_deleted = 0）な最大 revision のレコードを取得し、
+            Entity リストへマッピングして返却します。存在しない場合は空リストを返却します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
             building_name: str - 物件名。
             sort_order: str - 並び替え種別（デフォルト: TIMELINE_SORT_ORDER_CHRONOLOGICAL）。
         Returns:
-            list[fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask] - チェックリスト内包時系列タスクエンティティのリスト。
+            list[fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask] - 時系列タスクエンティティのリスト。
         """
         order_by_clause: str = (
             "ORDER BY COALESCE(mst.sort_order, 999999) ASC, t.display_order ASC, t.item_number ASC"
@@ -98,6 +97,7 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
             "   ,t.task_time"
             "   ,t.memo"
             "   ,t.is_completed"
+            "   ,t.state_data"
             "   ,t.is_deleted"
             "   ,t.created_at"
             "   ,t.updated_at "
@@ -119,36 +119,6 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
             "   ) "
             f"{order_by_clause}"
         )
-        checklist_sql: str = (
-            "SELECT"
-            "   task_item_number"
-            "   ,item_seq"
-            "   ,checklist_template_id"
-            "   ,extra_builder"
-            "   ,extra_data"
-            "   ,title"
-            "   ,display_text"
-            "   ,append_text"
-            "   ,is_checked"
-            "   ,is_skip "
-            "FROM"
-            "   ticket_timeline_task_checklists "
-            "WHERE"
-            "   ticket_number = ?"
-            "   AND prefecture = ?"
-            "   AND building_name = ?"
-            "   AND is_deleted = 0 "
-            "   AND revision = ("
-            "       SELECT MAX(revision) FROM ticket_timeline_task_checklists"
-            "       WHERE ticket_number = ?"
-            "         AND prefecture = ?"
-            "         AND building_name = ?"
-            "         AND is_deleted = 0"
-            "   ) "
-            "ORDER BY"
-            "   task_item_number ASC"
-            "   ,item_seq ASC"
-        )
         params: tuple[Any, ...] = (
             ticket_number,
             prefecture,
@@ -159,33 +129,8 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
         )
         with fws_sqlite_util.FwsSqliteUtil(self._db_path, self._attache_db_paths) as fws_sqlite_util_obj:
             task_rows: list[Any] = fws_sqlite_util_obj.execute_fetch_all(task_sql, params)
-            checklist_rows: list[Any] = fws_sqlite_util_obj.execute_fetch_all(checklist_sql, params)
 
-        checklist_rows_by_task: dict[int, list[Any]] = {}
-        for chk_row in checklist_rows:
-            checklist_rows_by_task.setdefault(int(chk_row["task_item_number"]), []).append(chk_row)
-
-        tasks: list[fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask] = []
-        for task_row in task_rows:
-            task_template_id: str = str(task_row["task_template_id"])
-            item_number: int = int(task_row["item_number"])
-            check_items: list[dict[str, Any]] = [
-                {
-                    "checklist_template_id": str(chk["checklist_template_id"]),
-                    "task_template_id": task_template_id,
-                    "item_seq": int(chk["item_seq"]),
-                    "title": str(chk["title"]),
-                    "display_text": str(chk["display_text"]),
-                    "append_text": str(chk["append_text"]),
-                    "extra_builder": str(chk["extra_builder"]),
-                    "extra_data": str(chk["extra_data"]),
-                    "is_checked": bool(int(chk["is_checked"])),
-                    "is_skip": bool(int(chk["is_skip"])),
-                }
-                for chk in checklist_rows_by_task.get(item_number, [])
-            ]
-            tasks.append(self._map_row_to_task_entity(task_row, check_items))
-        return tasks
+        return [self._map_row_to_task_entity(task_row) for task_row in task_rows]
 
     def select_max_task_revision(
         self,
@@ -262,20 +207,19 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
             )
             return int(max_item) if max_item is not None else None
 
-    def insert_task_with_checklists(
+    def insert_task(
         self,
         task_entity: fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask,
         ordered_item_numbers: list[int],
     ) -> None:
         """
         Summary:
-            新規時系列タスク・配下チェックリスト登録および表示順序更新を単一トランザクションで実行します。
+            新規時系列タスク登録および表示順序更新を単一トランザクションで実行します。
         Description:
-            1つの FwsSqliteUtil トランザクション内で、ticket_timeline_tasks への INSERT、
-            task_entity.check_items を分解した ticket_timeline_task_checklists への一括 INSERT、
+            1つの FwsSqliteUtil トランザクション内で、ticket_timeline_tasks への INSERT（state_data 含む）
             および ordered_item_numbers に基づく display_order 一括 UPDATE を原子実行します。
         Args:
-            task_entity: fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask - チェックリストを内包した登録対象のタスクエンティティ。
+            task_entity: fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask - 登録対象のタスクエンティティ。
             ordered_item_numbers: list[int] - 更新後の表示順通りの item_number リスト。
         Returns:
             None - 戻り値なし。
@@ -285,18 +229,9 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
             "   ticket_timeline_tasks ("
             "       ticket_number, prefecture, building_name, revision, item_number,"
             "       display_order, task_template_id, category_name, task_name,"
-            "       task_time, memo, is_completed, is_deleted"
+            "       task_time, memo, is_completed, state_data, is_deleted"
             "   ) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        )
-        checklist_insert_sql: str = (
-            "INSERT INTO"
-            "   ticket_timeline_task_checklists ("
-            "       ticket_number, prefecture, building_name, revision, task_item_number,"
-            "       item_seq, checklist_template_id, extra_builder, extra_data,"
-            "       title, display_text, append_text, is_checked, is_skip, is_deleted"
-            "   ) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
         with fws_sqlite_util.FwsSqliteUtil(self._db_path, self._attache_db_paths) as fws_sqlite_util_obj:
             fws_sqlite_util_obj.execute_non_query(
@@ -314,30 +249,10 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
                     task_entity.task_time,
                     task_entity.memo,
                     task_entity.is_completed,
+                    task_entity.state_data,
                     task_entity.is_deleted,
                 ),
             )
-            for chk in task_entity.check_items:
-                fws_sqlite_util_obj.execute_non_query(
-                    checklist_insert_sql,
-                    (
-                        task_entity.ticket_number,
-                        task_entity.prefecture,
-                        task_entity.building_name,
-                        task_entity.revision,
-                        task_entity.item_number,
-                        int(chk["item_seq"]),
-                        str(chk["checklist_template_id"]),
-                        str(chk["extra_builder"]),
-                        str(chk["extra_data"]),
-                        str(chk["title"]),
-                        str(chk["display_text"]),
-                        str(chk["append_text"]),
-                        int(bool(chk.get("is_checked", False))),
-                        int(bool(chk.get("is_skip", False))),
-                        task_entity.is_deleted,
-                    ),
-                )
             self._update_display_orders_in_tx(
                 fws_sqlite_util_obj,
                 task_entity.ticket_number,
@@ -448,115 +363,38 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
             item_number,
         )
 
-    def update_checklist_status(
+    def update_task_state_data(
         self,
         ticket_number: str,
         prefecture: str,
         building_name: str,
         revision: int,
-        task_item_number: int,
-        item_seq: int,
-        is_checked: int,
+        item_number: int,
+        state_data: str,
     ) -> None:
         """
         Summary:
-            指定チェック項目のチェック状態を更新します。
+            指定タスクの状態JSON（state_data）を更新します。
         Description:
-            ticket_timeline_task_checklists テーブルの該当レコードの is_checked および updated_at を更新します。
+            ticket_timeline_tasks テーブルの該当タスクレコードの state_data および updated_at を更新します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
             building_name: str - 物件名。
             revision: int - リビジョン番号。
-            task_item_number: int - 親タスク連番。
-            item_seq: int - チェック項目連番。
-            is_checked: int - チェック状態（1: ON、0: OFF）。
+            item_number: int - タスク連番。
+            state_data: str - タスク状態JSON文字列。
         Returns:
             None - 戻り値なし。
         """
-        self._update_checklist_column(
-            "is_checked",
-            is_checked,
+        self._update_task_column(
+            "state_data",
+            state_data,
             ticket_number,
             prefecture,
             building_name,
             revision,
-            task_item_number,
-            item_seq,
-        )
-
-    def update_checklist_skip_status(
-        self,
-        ticket_number: str,
-        prefecture: str,
-        building_name: str,
-        revision: int,
-        task_item_number: int,
-        item_seq: int,
-        is_skip: int,
-    ) -> None:
-        """
-        Summary:
-            指定チェック項目のスキップ状態を更新します。
-        Description:
-            ticket_timeline_task_checklists テーブルの該当レコードの is_skip および updated_at を更新します。
-        Args:
-            ticket_number: str - チケット管理番号。
-            prefecture: str - 都道府県。
-            building_name: str - 物件名。
-            revision: int - リビジョン番号。
-            task_item_number: int - 親タスク連番。
-            item_seq: int - チェック項目連番。
-            is_skip: int - スキップ状態（1: ON、0: OFF）。
-        Returns:
-            None - 戻り値なし。
-        """
-        self._update_checklist_column(
-            "is_skip",
-            is_skip,
-            ticket_number,
-            prefecture,
-            building_name,
-            revision,
-            task_item_number,
-            item_seq,
-        )
-
-    def update_checklist_extra_data(
-        self,
-        ticket_number: str,
-        prefecture: str,
-        building_name: str,
-        revision: int,
-        task_item_number: int,
-        item_seq: int,
-        extra_data: str,
-    ) -> None:
-        """
-        Summary:
-            指定チェック項目の補足UI入力データ（JSON）を更新します。
-        Description:
-            ticket_timeline_task_checklists テーブルの該当レコードの extra_data および updated_at を更新します。
-        Args:
-            ticket_number: str - チケット管理番号。
-            prefecture: str - 都道府県。
-            building_name: str - 物件名。
-            revision: int - リビジョン番号。
-            task_item_number: int - 親タスク連番。
-            item_seq: int - チェック項目連番。
-            extra_data: str - 補足UI入力データ（JSON文字列）。
-        Returns:
-            None - 戻り値なし。
-        """
-        self._update_checklist_column(
-            "extra_data",
-            extra_data,
-            ticket_number,
-            prefecture,
-            building_name,
-            revision,
-            task_item_number,
-            item_seq,
+            item_number,
         )
 
     def logical_delete_task_item(
@@ -569,10 +407,9 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
     ) -> None:
         """
         Summary:
-            指定された単一タスクおよび配下チェックリストを単一トランザクションで論理削除します。
+            指定された単一タスクを論理削除します。
         Description:
-            1つの FwsSqliteUtil トランザクション内で、ticket_timeline_tasks および
-            ticket_timeline_task_checklists の該当タスクに属するレコードの is_deleted を 1 に、
+            ticket_timeline_tasks の該当タスクレコードの is_deleted を 1 に、
             updated_at を現在日時に更新します。
         Args:
             ticket_number: str - チケット管理番号。
@@ -596,23 +433,9 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
             "   AND revision = ?"
             "   AND item_number = ?"
         )
-        checklist_delete_sql: str = (
-            "UPDATE"
-            "   ticket_timeline_task_checklists "
-            "SET"
-            "   is_deleted = 1"
-            "   ,updated_at = DATETIME('now', 'localtime') "
-            "WHERE"
-            "   ticket_number = ?"
-            "   AND prefecture = ?"
-            "   AND building_name = ?"
-            "   AND revision = ?"
-            "   AND task_item_number = ?"
-        )
         params: tuple[Any, ...] = (ticket_number, prefecture, building_name, revision, item_number)
         with fws_sqlite_util.FwsSqliteUtil(self._db_path, self._attache_db_paths) as fws_sqlite_util_obj:
             fws_sqlite_util_obj.execute_non_query(task_delete_sql, params)
-            fws_sqlite_util_obj.execute_non_query(checklist_delete_sql, params)
 
     def logical_delete_by_ticket(
         self,
@@ -622,11 +445,10 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
     ) -> None:
         """
         Summary:
-            指定された複合キーの時系列タスクおよびチェックリスト全リビジョンを単一トランザクションで論理削除します。
+            指定された複合キーの時系列タスク全リビジョンを単一トランザクションで論理削除します。
         Description:
-            1つの FwsSqliteUtil トランザクション内で、ticket_timeline_tasks および
-            ticket_timeline_task_checklists の該当チケット全リビジョンの is_deleted を 1 に、
-            updated_at を現在日時に更新します。
+            1つの FwsSqliteUtil トランザクション内で、ticket_timeline_tasks の
+            該当チケット全リビジョンの is_deleted を 1 に、updated_at を現在日時に更新します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
@@ -747,75 +569,17 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
                 (value, ticket_number, prefecture, building_name, revision, item_number),
             )
 
-    def _update_checklist_column(
-        self,
-        column_name: str,
-        value: Any,
-        ticket_number: str,
-        prefecture: str,
-        building_name: str,
-        revision: int,
-        task_item_number: int,
-        item_seq: int,
-    ) -> None:
-        """
-        Summary:
-            時系列チェックリストレコードの指定カラムを更新します。
-        Description:
-            ticket_timeline_task_checklists テーブルの該当チェック項目の指定カラムおよび updated_at を現在日時で更新します。
-        Args:
-            column_name: str - 更新対象カラム名。
-            value: Any - 更新後の値。
-            ticket_number: str - チケット管理番号。
-            prefecture: str - 都道府県。
-            building_name: str - 物件名。
-            revision: int - リビジョン番号。
-            task_item_number: int - 親タスク連番。
-            item_seq: int - チェック項目連番。
-        Returns:
-            None - 戻り値なし。
-        """
-        sql_text: str = (
-            "UPDATE"
-            "   ticket_timeline_task_checklists "
-            f"SET {column_name} = ?"
-            "   ,updated_at = DATETIME('now', 'localtime') "
-            "WHERE"
-            "   ticket_number = ?"
-            "   AND prefecture = ?"
-            "   AND building_name = ?"
-            "   AND revision = ?"
-            "   AND task_item_number = ?"
-            "   AND item_seq = ?"
-        )
-        with fws_sqlite_util.FwsSqliteUtil(self._db_path, self._attache_db_paths) as fws_sqlite_util_obj:
-            fws_sqlite_util_obj.execute_non_query(
-                sql_text,
-                (
-                    value,
-                    ticket_number,
-                    prefecture,
-                    building_name,
-                    revision,
-                    task_item_number,
-                    item_seq,
-                ),
-            )
-
     def _map_row_to_task_entity(
         self,
         row: Any,
-        check_items: list[dict[str, Any]],
     ) -> fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask:
         """
         Summary:
             DB取得行データを時系列タスクEntityへマッピングします。
         Description:
-            sqlite3.Row オブジェクトの各列およびチェックリスト項目辞書リストを
-            FwsEntityChatTemplateTicketTimelineTask に設定して返却します。
+            sqlite3.Row オブジェクトの各列を FwsEntityChatTemplateTicketTimelineTask に設定して返却します。
         Args:
             row: Any - sqlite3.Row またはマッピング互換オブジェクト。
-            check_items: list[dict[str, Any]] - 配下チェックリスト項目辞書のリスト。
         Returns:
             fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask - マッピングされたタスクエンティティ。
         """
@@ -832,7 +596,7 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
             task_time=str(row["task_time"]),
             memo=str(row["memo"]),
             is_completed=int(row["is_completed"]),
-            check_items=check_items,
+            state_data=str(row["state_data"]),
             is_deleted=int(row["is_deleted"]),
             created_at=str(row["created_at"]),
             updated_at=str(row["updated_at"]),

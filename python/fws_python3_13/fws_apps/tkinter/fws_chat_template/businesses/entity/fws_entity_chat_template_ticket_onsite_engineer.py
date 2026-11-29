@@ -30,8 +30,8 @@ class FwsEntityChatTemplateTicketOnsiteEngineer:
     """str - 物件名"""
     revision: int = 1
     """int - リビジョン番号（世代管理）"""
-    phone_number: str = ""
-    """str - 電話番号"""
+    phone_numbers: list[str] = field(default_factory=list)
+    """list[str] - 電話番号リスト"""
     affiliations: list[dict[str, Any]] = field(default_factory=list)
     """list[dict[str, Any]] - 所属および所属保守員情報辞書リスト（[{"affiliation_name": str, "members": list[dict[str, str]]}, ...]）"""
     is_deleted: int = 0

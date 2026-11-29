@@ -161,6 +161,7 @@ def enable_mousewheel_scroll_chain(target_window: tk.Misc) -> None:
         Textウィジェットの端到達時伝播および祖先Canvasの多段バブリングスクロールを実行します。
         Canvasスクロール時は現在のyview範囲を確認し、端到達済みまたはスクロール不要時は
         さらに上位の祖先Canvasへバブリングし、いずれもスクロール不可の場合はオーバースクロールを抑止します。
+        また、TCombobox の <MouseWheel> クラスバインドを解除し、コンボボックス上のホイール操作による意図しない選択値変更を抑止して親スクロールコンテナへの伝播を有効化します。
     Args:
         target_window: tk.Misc - イベントをバインドする対象ウィンドウまたはウィジェット。
     Returns:
@@ -294,6 +295,7 @@ def enable_mousewheel_scroll_chain(target_window: tk.Misc) -> None:
 
         return None
 
+    target_window.unbind_class("TCombobox", "<MouseWheel>")
     target_window.bind_all("<MouseWheel>", _on_mousewheel)
 
 
