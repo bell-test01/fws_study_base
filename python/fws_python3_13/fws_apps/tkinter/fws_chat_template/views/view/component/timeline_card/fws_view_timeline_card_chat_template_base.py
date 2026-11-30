@@ -48,6 +48,8 @@ class FwsViewTimelineCardChatTemplateBase(ttk.Frame):
         "combo": {"fill": tk.X, "expand": True, "padx": (30, 0), "pady": (0, 2)},
         "text": {"fill": tk.X, "expand": True, "padx": (30, 0), "pady": (0, 4)},
         "checksheet_panel": {"fill": tk.X, "padx": (30, 0), "pady": (0, 4)},
+        "led_device_table": {"fill": tk.X, "padx": (30, 0), "pady": (2, 4)},
+        "prep_device_list": {"fill": tk.X, "padx": (15, 0), "pady": (2, 4)},
         "block_list": {"fill": tk.X, "padx": (15, 0), "pady": (2, 4)},
     }
     """dict[str, dict[str, Any]] - パーツ種別ごとの pack 配置オプション定義"""
@@ -755,32 +757,18 @@ class FwsViewTimelineCardChatTemplateBase(ttk.Frame):
             pack_kwargs["padx"] = (left_px + indent_steps * self.INDENT_PX, right_px)
         part.pack(**pack_kwargs)
 
-    def _calc_display_width(self, text: str) -> int:
-        """
-        Summary:
-            文字列の表示幅（全角2・半角1換算）を算出します。
-        Description:
-            unicodedata.east_asian_width を用いて東アジア全角幅文字を2、その他を1として合計表示幅を計算します。
-        Args:
-            text: str - 計測対象文字列。
-        Returns:
-            int - 換算表示幅。
-        """
-        return sum(2 if unicodedata.east_asian_width(ch) in ("F", "W", "A") else 1 for ch in text)
-
     def _calc_entry_label_width(self, labels: list[str]) -> int:
         """
         Summary:
             見出し付きエントリー間の統一ラベル幅を算出します。
         Description:
-            非空ラベルの表示幅の最大値 + 1（該当なし時は 0）を返却します。
+            共通ヘルパー calc_entry_label_width へ委譲し、統一ラベル幅を返却します。
         Args:
             labels: list[str] - ラベル文字列のリスト。
         Returns:
             int - 統一ラベル幅（文字幅単位）。
         """
-        widths: list[int] = [self._calc_display_width(label) for label in labels if label]
-        return max(widths) + 1 if widths else 0
+        return fws_view_timeline_card_chat_template_parts.calc_entry_label_width(labels)
 
     def _get_section_part_value(self, section_key: str, part_key: str) -> str:
         """

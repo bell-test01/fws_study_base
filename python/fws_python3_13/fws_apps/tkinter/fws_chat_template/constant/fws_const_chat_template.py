@@ -40,10 +40,32 @@ MANUAL_FOLDER_ROOT_PATH: str = "C:/Users/bell/FugashiWorkShop/tools/develop/fws_
 """str - 手順書フォルダ検索起点パス"""
 MANUAL_FOLDER_SEARCH_MAX_DEPTH: int = 2
 """int - 手順書フォルダ探索の最大階層数"""
-CHECKSHEET_FOLDER_ROOT_PATH: str = "C:/Users/bell/FugashiWorkShop/tools/develop/fws_develop_python/fws_python3_13/fws_apps/tkinter/fws_chat_template/BehaviorVerification/checksheets"
+CHECKSHEET_FOLDER_ROOT_PATH: str = "C:/Users/user/FugashiWorkShop/tools/検証/fws_study_base/python/fws_python3_13/fws_apps/tkinter/fws_chat_template/BehaviorVerification/checksheets"
 """str - チェックシートフォルダ検索起点パス"""
 CHECKSHEET_FOLDER_SEARCH_MAX_DEPTH: int = 2
 """int - チェックシートフォルダ探索の最大階層数"""
+CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE: str = (
+    f"{CHECKSHEET_FOLDER_ROOT_PATH}/{{model_name}}_チェックシート"
+)
+"""str - 機種名を検索条件に埋め込んだチェックシートフォルダパス固定テンプレート"""
+
+
+def resolve_checksheet_folder_path(model_name: str) -> str:
+    """
+    Summary:
+        機種名を埋め込んだチェックシートフォルダパス固定文字列を解決します。
+    Description:
+        model_name の前後空白を除去し、非空の場合は CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE へ
+        機種名を埋め込んだフォルダパス文字列を返却します。空文字の場合は空文字列を返却します。
+    Args:
+        model_name: str - 検索対象の機種名。
+    Returns:
+        str - 解決されたチェックシートフォルダパス文字列。
+    """
+    trimmed_model: str = model_name.strip()
+    if not trimmed_model:
+        return ""
+    return CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE.format(model_name=trimmed_model)
 
 #------------------------------------------------------------------------------
 # 固定手順書パス・キー定数（TODO: 将来的に共通DBのKeyValueテーブルへ移行予定）
@@ -664,140 +686,11 @@ def _create_init_db_file() -> None:
     with fws_sqlite_util.FwsSqliteUtil(PATH_APP_DB_FILE, ATTACHE_DB_PATHS) as fws_sqlite_util_obj:
         fws_sqlite_util_obj.execute_script(sql_text)
 
-    _migrate_legacy_timeline_tables()
-
-    # TODO: リリース時に以下の稼働確認用データ投入ブロックを削除すること。
-    if fws_file_util.is_file(DIR_APP_DATA / "init_db_data.sql"):
-        with fws_sqlite_util.FwsSqliteUtil(PATH_APP_DB_FILE, ATTACHE_DB_PATHS) as fws_sqlite_util_obj:
+        # TODO: リリース時に以下の稼働確認用データ投入ブロックを削除すること。
+        if fws_file_util.is_file(DIR_APP_DATA / "init_db_data.sql"):
             fws_sqlite_util_obj.execute_script(
                 fws_file_util.read_text_all(DIR_APP_DATA / "init_db_data.sql")
             )
-
-
-def _migrate_legacy_timeline_tables() -> None:
-    """
-    Summary:
-        旧スキーマの ticket_timeline_tasks（memo / state_data 同居構成）を新3テーブル構成へ移行します。
-    Description:
-        既存DBの ticket_timeline_tasks に memo または state_data 列が残っている場合のみ、
-        既存レコードを ticket_timeline_task_memos および ticket_timeline_task_items へ分解移行し、
-        ticket_timeline_tasks をヘッダ専用テーブル構造へ再構築します。
-    Args:
-        なし
-    Returns:
-        None - 戻り値なし。
-    """
-    with fws_sqlite_util.FwsSqliteUtil(PATH_APP_DB_FILE, ATTACHE_DB_PATHS) as fws_sqlite_util_obj:
-        table_info_rows: list[Any] = fws_sqlite_util_obj.execute_fetch_all(
-            "PRAGMA table_info(ticket_timeline_tasks);"
-        )
-        column_names: set[str] = {str(row["name"]) for row in table_info_rows}
-        if "memo" not in column_names and "state_data" not in column_names:
-            return
-
-        import json
-        from fws_apps.tkinter.fws_chat_template.views.logic import fws_logic_chat_template
-
-        legacy_rows: list[Any] = fws_sqlite_util_obj.execute_fetch_all(
-            "SELECT * FROM ticket_timeline_tasks;"
-        )
-        memo_insert_sql: str = (
-            "INSERT OR IGNORE INTO ticket_timeline_task_memos ("
-            "   ticket_number, prefecture, building_name, revision, task_item_number,"
-            "   memo, is_deleted, created_at, updated_at"
-            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        )
-        item_insert_sql: str = (
-            "INSERT OR IGNORE INTO ticket_timeline_task_items ("
-            "   ticket_number, prefecture, building_name, revision, task_item_number,"
-            "   section_key, block_path, part_key, value_type, item_value,"
-            "   is_deleted, created_at, updated_at"
-            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        )
-
-        for row in legacy_rows:
-            row_keys: set[str] = set(row.keys())
-            memo_val: str = str(row["memo"]) if "memo" in row_keys else ""
-            fws_sqlite_util_obj.execute_non_query(
-                memo_insert_sql,
-                (
-                    row["ticket_number"],
-                    row["prefecture"],
-                    row["building_name"],
-                    row["revision"],
-                    row["item_number"],
-                    memo_val,
-                    row["is_deleted"],
-                    row["created_at"],
-                    row["updated_at"],
-                ),
-            )
-            raw_state: str = str(row["state_data"]) if "state_data" in row_keys else "{}"
-            try:
-                parsed_state: Any = json.loads(raw_state) if raw_state.strip() else {}
-            except json.JSONDecodeError:
-                parsed_state = {}
-            if isinstance(parsed_state, dict):
-                item_tuples: list[tuple[str, str, str, str, str]] = (
-                    fws_logic_chat_template.FwsLogicChatTemplate.state_dict_to_item_tuples(
-                        parsed_state
-                    )
-                )
-                for section_key, block_path, part_key, value_type, item_value in item_tuples:
-                    fws_sqlite_util_obj.execute_non_query(
-                        item_insert_sql,
-                        (
-                            row["ticket_number"],
-                            row["prefecture"],
-                            row["building_name"],
-                            row["revision"],
-                            row["item_number"],
-                            section_key,
-                            block_path,
-                            part_key,
-                            value_type,
-                            item_value,
-                            row["is_deleted"],
-                            row["created_at"],
-                            row["updated_at"],
-                        ),
-                    )
-
-        fws_sqlite_util_obj.execute_non_query(
-            "ALTER TABLE ticket_timeline_tasks RENAME TO ticket_timeline_tasks_legacy;"
-        )
-        fws_sqlite_util_obj.execute_non_query(
-            "CREATE TABLE ticket_timeline_tasks ("
-            "   ticket_number TEXT NOT NULL,"
-            "   prefecture TEXT NOT NULL,"
-            "   building_name TEXT NOT NULL,"
-            "   revision INTEGER NOT NULL DEFAULT 1,"
-            "   item_number INTEGER NOT NULL DEFAULT 0,"
-            "   display_order INTEGER NOT NULL DEFAULT 0,"
-            "   task_template_id TEXT NOT NULL DEFAULT '',"
-            "   category_name TEXT NOT NULL DEFAULT '',"
-            "   task_name TEXT NOT NULL DEFAULT '',"
-            "   task_time TEXT NOT NULL DEFAULT '',"
-            "   is_completed INTEGER NOT NULL DEFAULT 0,"
-            "   is_deleted INTEGER NOT NULL DEFAULT 0,"
-            "   created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),"
-            "   updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),"
-            "   PRIMARY KEY (ticket_number, prefecture, building_name, revision, item_number)"
-            ");"
-        )
-        fws_sqlite_util_obj.execute_non_query(
-            "INSERT INTO ticket_timeline_tasks ("
-            "   ticket_number, prefecture, building_name, revision, item_number,"
-            "   display_order, task_template_id, category_name, task_name,"
-            "   task_time, is_completed, is_deleted, created_at, updated_at"
-            ") "
-            "SELECT"
-            "   ticket_number, prefecture, building_name, revision, item_number,"
-            "   display_order, task_template_id, category_name, task_name,"
-            "   task_time, is_completed, is_deleted, created_at, updated_at "
-            "FROM ticket_timeline_tasks_legacy;"
-        )
-        fws_sqlite_util_obj.execute_non_query("DROP TABLE ticket_timeline_tasks_legacy;")
 #endregion
 #endregion
 

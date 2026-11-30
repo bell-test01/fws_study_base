@@ -143,6 +143,8 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
         """Callable[[list[str], str, str], None] - フォルダリンククリック時コールバック関数"""
         self._on_file_double_click: Callable[[str], None]
         """Callable[[str], None] - チェックシートファイルダブルクリック時コールバック関数"""
+        self._building_name_provider: Callable[[], str] = lambda: ""
+        """Callable[[], str] - 左ペイン現在ビル名取得プロバイダ関数"""
     #endregion
 
     #region Public Methods
@@ -213,6 +215,7 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
         device_docs_provider: Callable[[str], dict[str, Any]],
         on_folder_click: Callable[[list[str], str, str], None],
         on_file_double_click: Callable[[str], None],
+        building_name_provider: Callable[[], str] | None = None,
     ) -> None:
         """
         Summary:
@@ -233,6 +236,7 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
             device_docs_provider: Callable[[str], dict[str, Any]] - 機種別手順書・チェックシート探索プロバイダ関数。
             on_folder_click: Callable[[list[str], str, str], None] - フォルダリンククリック時コールバック関数。
             on_file_double_click: Callable[[str], None] - チェックシートファイルダブルクリック時コールバック関数。
+            building_name_provider: Callable[[], str] | None - 左ペイン現在ビル名取得プロバイダ関数（任意）。
         Returns:
             None - 戻り値なし。
         """
@@ -248,6 +252,8 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
         self._device_docs_provider = device_docs_provider
         self._on_folder_click = on_folder_click
         self._on_file_double_click = on_file_double_click
+        if building_name_provider is not None:
+            self._building_name_provider = building_name_provider
 
     def add_card(
         self,
@@ -298,6 +304,7 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
                 device_docs_provider=self._device_docs_provider,
                 on_folder_click=self._on_folder_click,
                 on_file_double_click=self._on_file_double_click,
+                building_name_provider=self._building_name_provider,
             )
         )
         card: FwsViewComponentChatTemplateTimelineCard = FwsViewComponentChatTemplateTimelineCard(

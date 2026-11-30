@@ -167,6 +167,7 @@ class FwsEventChatTemplate:
             device_docs_provider=self._get_device_docs,
             on_folder_click=self.txt_device_folder_click,
             on_file_double_click=self.trv_checksheet_files_double_click,
+            building_name_provider=self._get_building_name,
         )
 
         # 画面終了イベント
@@ -1488,6 +1489,17 @@ class FwsEventChatTemplate:
             self._fws_view_chat_template_obj.cmb_prefecture.get().strip(),
             self._fws_view_chat_template_obj.cmb_building_name.get().strip(),
         )
+
+    def _get_building_name(self) -> str:
+        """
+        Summary:
+            画面上の現在選択・入力中ビル名を取得します。
+        Args:
+            なし
+        Returns:
+            str - 前後空白除去済みのビル名文字列。
+        """
+        return self._fws_view_chat_template_obj.cmb_building_name.get().strip()
 
     def _get_device_records(self) -> list[dict[str, Any]]:
         """
