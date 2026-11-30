@@ -423,6 +423,7 @@ class FwsViewTimelineCardChatTemplateBase(ttk.Frame):
         default_value: str = "",
         indent: int = 0,
         container: ttk.Frame | None = None,
+        is_readonly: bool = False,
     ) -> fws_view_timeline_card_chat_template_parts.FwsTimelinePartCombo:
         """
         Summary:
@@ -439,6 +440,7 @@ class FwsViewTimelineCardChatTemplateBase(ttk.Frame):
             default_value: str - 初期表示文字列（デフォルト: ""）。
             indent: int - 追加インデント段数（デフォルト: 0）。
             container: ttk.Frame | None - 配置先親コンテナフレーム（省略時はセクションフレーム）。
+            is_readonly: bool - 読み取り専用（選択のみ）とする場合は True（デフォルト: False）。
         Returns:
             fws_view_timeline_card_chat_template_parts.FwsTimelinePartCombo - 生成されたパーツ。
         """
@@ -451,6 +453,7 @@ class FwsViewTimelineCardChatTemplateBase(ttk.Frame):
                 on_select=on_select,
                 label=label,
                 label_width=self._section_label_widths.get(section_key, 0),
+                is_readonly=is_readonly,
             )
         )
         part.build_ui()

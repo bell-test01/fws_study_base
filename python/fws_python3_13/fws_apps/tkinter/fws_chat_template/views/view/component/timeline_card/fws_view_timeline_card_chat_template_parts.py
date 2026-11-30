@@ -659,16 +659,22 @@ class FwsTimelinePartText(FwsTimelinePartBase):
         Summary:
             テキストウィジェットへ文字列を設定します。
         Description:
-            既存内容をクリアし、値が非空の場合のみ文字列を挿入します。
+            非活性状態中であっても一時的に normal へ戻して既存内容をクリア・挿入し、
+            元の state を復元します。
         Args:
             val: Any - 設定対象の値。
         Returns:
             None - 戻り値なし。
         """
+        prev_state: str = str(self.txt_input.cget("state"))
+        if prev_state == "disabled":
+            self.txt_input.configure(state="normal")
         self.txt_input.delete("1.0", tk.END)
         text_val: str = "" if val is None else str(val)
         if text_val:
             self.txt_input.insert("1.0", text_val)
+        if prev_state == "disabled":
+            self.txt_input.configure(state="disabled")
     #endregion
 
 
@@ -813,6 +819,7 @@ class FwsTimelinePartCombo(FwsTimelinePartBase):
         on_select: Callable[[Any], None],
         label: str = "",
         label_width: int = 0,
+        is_readonly: bool = False,
         **kwargs: Any,
     ) -> None:
         """
@@ -828,6 +835,7 @@ class FwsTimelinePartCombo(FwsTimelinePartBase):
             on_select: Callable[[Any], None] - 選択確定時コールバック。
             label: str - 左側見出し表示文言（デフォルト: ""）。
             label_width: int - 左側見出しラベルの幅指定（0以下の場合は自動幅、デフォルト: 0）。
+            is_readonly: bool - 読み取り専用（選択のみ）とする場合は True（デフォルト: False）。
             **kwargs: Any - ttk.Frame へ渡す追加引数。
         Returns:
             None - 戻り値なし。
@@ -841,6 +849,8 @@ class FwsTimelinePartCombo(FwsTimelinePartBase):
         """str - 左側見出し表示文言"""
         self._label_width: int = label_width
         """int - 左側見出しラベルの幅指定"""
+        self._is_readonly: bool = is_readonly
+        """bool - 選択専用（readonly）フラグ"""
         self.lbl_title: ttk.Label | None = None
         """ttk.Label | None - 左側見出しラベルウィジェット"""
         self.cmb_input: ttk.Combobox
@@ -861,10 +871,27 @@ class FwsTimelinePartCombo(FwsTimelinePartBase):
             None - 戻り値なし。
         """
         self.lbl_title = self._build_side_label(self._label, self._label_width)
-        self.cmb_input = ttk.Combobox(self, width=1, postcommand=self._postcommand)
+        state_val: str = "readonly" if self._is_readonly else "normal"
+        self.cmb_input = ttk.Combobox(self, width=1, state=state_val, postcommand=self._postcommand)
         self.cmb_input.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.cmb_input.bind("<FocusOut>", self._notify_change)
         self.cmb_input.bind("<<ComboboxSelected>>", self._on_select)
+
+    def set_disabled(self, is_disabled: bool) -> None:
+        """
+        Summary:
+            コンボボックスの活性/非活性状態を切り替えます。
+        Description:
+            基底クラスの非活性切替を実行した上で、活性復帰時に _is_readonly が True の場合は
+            readonly 状態を維持します。
+        Args:
+            is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().set_disabled(is_disabled)
+        if not is_disabled and self._is_readonly:
+            self.cmb_input.configure(state="readonly")
 
     def get_data(self) -> str:
         """
