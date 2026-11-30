@@ -1,0 +1,38 @@
+select
+    a1.ticket_number
+    ,a1.prefecture
+    ,a1.building_name
+    ,a1.task_template_id
+    ,a1.category_name
+    ,a1.task_name
+    ,a2.section_key
+    ,a2.block_path
+    ,a2.part_key
+    ,a2.value_type
+    ,a2.item_value
+    ,a3.memo
+from
+    fws_chat_template.ticket_timeline_tasks 							a1
+    left join fws_chat_template.ticket_timeline_task_items 							a2
+        on a1.ticket_number 		= a2.ticket_number
+        and a1.prefecture 			= a2.prefecture
+        and a1.building_name		= a2.building_name
+        and a1.revision 			= a2.revision
+        and a1.item_number 		= a2.task_item_number
+        and a2.is_deleted = 0
+    left join fws_chat_template.ticket_timeline_task_memos 							a3
+        on a1.ticket_number 		= a3.ticket_number
+        and a1.prefecture 			= a3.prefecture
+        and a1.building_name 	= a3.building_name
+        and a1.revision 			= a3.revision
+        and a1.item_number 			= a3.task_item_number
+        and a3.is_deleted 			= 0
+where
+    a1.is_deleted 			= 0
+    and a1.ticket_number			= 'TICKET-2026-004'
+order by
+    a1.display_order
+    ,a2.section_key
+    ,a2.block_path
+    ,a2.part_key
+;

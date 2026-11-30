@@ -107,10 +107,24 @@ INSERT OR IGNORE INTO ticket_devices (ticket_number, prefecture, building_name, 
 ('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 1, 'ラックC-02', 'SW-NAGOYA-01', 'Catalyst 9200', 'SN-C92-40002', 0);
 
 -- 初期ダミーデータ投入（時系列タスク情報）
-INSERT OR IGNORE INTO ticket_timeline_tasks (ticket_number, prefecture, building_name, revision, item_number, display_order, task_template_id, category_name, task_name, task_time, memo, is_completed, state_data, is_deleted) VALUES
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 0, 'T0006', '手配', '手配受領', '10:00', 'タスク初期手配メモ', 0, '{"tehai_start": {"is_skip": false, "is_checked": true}, "next_action": {"is_skip": false, "note_text": "■次のアクション\n・", "is_checked": false}}', 0),
-('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, 0, 'T0008', '現地対応', '現地対応', '10:00', '', 0, '{}', 0),
-('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 1, 1, 'T0013', '現地対応', '現地対応_v2', '10:05', '', 0, '{}', 0);
+INSERT OR IGNORE INTO ticket_timeline_tasks (ticket_number, prefecture, building_name, revision, item_number, display_order, task_template_id, category_name, task_name, task_time, is_completed, is_deleted) VALUES
+('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 0, 'T0006', '手配', '手配受領', '10:00', 0, 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, 0, 'T0008', '現地対応', '現地対応', '10:00', 0, 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 1, 1, 'T0013', '現地対応', '現地対応_v2', '10:05', 0, 0);
+
+-- 初期ダミーデータ投入（時系列タスクメモ情報）
+INSERT OR IGNORE INTO ticket_timeline_task_memos (ticket_number, prefecture, building_name, revision, task_item_number, memo, is_deleted) VALUES
+('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 'タスク初期手配メモ', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, '', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 1, '', 0);
+
+-- 初期ダミーデータ投入（時系列タスク明細項目情報）
+INSERT OR IGNORE INTO ticket_timeline_task_items (ticket_number, prefecture, building_name, revision, task_item_number, section_key, block_path, part_key, value_type, item_value, is_deleted) VALUES
+('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 'tehai_start', '', 'is_skip', 'bool', '0', 0),
+('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 'tehai_start', '', 'is_checked', 'bool', '1', 0),
+('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 'next_action', '', 'is_skip', 'bool', '0', 0),
+('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 'next_action', '', 'note_text', 'str', ('■次のアクション' || CHAR(10) || '・'), 0),
+('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 'next_action', '', 'is_checked', 'bool', '0', 0);
 
 -- 初期ダミーデータ投入（交換予定パーツ情報）
 INSERT OR IGNORE INTO ticket_planned_parts (ticket_number, prefecture, building_name, revision, device_item_number, item_number, part_name, serial_number, manual_file_name, is_deleted) VALUES

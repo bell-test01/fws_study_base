@@ -30,6 +30,7 @@ from fws_apps.tkinter.fws_chat_template.businesses.entity           import (
     fws_entity_chat_template_ticket_planned_part,
     fws_entity_chat_template_ticket_r_spare,
     fws_entity_chat_template_ticket_timeline_task,
+    fws_entity_chat_template_ticket_timeline_task_item,
 )
 from fws_apps.tkinter.fws_chat_template.constant                    import fws_const_chat_template
 #endregion
@@ -506,8 +507,8 @@ class FwsBusinessChatTemplate:
         Summary:
             指定された複合キーの最新有効リビジョンに属する時系列タスク一覧を取得します。
         Description:
-            DAO経由で ticket_timeline_tasks（sort_order に応じた並び順）から
-            指定キーの最新有効リビジョンのデータを取得し、state_data を保持したタスク Entity リストとして返却します。
+            DAO経由で ticket_timeline_tasks、ticket_timeline_task_memos、ticket_timeline_task_items から
+            指定キーの最新有効リビジョンのデータを取得し、集約済みタスク Entity リストとして返却します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
@@ -533,14 +534,16 @@ class FwsBusinessChatTemplate:
         task_template_id: str = "",
         ordered_item_numbers: list[int] | None = None,
         insert_after_item_number: int | None = None,
-        state_data: str = "{}",
+        items: list[
+            fws_entity_chat_template_ticket_timeline_task_item.FwsEntityChatTemplateTicketTimelineTaskItem
+        ] | None = None,
     ) -> dict[str, Any]:
         """
         Summary:
             新規時系列タスクレコードをDBに登録（オートセーブ）します。
         Description:
             チケットの最新有効リビジョン番号およびそのリビジョンの最大 item_number を取得し、
-            item_number = max + 1（初回は0）として state_data を含むタスクエンティティを構築します。
+            item_number = max + 1（初回は0）としてヘッダ・メモ・明細項目を含むタスクエンティティを構築します。
             ordered_item_numbers と insert_after_item_number に基づき挿入位置を決定し、
             時系列操作DAOの insert_task により単一トランザクションで登録・display_order 更新を行います。
             登録されたタスク情報を辞書形式で返却します。
@@ -553,7 +556,7 @@ class FwsBusinessChatTemplate:
             task_template_id: str - タスクテンプレートID（未指定時は空文字）。
             ordered_item_numbers: list[int] | None - 現在の画面表示順 item_number リスト（未指定時は None）。
             insert_after_item_number: int | None - 挿入基準となる直前カードの item_number（末尾追加時は None）。
-            state_data: str - 初期タスク状態JSON文字列（未指定時は "{}"）。
+            items: list[FwsEntityChatTemplateTicketTimelineTaskItem] | None - 初期タスク明細項目リスト（未指定時は None）。
         Returns:
             dict[str, Any] - 登録された新規タスク情報の辞書。
         """
@@ -591,6 +594,16 @@ class FwsBusinessChatTemplate:
         new_item_number: int = 0 if max_item is None else max_item + 1
         task_time: str = datetime.now().strftime("%H:%M")
 
+        task_items: list[
+            fws_entity_chat_template_ticket_timeline_task_item.FwsEntityChatTemplateTicketTimelineTaskItem
+        ] = list(items) if items is not None else []
+        for task_item in task_items:
+            task_item.ticket_number = ticket_number
+            task_item.prefecture = prefecture
+            task_item.building_name = building_name
+            task_item.revision = current_rev
+            task_item.task_item_number = new_item_number
+
         task_entity: (
             fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask
         ) = fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask(
@@ -606,7 +619,7 @@ class FwsBusinessChatTemplate:
             task_time=task_time,
             memo="",
             is_completed=0,
-            state_data=state_data,
+            items=task_items,
             is_deleted=0,
         )
 
@@ -627,7 +640,7 @@ class FwsBusinessChatTemplate:
             "task_template_id": task_template_id,
             "is_completed": False,
             "memo": "",
-            "state_data": state_data,
+            "items": task_items,
         }
 
     def reorder_timeline_tasks(
@@ -727,30 +740,32 @@ class FwsBusinessChatTemplate:
         prefecture: str,
         building_name: str,
         item_number: int,
-        state_data: str,
+        items: list[
+            fws_entity_chat_template_ticket_timeline_task_item.FwsEntityChatTemplateTicketTimelineTaskItem
+        ],
     ) -> None:
         """
         Summary:
-            最新リビジョンの単一時系列タスクの状態JSON（state_data）を即時更新（オートセーブ）します。
+            最新リビジョンの単一時系列タスクの明細項目一覧を即時更新（オートセーブ）します。
         Description:
-            チケットの最新有効リビジョン番号を取得し、該当タスクの state_data を更新します。
+            チケットの最新有効リビジョン番号を取得し、ticket_timeline_task_items を更新します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
             building_name: str - 物件名。
             item_number: int - タスク連番。
-            state_data: str - タスク状態JSON文字列。
+            items: list[FwsEntityChatTemplateTicketTimelineTaskItem] - タスク明細項目リスト。
         Returns:
             None - 戻り値なし。
         """
         current_rev: int = self._get_current_revision(ticket_number, prefecture, building_name)
-        self._fws_database_access_chat_template_timeline_operation_obj.update_task_state_data(
+        self._fws_database_access_chat_template_timeline_operation_obj.save_task_items(
             ticket_number=ticket_number,
             prefecture=prefecture,
             building_name=building_name,
             revision=current_rev,
-            item_number=item_number,
-            state_data=state_data,
+            task_item_number=item_number,
+            items=items,
         )
 
     def update_timeline_task_completed(

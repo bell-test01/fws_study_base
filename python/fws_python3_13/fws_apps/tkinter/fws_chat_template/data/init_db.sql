@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS ticket_devices (
     PRIMARY KEY (ticket_number, prefecture, building_name, revision, item_number)
 );
 
--- チケット時系列タスクカードテーブル（世代管理・リスト順序インデックスPK）
+-- チケット時系列タスクカードテーブル（ヘッダ・世代管理・リスト順序インデックスPK）
 CREATE TABLE IF NOT EXISTS ticket_timeline_tasks (
     ticket_number TEXT NOT NULL,
     prefecture TEXT NOT NULL,
@@ -99,13 +99,43 @@ CREATE TABLE IF NOT EXISTS ticket_timeline_tasks (
     category_name TEXT NOT NULL DEFAULT '',
     task_name TEXT NOT NULL DEFAULT '',
     task_time TEXT NOT NULL DEFAULT '',
-    memo TEXT NOT NULL DEFAULT '',
     is_completed INTEGER NOT NULL DEFAULT 0,
-    state_data TEXT NOT NULL DEFAULT '{}',
     is_deleted INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
     updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
     PRIMARY KEY (ticket_number, prefecture, building_name, revision, item_number)
+);
+
+-- チケット時系列タスクカードメモテーブル（1カード＝1レコード・世代管理）
+CREATE TABLE IF NOT EXISTS ticket_timeline_task_memos (
+    ticket_number TEXT NOT NULL,
+    prefecture TEXT NOT NULL,
+    building_name TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1,
+    task_item_number INTEGER NOT NULL DEFAULT 0,
+    memo TEXT NOT NULL DEFAULT '',
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
+    updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
+    PRIMARY KEY (ticket_number, prefecture, building_name, revision, task_item_number)
+);
+
+-- チケット時系列タスクカード明細項目テーブル（左ペイン項目・作業ブロック対応・世代管理）
+CREATE TABLE IF NOT EXISTS ticket_timeline_task_items (
+    ticket_number TEXT NOT NULL,
+    prefecture TEXT NOT NULL,
+    building_name TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1,
+    task_item_number INTEGER NOT NULL DEFAULT 0,
+    section_key TEXT NOT NULL DEFAULT '',
+    block_path TEXT NOT NULL DEFAULT '',
+    part_key TEXT NOT NULL DEFAULT '',
+    value_type TEXT NOT NULL DEFAULT 'str',
+    item_value TEXT NOT NULL DEFAULT '',
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
+    updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
+    PRIMARY KEY (ticket_number, prefecture, building_name, revision, task_item_number, section_key, block_path, part_key)
 );
 
 -- チケット交換予定パーツ情報テーブル（世代管理・複合PK）

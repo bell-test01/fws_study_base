@@ -27,8 +27,8 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
     Summary:
         現地対応_v2（T0013）タスクカード本体クラス。
     Description:
-        FwsViewTimelineCardChatTemplateBase を継承した段階開発用の最小カード本体クラスです。
-        初期状態では左ペインに独自セクションを持たず、カード外枠（アコーディオンブロック・メモ・完了ボタン）のみを表示します。
+        FwsViewTimelineCardChatTemplateBase を継承した段階開発用のカード本体クラスです。
+        事前準備（onsite_prep）セクションの見出しおよびスキップチェックボックスを構築・状態管理します。
     """
 
     #region Constructor
@@ -62,13 +62,17 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
         Summary:
             現地対応_v2カードのUIを構築・配置します。
         Description:
-            段階開発の初期ステップとして左ペイン（card_body）は空のまま維持し、
-            カード外枠（アコーディオンブロック等）のみが表示される構成とします。
+            事前準備セクション（onsite_prep）に「事前準備」見出しスキップおよび
+            「事前LED確認が必要？」チェックボックスを配置し、保存済み状態の復元とスキップ連動を適用します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        pass
+        sec_prep: str = "onsite_prep"
+        self._create_section(sec_prep)
+        self._add_header_skip(sec_prep, "is_skip", "事前準備")
+        self._add_checkbox(sec_prep, "need_led", "事前LED確認が必要？")
+        self._finalize_section(sec_prep)
     #endregion
 #endregion

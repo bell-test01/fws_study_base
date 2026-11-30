@@ -7,7 +7,6 @@ Attachment:
     docs_fws_chat_template/implementation_plan.md
 """
 #region imports
-import json
 from typing import Any
 
 from fws_apps.tkinter.fws_chat_template.businesses.business import fws_business_chat_template
@@ -19,6 +18,7 @@ from fws_apps.tkinter.fws_chat_template.businesses.entity import (
     fws_entity_chat_template_ticket_onsite_engineer,
     fws_entity_chat_template_ticket_onsite_spare,
     fws_entity_chat_template_ticket_timeline_task,
+    fws_entity_chat_template_ticket_timeline_task_item,
 )
 from fws_apps.tkinter.fws_chat_template.constant import fws_const_chat_template
 #endregion
@@ -447,7 +447,7 @@ class FwsLogicChatTemplate:
                 "task_template_id": task.task_template_id,
                 "is_completed": bool(task.is_completed),
                 "memo": task.memo,
-                "state_data": self._parse_state_data(task.state_data),
+                "state_data": self._items_to_state_dict(task.items),
             }
             for task in tasks
         ]
@@ -468,8 +468,8 @@ class FwsLogicChatTemplate:
         Summary:
             指定チケットに新規時系列タスクを追加登録（オートセーブ）します。
         Description:
-            必須キーバリデーション後、state_data 辞書を JSON 文字列へシリアライズし、
-            Business層経由でタスクレコードをDBへ即時登録して状態辞書を復元したタスクデータ辞書を返却します。
+            必須キーバリデーション後、state_data 辞書を明細項目エンティティリストへ分解し、
+            Business層経由でタスクヘッダ・メモ・明細項目をDBへ即時登録して状態辞書を復元したタスクデータ辞書を返却します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
@@ -495,7 +495,9 @@ class FwsLogicChatTemplate:
             )
 
         state_dict: dict[str, Any] = dict(state_data) if state_data is not None else {}
-        state_json: str = json.dumps(state_dict, ensure_ascii=False)
+        items: list[
+            fws_entity_chat_template_ticket_timeline_task_item.FwsEntityChatTemplateTicketTimelineTaskItem
+        ] = self._state_dict_to_items(state_dict)
         added_task: dict[str, Any] = self._fws_business_chat_template_obj.add_timeline_task(
             ticket_number=trimmed_number,
             prefecture=trimmed_prefecture,
@@ -505,8 +507,9 @@ class FwsLogicChatTemplate:
             task_template_id=task_template_id,
             ordered_item_numbers=ordered_item_numbers,
             insert_after_item_number=insert_after_item_number,
-            state_data=state_json,
+            items=items,
         )
+        added_task.pop("items", None)
         added_task["state_data"] = state_dict
         return added_task
 
@@ -637,10 +640,10 @@ class FwsLogicChatTemplate:
     ) -> None:
         """
         Summary:
-            指定タスクの状態辞書（state_data）をJSON文字列へ変換して即時更新（オートセーブ）します。
+            指定タスクの状態辞書（state_data）を明細項目エンティティリストへ分解して即時更新（オートセーブ）します。
         Description:
-            必須キーバリデーション後、state_data 辞書を JSON 文字列へシリアライズし、
-            Business層経由で該当タスクの state_data を更新します。
+            必須キーバリデーション後、state_data 辞書を ticket_timeline_task_items 用のエンティティリストへ変換し、
+            Business層経由で該当タスクの明細項目一覧を更新します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
@@ -661,13 +664,15 @@ class FwsLogicChatTemplate:
                 )
             )
 
-        state_json: str = json.dumps(state_data, ensure_ascii=False)
+        items: list[
+            fws_entity_chat_template_ticket_timeline_task_item.FwsEntityChatTemplateTicketTimelineTaskItem
+        ] = self._state_dict_to_items(state_data)
         self._fws_business_chat_template_obj.update_timeline_task_state(
             ticket_number=trimmed_number,
             prefecture=trimmed_prefecture,
             building_name=trimmed_building,
             item_number=item_number,
-            state_data=state_json,
+            items=items,
         )
 
     def update_timeline_task_completed(
@@ -809,24 +814,121 @@ class FwsLogicChatTemplate:
     #endregion
 
     #region Private Methods
-    def _parse_state_data(self, raw_state: str) -> dict[str, Any]:
+    @staticmethod
+    def state_dict_to_item_tuples(
+        state_data: dict[str, Any],
+    ) -> list[tuple[str, str, str, str, str]]:
         """
         Summary:
-            state_data の JSON文字列を辞書（dict[str, Any]）へ安全にパースします。
+            状態辞書（state_data）を正規化テーブル行タプル一覧へフラット変換します。
         Description:
-            非空文字列の場合は json.loads でパースし、dict 型であればそのまま返却します。
-            空文字、JSON構文エラー、または dict 以外の型の場合は空辞書 {} を返却します。
+            セクション辞書および作業ブロック配列（blocks, sub_blocks 等）を再帰走査し、
+            (section_key, block_path, part_key, value_type, item_value) のタプルリストを生成します。
         Args:
-            raw_state: str - パース対象の state_data JSON文字列。
+            state_data: dict[str, Any] - 変換対象の状態辞書。
         Returns:
-            dict[str, Any] - パース済み状態辞書。
+            list[tuple[str, str, str, str, str]] - 正規化行タプルリスト。
         """
-        if not raw_state.strip():
-            return {}
-        try:
-            parsed: Any = json.loads(raw_state)
-        except json.JSONDecodeError:
-            return {}
-        return parsed if isinstance(parsed, dict) else {}
+        rows: list[tuple[str, str, str, str, str]] = []
+
+        def _collect(section_key: str, block_path: str, mapping: dict[str, Any]) -> None:
+            for key, val in mapping.items():
+                if isinstance(val, list):
+                    for idx, elem in enumerate(val):
+                        if isinstance(elem, dict):
+                            next_path: str = (
+                                f"{block_path}.{key}.{idx}" if block_path else f"{key}.{idx}"
+                            )
+                            _collect(section_key, next_path, elem)
+                elif isinstance(val, dict):
+                    next_path = f"{block_path}.{key}" if block_path else key
+                    _collect(section_key, next_path, val)
+                else:
+                    if isinstance(val, bool):
+                        value_type, item_value = "bool", ("1" if val else "0")
+                    elif isinstance(val, int):
+                        value_type, item_value = "int", str(val)
+                    else:
+                        value_type, item_value = "str", ("" if val is None else str(val))
+                    rows.append((section_key, block_path, str(key), value_type, item_value))
+
+        for section_key, section_val in state_data.items():
+            if isinstance(section_val, dict):
+                _collect(str(section_key), "", section_val)
+        return rows
+
+    def _state_dict_to_items(
+        self,
+        state_data: dict[str, Any],
+    ) -> list[fws_entity_chat_template_ticket_timeline_task_item.FwsEntityChatTemplateTicketTimelineTaskItem]:
+        """
+        Summary:
+            状態辞書（state_data）を明細項目エンティティリストへ変換します。
+        Description:
+            state_dict_to_item_tuples を用いてフラット化した各項目を
+            FwsEntityChatTemplateTicketTimelineTaskItem のリストとして返却します。
+        Args:
+            state_data: dict[str, Any] - 変換対象の状態辞書。
+        Returns:
+            list[FwsEntityChatTemplateTicketTimelineTaskItem] - 明細項目エンティティリスト。
+        """
+        return [
+            fws_entity_chat_template_ticket_timeline_task_item.FwsEntityChatTemplateTicketTimelineTaskItem(
+                section_key=section_key,
+                block_path=block_path,
+                part_key=part_key,
+                value_type=value_type,
+                item_value=item_value,
+            )
+            for section_key, block_path, part_key, value_type, item_value in self.state_dict_to_item_tuples(
+                state_data
+            )
+        ]
+
+    def _items_to_state_dict(
+        self,
+        items: list[
+            fws_entity_chat_template_ticket_timeline_task_item.FwsEntityChatTemplateTicketTimelineTaskItem
+        ],
+    ) -> dict[str, Any]:
+        """
+        Summary:
+            明細項目エンティティリストからUI表示用の状態辞書（state_data）を復元します。
+        Description:
+            ticket_timeline_task_items の各レコードを section_key・block_path・part_key・value_type に応じて
+            元のネスト構造（セクション辞書・作業ブロック配列）へ復元します。
+        Args:
+            items: list[FwsEntityChatTemplateTicketTimelineTaskItem] - DBから取得した明細項目リスト。
+        Returns:
+            dict[str, Any] - 復元済み状態辞書。
+        """
+        state: dict[str, Any] = {}
+        for item in items:
+            if item.value_type == "bool":
+                decoded_val: Any = item.item_value == "1"
+            elif item.value_type == "int":
+                try:
+                    decoded_val = int(item.item_value)
+                except ValueError:
+                    decoded_val = 0
+            else:
+                decoded_val = item.item_value
+
+            target: dict[str, Any] = state.setdefault(item.section_key, {})
+            if item.block_path:
+                segments: list[str] = item.block_path.split(".")
+                seg_idx: int = 0
+                while seg_idx + 1 < len(segments) and segments[seg_idx + 1].isdecimal():
+                    list_key: str = segments[seg_idx]
+                    elem_idx: int = int(segments[seg_idx + 1])
+                    target_list: list[Any] = target.setdefault(list_key, [])
+                    while len(target_list) <= elem_idx:
+                        target_list.append({})
+                    target = target_list[elem_idx]
+                    seg_idx += 2
+                if seg_idx < len(segments):
+                    target = target.setdefault(segments[seg_idx], {})
+            target[item.part_key] = decoded_val
+        return state
     #endregion
 #endregion

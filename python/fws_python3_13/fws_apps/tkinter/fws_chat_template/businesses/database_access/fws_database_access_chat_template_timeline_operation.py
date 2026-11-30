@@ -2,7 +2,8 @@
 Summary:
     時系列操作データアクセスモジュール。
 Description:
-    ticket_timeline_tasks テーブルに対する取得（マスタJOIN含む）・追加・並び替え・状態更新・論理削除を提供します。
+    ticket_timeline_tasks（ヘッダ）、ticket_timeline_task_memos（1:1メモ）、および
+    ticket_timeline_task_items（1:N明細項目）に対する取得・追加・並び替え・状態更新・論理削除を提供します。
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 """
@@ -14,12 +15,15 @@ from fws_lib.database import fws_sqlite_util
 
 from fws_apps.tkinter.fws_chat_template.businesses.entity import (
     fws_entity_chat_template_ticket_timeline_task,
+    fws_entity_chat_template_ticket_timeline_task_item,
 )
 from fws_apps.tkinter.fws_chat_template.constant import fws_const_chat_template
 #endregion
 
 _TIMELINE_TABLES: tuple[str, ...] = (
     "ticket_timeline_tasks",
+    "ticket_timeline_task_memos",
+    "ticket_timeline_task_items",
 )
 """tuple[str, ...] - チケット単位で論理削除する時系列関連テーブル一覧"""
 
@@ -29,7 +33,8 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
     Summary:
         時系列操作データアクセスクラス。
     Description:
-        時系列タスクの取得、単一トランザクション追加、表示順更新、状態更新、および論理削除を担当します。
+        時系列タスクヘッダ、1:1メモ、および1:N明細項目の取得、単一トランザクション追加、
+        表示順更新、状態更新、および論理削除を担当します。
     """
 
     #region Constructor
@@ -67,9 +72,9 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
         Summary:
             指定された複合キーの最新有効リビジョンに属する時系列タスク一覧を取得します。
         Description:
-            ticket_timeline_tasks（fws_mst_r.mst_task_templates と LEFT JOIN）から
-            指定された複合キーかつ有効（is_deleted = 0）な最大 revision のレコードを取得し、
-            Entity リストへマッピングして返却します。存在しない場合は空リストを返却します。
+            ticket_timeline_tasks、ticket_timeline_task_memos、ticket_timeline_task_items、
+            および fws_mst_r.mst_task_templates から指定キーかつ有効（is_deleted = 0）な最大 revision のレコードを取得し、
+            集約済み Entity リストへマッピングして返却します。存在しない場合は空リストを返却します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
@@ -95,9 +100,8 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
             "   ,t.category_name"
             "   ,t.task_name"
             "   ,t.task_time"
-            "   ,t.memo"
+            "   ,COALESCE(m.memo, '') AS memo"
             "   ,t.is_completed"
-            "   ,t.state_data"
             "   ,t.is_deleted"
             "   ,t.created_at"
             "   ,t.updated_at "
@@ -105,6 +109,13 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
             "   ticket_timeline_tasks t "
             "   LEFT JOIN fws_mst_r.mst_task_templates mst"
             "       ON t.task_template_id = mst.task_template_id "
+            "   LEFT JOIN ticket_timeline_task_memos m"
+            "       ON t.ticket_number = m.ticket_number"
+            "       AND t.prefecture = m.prefecture"
+            "       AND t.building_name = m.building_name"
+            "       AND t.revision = m.revision"
+            "       AND t.item_number = m.task_item_number"
+            "       AND m.is_deleted = 0 "
             "WHERE"
             "   t.ticket_number = ?"
             "   AND t.prefecture = ?"
@@ -119,6 +130,35 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
             "   ) "
             f"{order_by_clause}"
         )
+        item_sql: str = (
+            "SELECT"
+            "   ticket_number"
+            "   ,prefecture"
+            "   ,building_name"
+            "   ,revision"
+            "   ,task_item_number"
+            "   ,section_key"
+            "   ,block_path"
+            "   ,part_key"
+            "   ,value_type"
+            "   ,item_value"
+            "   ,is_deleted"
+            "   ,created_at"
+            "   ,updated_at "
+            "FROM"
+            "   ticket_timeline_task_items "
+            "WHERE"
+            "   ticket_number = ?"
+            "   AND prefecture = ?"
+            "   AND building_name = ?"
+            "   AND revision = ?"
+            "   AND is_deleted = 0 "
+            "ORDER BY"
+            "   task_item_number ASC"
+            "   ,section_key ASC"
+            "   ,block_path ASC"
+            "   ,part_key ASC"
+        )
         params: tuple[Any, ...] = (
             ticket_number,
             prefecture,
@@ -129,8 +169,31 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
         )
         with fws_sqlite_util.FwsSqliteUtil(self._db_path, self._attache_db_paths) as fws_sqlite_util_obj:
             task_rows: list[Any] = fws_sqlite_util_obj.execute_fetch_all(task_sql, params)
+            if not task_rows:
+                return []
+            target_revision: int = int(task_rows[0]["revision"])
+            item_rows: list[Any] = fws_sqlite_util_obj.execute_fetch_all(
+                item_sql,
+                (ticket_number, prefecture, building_name, target_revision),
+            )
 
-        return [self._map_row_to_task_entity(task_row) for task_row in task_rows]
+        items_by_task: dict[
+            int,
+            list[fws_entity_chat_template_ticket_timeline_task_item.FwsEntityChatTemplateTicketTimelineTaskItem],
+        ] = {}
+        for item_row in item_rows:
+            task_item_number: int = int(item_row["task_item_number"])
+            items_by_task.setdefault(task_item_number, []).append(
+                self._map_row_to_task_item_entity(item_row)
+            )
+
+        return [
+            self._map_row_to_task_entity(
+                task_row,
+                items_by_task.get(int(task_row["item_number"]), []),
+            )
+            for task_row in task_rows
+        ]
 
     def select_max_task_revision(
         self,
@@ -214,9 +277,10 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
     ) -> None:
         """
         Summary:
-            新規時系列タスク登録および表示順序更新を単一トランザクションで実行します。
+            新規時系列タスク登録（ヘッダ・1:1メモ・1:N明細項目）および表示順序更新を単一トランザクションで実行します。
         Description:
-            1つの FwsSqliteUtil トランザクション内で、ticket_timeline_tasks への INSERT（state_data 含む）
+            1つの FwsSqliteUtil トランザクション内で、ticket_timeline_tasks へのヘッダ INSERT、
+            ticket_timeline_task_memos への初期メモ INSERT、ticket_timeline_task_items への初期明細 INSERT、
             および ordered_item_numbers に基づく display_order 一括 UPDATE を原子実行します。
         Args:
             task_entity: fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask - 登録対象のタスクエンティティ。
@@ -229,9 +293,17 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
             "   ticket_timeline_tasks ("
             "       ticket_number, prefecture, building_name, revision, item_number,"
             "       display_order, task_template_id, category_name, task_name,"
-            "       task_time, memo, is_completed, state_data, is_deleted"
+            "       task_time, is_completed, is_deleted"
             "   ) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        )
+        memo_insert_sql: str = (
+            "INSERT INTO"
+            "   ticket_timeline_task_memos ("
+            "       ticket_number, prefecture, building_name, revision, task_item_number,"
+            "       memo, is_deleted"
+            "   ) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)"
         )
         with fws_sqlite_util.FwsSqliteUtil(self._db_path, self._attache_db_paths) as fws_sqlite_util_obj:
             fws_sqlite_util_obj.execute_non_query(
@@ -247,11 +319,30 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
                     task_entity.category_name,
                     task_entity.task_name,
                     task_entity.task_time,
-                    task_entity.memo,
                     task_entity.is_completed,
-                    task_entity.state_data,
                     task_entity.is_deleted,
                 ),
+            )
+            fws_sqlite_util_obj.execute_non_query(
+                memo_insert_sql,
+                (
+                    task_entity.ticket_number,
+                    task_entity.prefecture,
+                    task_entity.building_name,
+                    task_entity.revision,
+                    task_entity.item_number,
+                    task_entity.memo,
+                    task_entity.is_deleted,
+                ),
+            )
+            self._upsert_task_items_in_tx(
+                fws_sqlite_util_obj,
+                task_entity.ticket_number,
+                task_entity.prefecture,
+                task_entity.building_name,
+                task_entity.revision,
+                task_entity.item_number,
+                task_entity.items,
             )
             self._update_display_orders_in_tx(
                 fws_sqlite_util_obj,
@@ -306,9 +397,10 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
     ) -> None:
         """
         Summary:
-            指定タスクのメモ文字列を更新します。
+            指定タスクのメモ文字列を ticket_timeline_task_memos へ即時更新（UPSERT）します。
         Description:
-            ticket_timeline_tasks テーブルの該当タスクレコードの memo および updated_at を更新します。
+            ticket_timeline_task_memos テーブルの該当タスクレコードの memo および updated_at を更新します。
+            対象行が存在しない場合も自動で登録します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
@@ -319,15 +411,24 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
         Returns:
             None - 戻り値なし。
         """
-        self._update_task_column(
-            "memo",
-            memo,
-            ticket_number,
-            prefecture,
-            building_name,
-            revision,
-            item_number,
+        sql_text: str = (
+            "INSERT INTO"
+            "   ticket_timeline_task_memos ("
+            "       ticket_number, prefecture, building_name, revision, task_item_number,"
+            "       memo, is_deleted"
+            "   ) "
+            "VALUES (?, ?, ?, ?, ?, ?, 0) "
+            "ON CONFLICT(ticket_number, prefecture, building_name, revision, task_item_number) "
+            "DO UPDATE SET"
+            "   memo = excluded.memo"
+            "   ,is_deleted = 0"
+            "   ,updated_at = DATETIME('now', 'localtime')"
         )
+        with fws_sqlite_util.FwsSqliteUtil(self._db_path, self._attache_db_paths) as fws_sqlite_util_obj:
+            fws_sqlite_util_obj.execute_non_query(
+                sql_text,
+                (ticket_number, prefecture, building_name, revision, item_number, memo),
+            )
 
     def update_task_completed(
         self,
@@ -363,39 +464,60 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
             item_number,
         )
 
-    def update_task_state_data(
+    def save_task_items(
         self,
         ticket_number: str,
         prefecture: str,
         building_name: str,
         revision: int,
-        item_number: int,
-        state_data: str,
+        task_item_number: int,
+        items: list[
+            fws_entity_chat_template_ticket_timeline_task_item.FwsEntityChatTemplateTicketTimelineTaskItem
+        ],
     ) -> None:
         """
         Summary:
-            指定タスクの状態JSON（state_data）を更新します。
+            指定タスクの明細項目一覧を ticket_timeline_task_items へ単一トランザクションで保存します。
         Description:
-            ticket_timeline_tasks テーブルの該当タスクレコードの state_data および updated_at を更新します。
+            該当タスクに紐づく既存明細行を一旦論理削除（is_deleted = 1）した上で、
+            渡された items の各項目を UPSERT（is_deleted = 0）し、削除されたブロック等の残存を防止します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
             building_name: str - 物件名。
             revision: int - リビジョン番号。
-            item_number: int - タスク連番。
-            state_data: str - タスク状態JSON文字列。
+            task_item_number: int - タスク連番。
+            items: list[FwsEntityChatTemplateTicketTimelineTaskItem] - 保存対象の明細項目リスト。
         Returns:
             None - 戻り値なし。
         """
-        self._update_task_column(
-            "state_data",
-            state_data,
-            ticket_number,
-            prefecture,
-            building_name,
-            revision,
-            item_number,
+        soft_delete_sql: str = (
+            "UPDATE"
+            "   ticket_timeline_task_items "
+            "SET"
+            "   is_deleted = 1"
+            "   ,updated_at = DATETIME('now', 'localtime') "
+            "WHERE"
+            "   ticket_number = ?"
+            "   AND prefecture = ?"
+            "   AND building_name = ?"
+            "   AND revision = ?"
+            "   AND task_item_number = ?"
         )
+        with fws_sqlite_util.FwsSqliteUtil(self._db_path, self._attache_db_paths) as fws_sqlite_util_obj:
+            fws_sqlite_util_obj.execute_non_query(
+                soft_delete_sql,
+                (ticket_number, prefecture, building_name, revision, task_item_number),
+            )
+            self._upsert_task_items_in_tx(
+                fws_sqlite_util_obj,
+                ticket_number,
+                prefecture,
+                building_name,
+                revision,
+                task_item_number,
+                items,
+            )
 
     def logical_delete_task_item(
         self,
@@ -407,10 +529,10 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
     ) -> None:
         """
         Summary:
-            指定された単一タスクを論理削除します。
+            指定された単一タスクおよび紐づくメモ・明細項目を単一トランザクションで論理削除します。
         Description:
-            ticket_timeline_tasks の該当タスクレコードの is_deleted を 1 に、
-            updated_at を現在日時に更新します。
+            ticket_timeline_tasks、ticket_timeline_task_memos、および ticket_timeline_task_items の
+            該当タスクレコードの is_deleted を 1 に、updated_at を現在日時に更新します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
@@ -420,22 +542,27 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
         Returns:
             None - 戻り値なし。
         """
-        task_delete_sql: str = (
-            "UPDATE"
-            "   ticket_timeline_tasks "
-            "SET"
-            "   is_deleted = 1"
-            "   ,updated_at = DATETIME('now', 'localtime') "
-            "WHERE"
-            "   ticket_number = ?"
-            "   AND prefecture = ?"
-            "   AND building_name = ?"
-            "   AND revision = ?"
-            "   AND item_number = ?"
+        targets: tuple[tuple[str, str], ...] = (
+            ("ticket_timeline_tasks", "item_number"),
+            ("ticket_timeline_task_memos", "task_item_number"),
+            ("ticket_timeline_task_items", "task_item_number"),
         )
         params: tuple[Any, ...] = (ticket_number, prefecture, building_name, revision, item_number)
         with fws_sqlite_util.FwsSqliteUtil(self._db_path, self._attache_db_paths) as fws_sqlite_util_obj:
-            fws_sqlite_util_obj.execute_non_query(task_delete_sql, params)
+            for table_name, key_col in targets:
+                sql_text: str = (
+                    f"UPDATE {table_name} "
+                    "SET"
+                    "   is_deleted = 1"
+                    "   ,updated_at = DATETIME('now', 'localtime') "
+                    "WHERE"
+                    "   ticket_number = ?"
+                    "   AND prefecture = ?"
+                    "   AND building_name = ?"
+                    "   AND revision = ?"
+                    f"   AND {key_col} = ?"
+                )
+                fws_sqlite_util_obj.execute_non_query(sql_text, params)
 
     def logical_delete_by_ticket(
         self,
@@ -445,9 +572,9 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
     ) -> None:
         """
         Summary:
-            指定された複合キーの時系列タスク全リビジョンを単一トランザクションで論理削除します。
+            指定された複合キーの時系列タスク・メモ・明細項目の全リビジョンを単一トランザクションで論理削除します。
         Description:
-            1つの FwsSqliteUtil トランザクション内で、ticket_timeline_tasks の
+            1つの FwsSqliteUtil トランザクション内で、_TIMELINE_TABLES 全テーブルの
             該当チケット全リビジョンの is_deleted を 1 に、updated_at を現在日時に更新します。
         Args:
             ticket_number: str - チケット管理番号。
@@ -475,6 +602,65 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
     #endregion
 
     #region Private Methods
+    def _upsert_task_items_in_tx(
+        self,
+        fws_sqlite_util_obj: fws_sqlite_util.FwsSqliteUtil,
+        ticket_number: str,
+        prefecture: str,
+        building_name: str,
+        revision: int,
+        task_item_number: int,
+        items: list[
+            fws_entity_chat_template_ticket_timeline_task_item.FwsEntityChatTemplateTicketTimelineTaskItem
+        ],
+    ) -> None:
+        """
+        Summary:
+            トランザクション内で時系列タスク明細項目を UPSERT します。
+        Description:
+            items に含まれる各明細項目エンティティを ticket_timeline_task_items へ登録または更新します。
+        Args:
+            fws_sqlite_util_obj: fws_sqlite_util.FwsSqliteUtil - 実行中トランザクションのDBユーティリティ。
+            ticket_number: str - チケット管理番号。
+            prefecture: str - 都道府県。
+            building_name: str - 物件名。
+            revision: int - リビジョン番号。
+            task_item_number: int - 親タスク連番。
+            items: list[FwsEntityChatTemplateTicketTimelineTaskItem] - 登録対象の明細項目リスト。
+        Returns:
+            None - 戻り値なし。
+        """
+        upsert_sql: str = (
+            "INSERT INTO"
+            "   ticket_timeline_task_items ("
+            "       ticket_number, prefecture, building_name, revision, task_item_number,"
+            "       section_key, block_path, part_key, value_type, item_value, is_deleted"
+            "   ) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0) "
+            "ON CONFLICT(ticket_number, prefecture, building_name, revision, task_item_number, section_key, block_path, part_key) "
+            "DO UPDATE SET"
+            "   value_type = excluded.value_type"
+            "   ,item_value = excluded.item_value"
+            "   ,is_deleted = 0"
+            "   ,updated_at = DATETIME('now', 'localtime')"
+        )
+        for item in items:
+            fws_sqlite_util_obj.execute_non_query(
+                upsert_sql,
+                (
+                    ticket_number,
+                    prefecture,
+                    building_name,
+                    revision,
+                    task_item_number,
+                    item.section_key,
+                    item.block_path,
+                    item.part_key,
+                    item.value_type,
+                    item.item_value,
+                ),
+            )
+
     def _update_display_orders_in_tx(
         self,
         fws_sqlite_util_obj: fws_sqlite_util.FwsSqliteUtil,
@@ -572,14 +758,19 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
     def _map_row_to_task_entity(
         self,
         row: Any,
+        items: list[
+            fws_entity_chat_template_ticket_timeline_task_item.FwsEntityChatTemplateTicketTimelineTaskItem
+        ],
     ) -> fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask:
         """
         Summary:
             DB取得行データを時系列タスクEntityへマッピングします。
         Description:
-            sqlite3.Row オブジェクトの各列を FwsEntityChatTemplateTicketTimelineTask に設定して返却します。
+            sqlite3.Row オブジェクトの各列および紐づく明細項目リストを
+            FwsEntityChatTemplateTicketTimelineTask に設定して返却します。
         Args:
             row: Any - sqlite3.Row またはマッピング互換オブジェクト。
+            items: list[FwsEntityChatTemplateTicketTimelineTaskItem] - 紐づく明細項目リスト。
         Returns:
             fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask - マッピングされたタスクエンティティ。
         """
@@ -596,7 +787,37 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
             task_time=str(row["task_time"]),
             memo=str(row["memo"]),
             is_completed=int(row["is_completed"]),
-            state_data=str(row["state_data"]),
+            items=items,
+            is_deleted=int(row["is_deleted"]),
+            created_at=str(row["created_at"]),
+            updated_at=str(row["updated_at"]),
+        )
+
+    def _map_row_to_task_item_entity(
+        self,
+        row: Any,
+    ) -> fws_entity_chat_template_ticket_timeline_task_item.FwsEntityChatTemplateTicketTimelineTaskItem:
+        """
+        Summary:
+            DB取得行データを時系列タスク明細項目Entityへマッピングします。
+        Description:
+            sqlite3.Row オブジェクトの各列を FwsEntityChatTemplateTicketTimelineTaskItem に設定して返却します。
+        Args:
+            row: Any - sqlite3.Row またはマッピング互換オブジェクト。
+        Returns:
+            fws_entity_chat_template_ticket_timeline_task_item.FwsEntityChatTemplateTicketTimelineTaskItem - マッピングされた明細項目エンティティ。
+        """
+        return fws_entity_chat_template_ticket_timeline_task_item.FwsEntityChatTemplateTicketTimelineTaskItem(
+            ticket_number=str(row["ticket_number"]),
+            prefecture=str(row["prefecture"]),
+            building_name=str(row["building_name"]),
+            revision=int(row["revision"]),
+            task_item_number=int(row["task_item_number"]),
+            section_key=str(row["section_key"]),
+            block_path=str(row["block_path"]),
+            part_key=str(row["part_key"]),
+            value_type=str(row["value_type"]),
+            item_value=str(row["item_value"]),
             is_deleted=int(row["is_deleted"]),
             created_at=str(row["created_at"]),
             updated_at=str(row["updated_at"]),
