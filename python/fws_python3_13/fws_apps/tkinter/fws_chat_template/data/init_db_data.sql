@@ -15,7 +15,8 @@ INSERT OR IGNORE INTO fws_mst_r.mst_task_templates (task_template_id, category_n
 ('T0009', '手配', 'Apps故障票起票', 21),
 ('T0010', '手配', 'システム故障票起票', 22),
 ('T0011', '手配', 'システムWT起票', 23),
-('T0012', '手配', 'オンサイト手配実施', 24);
+('T0012', '手配', 'オンサイト手配実施', 24),
+('T0013', '現地対応', '現地対応_v2', 31);
 
 -- 初期マスタデータ投入（交換パーツマスタ）
 INSERT OR IGNORE INTO fws_mst_r.mst_parts (part_id, part_name, sort_order) VALUES
@@ -85,7 +86,8 @@ INSERT OR IGNORE INTO tickets (ticket_number, prefecture, building_name, revisio
 ('TICKET-2026-001', '東京都', '新宿ミライナタワー', 1, 0),
 ('TICKET-2026-001', '神奈川県', '武蔵小杉タワープレイス', 1, 0),
 ('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0),
-('TICKET-2026-003', '大阪府', 'グランフロント大阪', 1, 0);
+('TICKET-2026-003', '大阪府', 'グランフロント大阪', 1, 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0);
 
 -- 初期ダミーデータ投入（チケット詳細テキスト）
 INSERT OR IGNORE INTO ticket_descriptions (ticket_number, prefecture, building_name, revision, description, is_deleted) VALUES
@@ -93,51 +95,76 @@ INSERT OR IGNORE INTO ticket_descriptions (ticket_number, prefecture, building_n
 ('TICKET-2026-001', '東京都', '新宿ミライナタワー', 1, '【障害概要】新宿拠点 サブ回線瞬断調査\nログ解析および回線キャリア問い合わせを実施。', 0),
 ('TICKET-2026-001', '神奈川県', '武蔵小杉タワープレイス', 1, '【障害概要】神奈川サテライト拠点 Wi-Fiアクセスポイント接続不能\n現地確認およびPoE給電確認。', 0),
 ('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, '【定期作業】スイッチファームウェアアップデート作業\n事前連絡済み。', 0),
-('TICKET-2026-003', '大阪府', 'グランフロント大阪', 1, '【調査依頼】パケットロス調査およびログ取得\nPing疎通確認とshow tech取得を実施。', 0);
+('TICKET-2026-003', '大阪府', 'グランフロント大阪', 1, '【調査依頼】パケットロス調査およびログ取得\nPing疎通確認とshow tech取得を実施。', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, '【現地対応検証用】複数機器・複数交換パーツ・複数予備品・複数保守員の確認用チケット\n左ペイン全項目に複数件データを登録済み。', 0);
 
 -- 初期ダミーデータ投入（機器明細情報）
 INSERT OR IGNORE INTO ticket_devices (ticket_number, prefecture, building_name, revision, item_number, rack_name, hostname, model_name, serial_number, is_deleted) VALUES
 ('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 'ラックA-01', 'RT-SHIBUYA-01', 'RTX1220', 'SN-RTX-00123', 0),
 ('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 1, 'ラックA-02', 'SW-SHIBUYA-01', 'Catalyst 2960', 'SN-CAT-98765', 0),
-('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, 'ラックB-01', 'FW-YOKOHAMA-01', 'FortiGate 60F', 'SN-FG-55555', 0);
+('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, 'ラックB-01', 'FW-YOKOHAMA-01', 'FortiGate 60F', 'SN-FG-55555', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, 'ラックC-01', 'RT-NAGOYA-01', 'RTX1220', 'SN-RTX-40001', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 1, 'ラックC-02', 'SW-NAGOYA-01', 'Catalyst 9200', 'SN-C92-40002', 0);
 
 -- 初期ダミーデータ投入（時系列タスク情報）
 INSERT OR IGNORE INTO ticket_timeline_tasks (ticket_number, prefecture, building_name, revision, item_number, display_order, task_template_id, category_name, task_name, task_time, memo, is_completed, state_data, is_deleted) VALUES
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 0, 'T0006', '手配', '手配受領', '10:00', 'タスク初期手配メモ', 0, '{"tehai_start": {"is_skip": false, "is_checked": true}, "next_action": {"is_skip": false, "note_text": "■次のアクション\n・", "is_checked": false}}', 0);
+('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 0, 'T0006', '手配', '手配受領', '10:00', 'タスク初期手配メモ', 0, '{"tehai_start": {"is_skip": false, "is_checked": true}, "next_action": {"is_skip": false, "note_text": "■次のアクション\n・", "is_checked": false}}', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, 0, 'T0008', '現地対応', '現地対応', '10:00', '', 0, '{}', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 1, 1, 'T0013', '現地対応', '現地対応_v2', '10:05', '', 0, '{}', 0);
 
 -- 初期ダミーデータ投入（交換予定パーツ情報）
 INSERT OR IGNORE INTO ticket_planned_parts (ticket_number, prefecture, building_name, revision, device_item_number, item_number, part_name, serial_number, manual_file_name, is_deleted) VALUES
 ('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 0, '電源ユニット (PSU)', 'SN-PSU-0001', 'RTX1220_電源ユニット交換手順.pdf', 0),
 ('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 1, 0, 'SFP / SFP+ モジュール', 'SN-SFP-0002', 'Catalyst2960_SFP交換手順.pdf', 0),
-('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, 0, '本体（シャーシ）', 'SN-FG-55555', 'FortiGate60F_本体交換手順.pdf', 0);
+('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, 0, '本体（シャーシ）', 'SN-FG-55555', 'FortiGate60F_本体交換手順.pdf', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, 0, '電源ユニット (PSU)', 'SN-PSU-4001', 'RTX1220_電源ユニット交換手順.pdf', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, 1, 'ファンユニット (FAN)', 'SN-FAN-4002', 'RTX1220_ファン交換手順.pdf', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 1, 0, 'SFP / SFP+ モジュール', 'SN-SFP-4003', 'Catalyst9200_SFP交換手順.pdf', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 1, 1, '電源ユニット (PSU)', 'SN-PSU-4004', 'Catalyst9200_PSU交換手順.pdf', 0);
 
 -- 初期ダミーデータ投入（指定予備品情報）
 INSERT OR IGNORE INTO ticket_r_spares (ticket_number, prefecture, building_name, revision, device_item_number, planned_part_item_number, item_number, rm_number, model_name, is_deleted) VALUES
 ('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 0, 0, 'RM-0002', 'RTX1220', 0),
 ('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 0, 1, 'RM-1002', 'RTX1220', 0),
 ('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 1, 0, 0, 'RM-0003', 'Catalyst 2960', 0),
-('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, 0, 0, 'RM-0006', 'FortiGate 60F', 0);
+('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, 0, 0, 'RM-0006', 'FortiGate 60F', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, 0, 0, 'RM-0002', 'RTX1220', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, 0, 1, 'RM-1002', 'RTX1220', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, 1, 0, 'RM-0002', 'RTX1220', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 1, 0, 0, 'RM-0004', 'Catalyst 9200', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 1, 1, 0, 'RM-0004', 'Catalyst 9200', 0);
 
 -- 初期ダミーデータ投入（オンサイト報告予備品情報）
 INSERT OR IGNORE INTO ticket_onsite_spares (ticket_number, prefecture, building_name, revision, item_number, rm_number, model_name, serial_number, is_deleted) VALUES
 ('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 'RM-1002', 'RTX1220', 'SN-OS-10021', 0),
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 1, 'RM-0003', 'Catalyst 2960', 'SN-OS-00031', 0);
+('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 1, 'RM-0003', 'Catalyst 2960', 'SN-OS-00031', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, 'RM-0002', 'RTX1220', 'SN-OS-40001', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 1, 'RM-1002', 'RTX1220', 'SN-OS-40002', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 2, 'RM-0004', 'Catalyst 9200', 'SN-OS-40003', 0);
 
 -- 初期ダミーデータ投入（オンサイト報告連絡先情報）
 INSERT OR IGNORE INTO ticket_onsite_contacts (ticket_number, prefecture, building_name, revision, item_number, phone_number, is_deleted) VALUES
 ('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, '03-1234-5678', 0),
 ('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 1, '090-1234-5678', 0),
-('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, '045-987-6543', 0);
+('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, '045-987-6543', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, '052-111-2222', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 1, '080-4444-5555', 0);
 
 -- 初期ダミーデータ投入（オンサイト報告所属情報）
 INSERT OR IGNORE INTO ticket_onsite_affiliations (ticket_number, prefecture, building_name, revision, item_number, affiliation_name, is_deleted) VALUES
 ('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, '東日本ネットワーク保守部', 0),
 ('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 1, '首都圏オンサイトセンター', 0),
-('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, '横浜フィールドサービス課', 0);
+('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, '横浜フィールドサービス課', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, '中部ネットワーク保守部', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 1, '名古屋オンサイトセンター', 0);
 
 -- 初期ダミーデータ投入（オンサイト報告所属保守員情報）
 INSERT OR IGNORE INTO ticket_onsite_affiliation_members (ticket_number, prefecture, building_name, revision, affiliation_item_number, item_number, engineer_name, furigana, is_deleted) VALUES
 ('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 0, '山田 太郎', 'ヤマダ タロウ', 0),
 ('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 1, '佐藤 花子', 'サトウ ハナコ', 0),
 ('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 1, 0, '鈴木 一郎', 'スズキ イチロウ', 0),
-('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, 0, '高橋 次郎', 'タカハシ ジロウ', 0);
+('TICKET-2026-002', '神奈川県', '横浜ランドマークタワー', 1, 0, 0, '高橋 次郎', 'タカハシ ジロウ', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, 0, '伊藤 健太', 'イトウ ケンタ', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, 1, '渡辺 美咲', 'ワタナベ ミサキ', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 1, 0, '小林 誠', 'コバヤシ マコト', 0),
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 1, 1, '加藤 陽子', 'カトウ ヨウコ', 0);
