@@ -10,12 +10,6 @@ INSERT OR IGNORE INTO fws_mst_r.mst_device_models (model_id, model_name, sort_or
 -- 初期マスタデータ投入（タスクテンプレートマスタ）
 INSERT OR IGNORE INTO fws_mst_r.mst_task_templates (task_template_id, category_name, task_name, sort_order) VALUES
 ('T0006', '手配', '手配受領', 10),
-('T0007', '手配', '手順書確認', 20),
-('T0008', '現地対応', '現地対応', 30),
-('T0009', '手配', 'Apps故障票起票', 21),
-('T0010', '手配', 'システム故障票起票', 22),
-('T0011', '手配', 'システムWT起票', 23),
-('T0012', '手配', 'オンサイト手配実施', 24),
 ('T0013', '現地対応', '現地対応_v2', 31);
 
 -- 初期マスタデータ投入（交換パーツマスタ）
@@ -48,7 +42,6 @@ INSERT OR REPLACE INTO fws_mst_common.mst_messages (message_id, message_text, de
 ('I003', '{0} [{1}] を{2}しました。', '対象付き操作完了メッセージ（保存・削除・時系列追加・作業完了）'),
 ('I004', '{0} [{1}] の完了を解除しました。', 'タスク作業完了解除メッセージ'),
 ('I005', 'ロックを解除し、入力内容をクリアしました。', 'ロック解除・クリア完了メッセージ'),
-('I006', '時系列を [{0}] でリフレッシュしました。', '時系列リフレッシュ完了メッセージ'),
 ('I007', '{0}を [{1}] に切り替えました。', '設定切替完了メッセージ'),
 ('I008', '該当する候補を絞り込みました。', 'チケット候補絞り込み完了メッセージ'),
 ('I009', '{0}を更新しました。', '更新完了メッセージ'),
@@ -76,9 +69,7 @@ INSERT OR REPLACE INTO fws_mst_common.mst_messages (message_id, message_text, de
 ('P011', 'カラーモード', '埋め込み語句: カラーモード'),
 ('P012', 'ダークモード', '埋め込み語句: ダークモード'),
 ('P013', 'ライトモード', '埋め込み語句: ライトモード'),
-('P014', '時系列カードの並び順', '埋め込み語句: 時系列カードの並び順'),
-('M001', '工程開始連絡', '時系列作業ブロック開始連絡メモ文言'),
-('M002', '工程完了連絡', '時系列作業ブロック完了連絡メモ文言');
+('P014', '時系列カードの並び順', '埋め込み語句: 時系列カードの並び順');
 
 -- 初期ダミーデータ投入（チケット基本情報）
 INSERT OR IGNORE INTO tickets (ticket_number, prefecture, building_name, revision, is_deleted) VALUES
@@ -108,23 +99,11 @@ INSERT OR IGNORE INTO ticket_devices (ticket_number, prefecture, building_name, 
 
 -- 初期ダミーデータ投入（時系列タスク情報）
 INSERT OR IGNORE INTO ticket_timeline_tasks (ticket_number, prefecture, building_name, revision, item_number, display_order, task_template_id, category_name, task_name, task_time, is_completed, is_deleted) VALUES
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 0, 'T0006', '手配', '手配受領', '10:00', 0, 0),
-('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, 0, 'T0008', '現地対応', '現地対応', '10:00', 0, 0),
-('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 1, 1, 'T0013', '現地対応', '現地対応_v2', '10:05', 0, 0);
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, 0, 'T0013', '現地対応', '現地対応_v2', '10:05', 0, 0);
 
 -- 初期ダミーデータ投入（時系列タスクメモ情報）
 INSERT OR IGNORE INTO ticket_timeline_task_memos (ticket_number, prefecture, building_name, revision, task_item_number, memo, is_deleted) VALUES
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 'タスク初期手配メモ', 0),
-('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, '', 0),
-('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 1, '', 0);
-
--- 初期ダミーデータ投入（時系列タスク明細項目情報）
-INSERT OR IGNORE INTO ticket_timeline_task_items (ticket_number, prefecture, building_name, revision, task_item_number, section_key, block_path, part_key, value_type, item_value, is_deleted) VALUES
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 'tehai_start', '', 'is_skip', 'bool', '0', 0),
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 'tehai_start', '', 'is_checked', 'bool', '1', 0),
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 'next_action', '', 'is_skip', 'bool', '0', 0),
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 'next_action', '', 'note_text', 'str', ('■次のアクション' || CHAR(10) || '・'), 0),
-('TICKET-2026-001', '東京都', '渋谷サクラステージ', 1, 0, 'next_action', '', 'is_checked', 'bool', '0', 0);
+('TICKET-2026-004', '愛知県', 'JRゲートタワー', 1, 0, '', 0);
 
 -- 初期ダミーデータ投入（交換予定パーツ情報）
 INSERT OR IGNORE INTO ticket_planned_parts (ticket_number, prefecture, building_name, revision, device_item_number, item_number, part_name, serial_number, manual_file_name, is_deleted) VALUES

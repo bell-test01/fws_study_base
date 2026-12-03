@@ -2,7 +2,7 @@
 Summary:
     時系列ブロックおよびタスクカードコンポーネントモジュール。
 Description:
-    タスクカード群およびソートツールバーを統括管理する自律型コンテナ FwsViewComponentChatTemplateTimelineBlock、
+    タスクカード群を統括管理する自律型コンテナ FwsViewComponentChatTemplateTimelineBlock、
     カード用イベントコールバック束 FwsTimelineCardCallbacks、および
     時系列タスクカード FwsViewComponentChatTemplateTimelineCard を定義します。
     生成連鎖: TimelineBlock.add_card ➔ TimelineCard.build_ui ➔ create_timeline_card_body ➔ 各カード.build_ui
@@ -28,7 +28,6 @@ from fws_lib.tkinter.views.view.component import (
     fws_view_component_lib_scrolled_text,
 )
 
-from fws_apps.tkinter.fws_chat_template.constant import fws_const_chat_template
 from fws_apps.tkinter.fws_chat_template.views.view.component.timeline_card import (
     fws_view_timeline_card_chat_template_base,
     fws_view_timeline_card_chat_template_parts,
@@ -73,8 +72,8 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
     Summary:
         時系列ブロック親コンポーネントクラス。
     Description:
-        ttk.Frame を継承し、上部並び替えツールバー、スクロールフレーム、
-        プレースホルダーラベル、および時系列タスクカード群（FwsViewComponentChatTemplateTimelineCard）の生成・追加・削除・データ集約を自律統括します。
+        ttk.Frame を継承し、スクロールフレーム、プレースホルダーラベル、および
+        時系列タスクカード群（FwsViewComponentChatTemplateTimelineCard）の生成・追加・削除・データ集約を自律統括します。
     """
 
     #region Constructor
@@ -97,14 +96,6 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
         """list[FwsViewComponentChatTemplateTimelineCard] - 内包する時系列タスクカード保持リスト"""
         self.selected_card: FwsViewComponentChatTemplateTimelineCard | None = None
         """FwsViewComponentChatTemplateTimelineCard | None - 現在選択中の時系列タスクカード"""
-        self.frm_sort_bar: ttk.Frame
-        """ttk.Frame - 上部並び替えツールバーフレーム"""
-        self.lbl_sort_order: ttk.Label
-        """ttk.Label - 並び替えラベル"""
-        self.cmb_sort_order: ttk.Combobox
-        """ttk.Combobox - 並び替え選択コンボボックス"""
-        self.btn_refresh_sort: ttk.Button
-        """ttk.Button - ソートリフレッシュボタン"""
         self.scr_timeline: fws_view_component_lib_scrollable_frame.FwsViewComponentLibScrollableFrame
         """fws_view_component_lib_scrollable_frame.FwsViewComponentLibScrollableFrame - 時系列タスクカード表示用スクロールフレーム"""
         self.lbl_placeholder: ttk.Label
@@ -119,8 +110,6 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
         """bool - ドラッグ移動中フラグ"""
         self._drag_target_index: int = -1
         """int - ドラッグ中の挿入予定ギャップインデックス"""
-        self._on_refresh_sort: Callable[[], None]
-        """Callable[[], None] - ソートリフレッシュボタン押下時コールバック"""
         self._on_delete: Callable[[FwsViewComponentChatTemplateTimelineCard], None]
         """Callable[[FwsViewComponentChatTemplateTimelineCard], None] - カード削除時コールバック"""
         self._on_state_change: Callable[[FwsViewComponentChatTemplateTimelineCard, dict[str, Any]], None]
@@ -133,17 +122,13 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
         """Callable[[list[int]], None] - カード並び替え完了時コールバック"""
         self._device_provider: Callable[[], list[dict[str, Any]]]
         """Callable[[], list[dict[str, Any]]] - 機器情報プロバイダ関数"""
-        self._planned_part_provider: Callable[[], list[dict[str, Any]]]
-        """Callable[[], list[dict[str, Any]]] - 交換予定パーツ情報プロバイダ関数"""
         self._onsite_spare_provider: Callable[[], list[dict[str, str]]]
         """Callable[[], list[dict[str, str]]] - オンサイト報告予備品情報プロバイダ関数"""
-        self._device_docs_provider: Callable[[str], dict[str, Any]]
-        """Callable[[str], dict[str, Any]] - 機種別手順書・チェックシート探索プロバイダ関数"""
         self._on_folder_click: Callable[[list[str], str, str], None]
         """Callable[[list[str], str, str], None] - フォルダリンククリック時コールバック関数"""
         self._on_file_double_click: Callable[[str], None]
         """Callable[[str], None] - チェックシートファイルダブルクリック時コールバック関数"""
-        self._building_name_provider: Callable[[], str] = lambda: ""
+        self._building_name_provider: Callable[[], str]
         """Callable[[], str] - 左ペイン現在ビル名取得プロバイダ関数"""
     #endregion
 
@@ -153,41 +138,19 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
         Summary:
             時系列ブロックのUIを構築・配置します。
         Description:
-            上部ソートバー、スクロールフレーム、ドロップインジケータ、および初期プレースホルダーラベルを配置し、
+            スクロールフレーム、ドロップインジケータ、および初期プレースホルダーラベルを配置し、
             空白領域クリックでの選択解除イベントをバインドします。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        # 1. 上部ツールバー（ソートバー）
-        self.frm_sort_bar = ttk.Frame(self)
-        self.frm_sort_bar.pack(side=tk.TOP, fill=tk.X, pady=(0, 5))
-
-        self.lbl_sort_order = ttk.Label(self.frm_sort_bar, text="並び替え:")
-        self.lbl_sort_order.pack(side=tk.LEFT, padx=(0, 5))
-
-        self.cmb_sort_order = ttk.Combobox(
-            self.frm_sort_bar,
-            state="readonly",
-            values=[
-                fws_const_chat_template.TIMELINE_SORT_ORDER_CHRONOLOGICAL,
-                fws_const_chat_template.TIMELINE_SORT_ORDER_CATEGORY,
-            ],
-            width=12,
-        )
-        self.cmb_sort_order.set(fws_const_chat_template.TIMELINE_SORT_ORDER_CHRONOLOGICAL)
-        self.cmb_sort_order.pack(side=tk.LEFT, padx=(0, 5))
-
-        self.btn_refresh_sort = ttk.Button(self.frm_sort_bar, text="リフレッシュ", width=10, command=self._on_refresh_sort_click)
-        self.btn_refresh_sort.pack(side=tk.LEFT)
-
-        # 2. スクロール可能フレーム
+        # 1. スクロール可能フレーム
         self.scr_timeline = fws_view_component_lib_scrollable_frame.FwsViewComponentLibScrollableFrame(self)
         self.scr_timeline.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
         self.scr_timeline.bind_background_click(self._on_background_click)
 
-        # 3. プレースホルダーラベルおよびドロップ位置インジケータ
+        # 2. プレースホルダーラベルおよびドロップ位置インジケータ
         self.lbl_placeholder = ttk.Label(
             self.scr_timeline.content_frame,
             text="（時系列タスクカード表示領域: メニューダブルクリックでここに追加されます）",
@@ -203,57 +166,47 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
 
     def set_callbacks(
         self,
-        on_refresh_sort: Callable[[], None],
         on_delete: Callable[[FwsViewComponentChatTemplateTimelineCard], None],
         on_state_change: Callable[[FwsViewComponentChatTemplateTimelineCard, dict[str, Any]], None],
         on_memo_change: Callable[[FwsViewComponentChatTemplateTimelineCard, str], None],
         on_complete_change: Callable[[FwsViewComponentChatTemplateTimelineCard], None],
         on_reorder: Callable[[list[int]], None],
         device_provider: Callable[[], list[dict[str, Any]]],
-        planned_part_provider: Callable[[], list[dict[str, Any]]],
         onsite_spare_provider: Callable[[], list[dict[str, str]]],
-        device_docs_provider: Callable[[str], dict[str, Any]],
         on_folder_click: Callable[[list[str], str, str], None],
         on_file_double_click: Callable[[str], None],
-        building_name_provider: Callable[[], str] | None = None,
+        building_name_provider: Callable[[], str],
     ) -> None:
         """
         Summary:
             時系列ブロックおよび配下カードの各種コールバック・プロバイダを設定します。
         Description:
-            リフレッシュボタン押下時コールバック、カード内イベント用コールバック群、
-            並び替え完了時コールバック、および補足UI用の各種プロバイダ・起動コールバックをブロック単位で一括登録します。
+            カード内イベント用コールバック群、並び替え完了時コールバック、および
+            補足UI用の各種プロバイダ・起動コールバックをブロック単位で一括登録します。
         Args:
-            on_refresh_sort: Callable[[], None] - ソートリフレッシュ押下時コールバック。
             on_delete: Callable[[FwsViewComponentChatTemplateTimelineCard], None] - カード削除時コールバック。
             on_state_change: Callable[[FwsViewComponentChatTemplateTimelineCard, dict[str, Any]], None] - カード状態変更時コールバック。
             on_memo_change: Callable[[FwsViewComponentChatTemplateTimelineCard, str], None] - メモ変更時コールバック。
             on_complete_change: Callable[[FwsViewComponentChatTemplateTimelineCard], None] - 完了変更時コールバック。
             on_reorder: Callable[[list[int]], None] - カード並び替え完了時コールバック。
             device_provider: Callable[[], list[dict[str, Any]]] - 機器情報プロバイダ関数。
-            planned_part_provider: Callable[[], list[dict[str, Any]]] - 交換予定パーツ情報プロバイダ関数。
             onsite_spare_provider: Callable[[], list[dict[str, str]]] - オンサイト報告予備品情報プロバイダ関数。
-            device_docs_provider: Callable[[str], dict[str, Any]] - 機種別手順書・チェックシート探索プロバイダ関数。
             on_folder_click: Callable[[list[str], str, str], None] - フォルダリンククリック時コールバック関数。
             on_file_double_click: Callable[[str], None] - チェックシートファイルダブルクリック時コールバック関数。
-            building_name_provider: Callable[[], str] | None - 左ペイン現在ビル名取得プロバイダ関数（任意）。
+            building_name_provider: Callable[[], str] - 左ペイン現在ビル名取得プロバイダ関数。
         Returns:
             None - 戻り値なし。
         """
-        self._on_refresh_sort = on_refresh_sort
         self._on_delete = on_delete
         self._on_state_change = on_state_change
         self._on_memo_change = on_memo_change
         self._on_complete_change = on_complete_change
         self._on_reorder = on_reorder
         self._device_provider = device_provider
-        self._planned_part_provider = planned_part_provider
         self._onsite_spare_provider = onsite_spare_provider
-        self._device_docs_provider = device_docs_provider
         self._on_folder_click = on_folder_click
         self._on_file_double_click = on_file_double_click
-        if building_name_provider is not None:
-            self._building_name_provider = building_name_provider
+        self._building_name_provider = building_name_provider
 
     def add_card(
         self,
@@ -278,7 +231,7 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
             task_time: str - 作業時刻（例: "14:30"）。
             category_name: str - 作業分類名。
             task_name: str - 作業項目名。
-            task_template_id: str - タスクテンプレートID（例: "T0006"）。
+            task_template_id: str - タスクテンプレートID（例: "T0013"）。
             item_number: int - タスク連番（デフォルト: 0）。
             state_data: dict[str, Any] | None - タスク状態データ辞書。
             memo: str - 初期メモ文字列。
@@ -299,9 +252,7 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
         part_providers: fws_view_timeline_card_chat_template_parts.FwsTimelinePartProviders = (
             fws_view_timeline_card_chat_template_parts.FwsTimelinePartProviders(
                 device_provider=self._device_provider,
-                planned_part_provider=self._planned_part_provider,
                 onsite_spare_provider=self._onsite_spare_provider,
-                device_docs_provider=self._device_docs_provider,
                 on_folder_click=self._on_folder_click,
                 on_file_double_click=self._on_file_double_click,
                 building_name_provider=self._building_name_provider,
@@ -452,37 +403,6 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
             list[int] - 現在の表示順通りの item_number リスト。
         """
         return [card.item_number for card in self.cards]
-
-    def get_sort_order(self) -> str:
-        """
-        Summary:
-            現在選択されている並び替え種別を取得します。
-        Description:
-            並び替えコンボボックスで選択されている文字列を返却します。
-        Args:
-            なし
-        Returns:
-            str - 選択中の並び替え種別文字列。
-        """
-        return self.cmb_sort_order.get()
-
-    def flush_focus(self) -> None:
-        """
-        Summary:
-            時系列カード領域内の入力中ウィジェットのフォーカスを確定させます。
-        Description:
-            時系列カード領域（scr_timeline）配下にフォーカスがある場合のみ、
-            リフレッシュボタンへフォーカスを移動し、イベントキューを処理して
-            入力中メモや補足UIの FocusOut 自動保存を確定させます。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        focused: tk.Misc | None = self.focus_get()
-        if focused is not None and str(focused).startswith(f"{self.scr_timeline}."):
-            self.btn_refresh_sort.focus_set()
-            self.update()
     #endregion
 
     #region Private Methods
@@ -713,19 +633,6 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
             current_card.pack(side=tk.TOP, fill=tk.X, padx=5, pady=3)
         self.update_idletasks()
 
-    def _on_refresh_sort_click(self) -> None:
-        """
-        Summary:
-            ソートリフレッシュボタン押下時の内部ラッパー処理を行います。
-        Description:
-            登録されている _on_refresh_sort コールバックを呼び出します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        self._on_refresh_sort()
-
     def _on_card_destroyed(self, card: FwsViewComponentChatTemplateTimelineCard, event: Any = None) -> None:
         """
         Summary:
@@ -803,7 +710,7 @@ class FwsViewComponentChatTemplateTimelineCard(ttk.Frame):
             task_name: str - 作業項目名。
             card_callbacks: FwsTimelineCardCallbacks - カードイベント通知用コールバック束。
             part_providers: FwsTimelinePartProviders - 外部データプロバイダおよび起動コールバック束。
-            task_template_id: str - タスクテンプレートID（例: "T0006"）。
+            task_template_id: str - タスクテンプレートID（例: "T0013"）。
             item_number: int - タスク連番（デフォルト: 0）。
             state_data: dict[str, Any] | None - 初期タスク状態データ辞書。
             memo: str - 初期メモ文字列。

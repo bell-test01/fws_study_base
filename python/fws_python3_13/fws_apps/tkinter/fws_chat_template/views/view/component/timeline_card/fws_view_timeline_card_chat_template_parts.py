@@ -3,10 +3,11 @@ Summary:
     時系列補足UI共通基底および最小パーツコンポーネントモジュール。
 Description:
     プロバイダ・コンテキスト束ね用データクラス（FwsTimelinePartProviders, FwsTimelineItemContext）、
-    パーツ共通基底 FwsTimelinePartBase、および各最小UIパーツ群
+    パーツ共通基底 FwsTimelinePartBase、基本UIパーツ群
     （FwsTimelinePartHeaderSkip, FwsTimelinePartLabel, FwsTimelinePartText, FwsTimelinePartEntry,
-    FwsTimelinePartCombo, FwsTimelinePartCheck, FwsTimelinePartMemoCheck, FwsTimelinePartHyperlink,
-    FwsTimelinePartChecksheetPanel, FwsTimelinePartBlockList）を提供します。
+    FwsTimelinePartCombo, FwsTimelinePartCheck, FwsTimelinePartMemoCheck,
+    _FwsTimelineDraggableBlockBase, FwsTimelinePartBlockList）、
+    および事前準備・LED確認・交換パーツブロックリスト／明細ブロック群を提供します。
     生成連鎖: TimelineBlock.add_card ➔ TimelineCard.build_ui ➔ create_timeline_card_body ➔ 各カード.build_ui
 Attachment:
     docs_fws_chat_template/implementation_plan.md
@@ -16,16 +17,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 import re
 import tkinter as tk
 from tkinter import ttk
-from typing import Any, Callable
-import unicodedata
+from typing import Any, Callable, Mapping, Sequence
 
-from fws_lib.tkinter.util import (
-    fws_util_lib_style,
-    fws_util_lib_tkinter,
-)
+from fws_lib.tkinter.util import fws_util_lib_style
 from fws_lib.tkinter.views.view.component import (
     fws_view_component_lib_folder_file_list,
     fws_view_component_lib_hyperlink,
@@ -47,17 +45,13 @@ class FwsTimelinePartProviders:
 
     device_provider: Callable[[], list[dict[str, Any]]]
     """Callable[[], list[dict[str, Any]]] - 機器情報プロバイダ関数"""
-    planned_part_provider: Callable[[], list[dict[str, Any]]]
-    """Callable[[], list[dict[str, Any]]] - 交換予定パーツ情報プロバイダ関数"""
     onsite_spare_provider: Callable[[], list[dict[str, str]]]
     """Callable[[], list[dict[str, str]]] - オンサイト報告予備品情報プロバイダ関数"""
-    device_docs_provider: Callable[[str], dict[str, Any]]
-    """Callable[[str], dict[str, Any]] - 機種別手順書・チェックシート探索プロバイダ関数"""
     on_folder_click: Callable[[list[str], str, str], None]
     """Callable[[list[str], str, str], None] - フォルダリンククリック時コールバック関数"""
     on_file_double_click: Callable[[str], None]
     """Callable[[str], None] - チェックシートファイルダブルクリック時コールバック関数"""
-    building_name_provider: Callable[[], str] = lambda: ""
+    building_name_provider: Callable[[], str]
     """Callable[[], str] - 左ペイン現在ビル名取得プロバイダ関数"""
 
 
@@ -83,126 +77,20 @@ class FwsTimelineItemContext:
 
 
 #region functions
-def calc_entry_label_width(labels: list[str]) -> int:
+def format_circled_index(index: int) -> str:
     """
     Summary:
-        見出し付きエントリー間の統一ラベル幅（文字幅単位）を算出します。
+        0始まりの連番を丸数字（①, ②...）表記へ変換します。
     Description:
-        unicodedata.east_asian_width を用いて東アジア全角幅文字を2、その他を1として
-        各非空ラベルの表示幅を算出し、最大値 + 1（該当なし時は 0）を返却します。
+        0〜19（1〜20番目）は Unicode 丸数字（①〜⑳）を返却し、20以上は "(N)" 形式で返却します。
     Args:
-        labels: list[str] - ラベル文字列のリスト。
+        index: int - 0始まり連番インデックス。
     Returns:
-        int - 統一ラベル幅（文字幅単位）。
+        str - 丸数字または括弧付き番号文字列。
     """
-    widths: list[int] = [
-        sum(2 if unicodedata.east_asian_width(ch) in ("F", "W", "A") else 1 for ch in label)
-        for label in labels
-        if label
-    ]
-    return max(widths) + 1 if widths else 0
-
-
-def _create_checksheet_file_treeview(
-    frm_container: tk.Widget,
-    height: int = 4,
-) -> ttk.Treeview:
-    """
-    Summary:
-        縦横スクロールバー付きのチェックシートファイル一覧Treeviewを生成・配置します。
-    Description:
-        2列構成（ファイル名・親フォルダ）の browse モード Treeview と縦横スクロールバーを
-        コンテナフレーム内へグリッド配置して Treeview ウィジェットを返却します。
-    Args:
-        frm_container: tk.Widget - 配置先コンテナフレーム。
-        height: int - 表示行数（デフォルト: 4）。
-    Returns:
-        ttk.Treeview - 生成されたチェックシートファイル一覧Treeview。
-    """
-    frm_container.columnconfigure(0, weight=1)
-    frm_container.rowconfigure(0, weight=1)
-
-    trv_files, scb_v, scb_h = fws_util_lib_tkinter.create_scrollable_treeview(frm_container)
-    trv_files.configure(
-        columns=("file_name", "folder_name"),
-        show="headings",
-        height=height,
-        selectmode="browse",
-    )
-    trv_files.heading("file_name", text="ファイル名", anchor=tk.W)
-    trv_files.heading("folder_name", text="親フォルダ", anchor=tk.W)
-    trv_files.column("file_name", width=200, anchor=tk.W, stretch=True)
-    trv_files.column("folder_name", width=160, anchor=tk.W, stretch=True)
-    trv_files.grid(row=0, column=0, sticky="nsew")
-    scb_v.grid(row=0, column=1, sticky="ns")
-    scb_h.grid(row=1, column=0, sticky="ew")
-    return trv_files
-
-
-def _populate_checksheet_file_treeview(
-    tree: ttk.Treeview,
-    file_path_by_iid: dict[str, str],
-    checksheet_files: list[dict[str, str]],
-) -> None:
-    """
-    Summary:
-        チェックシートファイル一覧Treeviewへ検索・走査済みファイル行を投入します。
-    Description:
-        既存行および行IDマップをクリアし、偶数・奇数行に応じたストライプタグ（even/odd）付きで全件挿入します。
-    Args:
-        tree: ttk.Treeview - 投入対象のTreeview。
-        file_path_by_iid: dict[str, str] - Treeview行IDと実ファイルパスの対応辞書。
-        checksheet_files: list[dict[str, str]] - ファイル情報辞書リスト。
-    Returns:
-        None - 戻り値なし。
-    """
-    tree.delete(*tree.get_children())
-    file_path_by_iid.clear()
-
-    for idx, item in enumerate(checksheet_files):
-        row_tag: str = "even" if idx % 2 == 0 else "odd"
-        iid: str = tree.insert(
-            "",
-            tk.END,
-            values=(item.get("file_name", ""), item.get("folder_name", "")),
-            tags=(row_tag,),
-        )
-        file_path_by_iid[iid] = item.get("file_path", "")
-
-
-def _dispatch_checksheet_tree_double_click(
-    tree: ttk.Treeview,
-    file_path_by_iid: dict[str, str],
-    is_disabled: bool,
-    on_file_double_click: Callable[[str], None],
-    event: tk.Event,
-) -> None:
-    """
-    Summary:
-        チェックシートファイルTreeviewのダブルクリック時に該当ファイルパスを通知します。
-    Description:
-        非活性状態およびヘッダ・区切り・余白領域でのイベントを除外し、
-        有効行に対応する実ファイルパスが見つかった場合のみ on_file_double_click を呼び出します。
-    Args:
-        tree: ttk.Treeview - 対象のTreeview。
-        file_path_by_iid: dict[str, str] - Treeview行IDと実ファイルパスの対応辞書。
-        is_disabled: bool - 非活性状態フラグ。
-        on_file_double_click: Callable[[str], None] - ダブルクリック通知先コールバック。
-        event: tk.Event - ダブルクリックイベントオブジェクト。
-    Returns:
-        None - 戻り値なし。
-    """
-    if is_disabled:
-        return
-    region: str = tree.identify_region(event.x, event.y)
-    if region in ("heading", "separator", "nothing"):
-        return
-    clicked_iid: str = tree.identify_row(event.y)
-    if not clicked_iid:
-        return
-    file_path: str = file_path_by_iid.get(clicked_iid, "")
-    if file_path:
-        on_file_double_click(file_path)
+    if 0 <= index < 20:
+        return chr(0x2460 + index)
+    return f"({index + 1})"
 #endregion
 
 
@@ -683,8 +571,8 @@ class FwsTimelinePartEntry(FwsTimelinePartBase):
     Summary:
         1行エントリー入力パーツクラス。
     Description:
-        FwsTimelinePartBase を継承し、通常入力および読み取り専用（is_readonly=True）の
-        両方に対応した ttk.Entry パーツを提供します。
+        FwsTimelinePartBase を継承し、見出しラベル付きの ttk.Entry パーツを提供します。
+        is_readonly=True の場合は読み取り専用（選択・コピー可能）で動作し、非活性復帰時も readonly を維持します。
     """
 
     #region Constructor
@@ -692,38 +580,38 @@ class FwsTimelinePartEntry(FwsTimelinePartBase):
         self,
         master: tk.Widget,
         on_change: Callable[[], None],
-        is_readonly: bool = False,
         label: str = "",
         label_width: int = 0,
         label_padx: tuple[int, int] = (0, 6),
+        is_readonly: bool = False,
         **kwargs: Any,
     ) -> None:
         """
         Summary:
             コンストラクタ。
         Description:
-            読み取り専用モードおよび見出しラベル設定を保持します。
+            見出しラベル設定および読み取り専用フラグを保持し、ウィジェット参照属性を宣言します。
             ウィジェットの生成・配置は build_ui() で行います。
         Args:
             master: tk.Widget - 親ウィジェット。
             on_change: Callable[[], None] - 入力変更通知コールバック。
-            is_readonly: bool - 読み取り専用として扱う場合は True（デフォルト: False）。
             label: str - 左側見出し表示文言（デフォルト: ""）。
             label_width: int - 左側見出しラベルの幅指定（0以下の場合は自動幅、デフォルト: 0）。
             label_padx: tuple[int, int] - 左側見出しラベルの左右余白（デフォルト: (0, 6)）。
+            is_readonly: bool - 読み取り専用（選択・コピーのみ）とする場合は True（デフォルト: False）。
             **kwargs: Any - ttk.Frame へ渡す追加引数。
         Returns:
             None - 戻り値なし。
         """
         super().__init__(master, on_change=on_change, **kwargs)
-        self._is_readonly: bool = is_readonly
-        """bool - 読み取り専用モードフラグ"""
         self._label: str = label
         """str - 左側見出し表示文言"""
         self._label_width: int = label_width
         """int - 左側見出しラベルの幅指定"""
         self._label_padx: tuple[int, int] = label_padx
         """tuple[int, int] - 左側見出しラベルの左右余白"""
+        self._is_readonly: bool = is_readonly
+        """bool - 読み取り専用（readonly）フラグ"""
         self.lbl_title: ttk.Label | None = None
         """ttk.Label | None - 左側見出しラベルウィジェット"""
         self.ent_input: ttk.Entry
@@ -737,18 +625,34 @@ class FwsTimelinePartEntry(FwsTimelinePartBase):
             見出しラベル（任意）およびエントリーウィジェットを生成・配置します。
         Description:
             label が非空の場合は左に見出しラベル（label_width > 0 なら width 指定）を、
-            右に is_readonly に応じた初期 state の ttk.Entry を配置します。
+            右に ttk.Entry を配置し、通常入力時のみ FocusOut 変更通知をバインドします。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        initial_state: str = "readonly" if self._is_readonly else "normal"
         self.lbl_title = self._build_side_label(self._label, self._label_width, padx=self._label_padx)
+        initial_state: str = "readonly" if self._is_readonly else "normal"
         self.ent_input = ttk.Entry(self, width=1, state=initial_state)
         self.ent_input.pack(side=tk.LEFT, fill=tk.X, expand=True)
         if not self._is_readonly:
             self.ent_input.bind("<FocusOut>", self._notify_change)
+
+    def set_disabled(self, is_disabled: bool) -> None:
+        """
+        Summary:
+            エントリーの活性/非活性状態を切り替えます。
+        Description:
+            基底クラスの非活性切替を実行した上で、活性復帰時に _is_readonly が True の場合は
+            readonly 状態を維持し、ドラッグ選択・コピー可能とします。
+        Args:
+            is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().set_disabled(is_disabled)
+        if not is_disabled and self._is_readonly:
+            self.ent_input.configure(state="readonly")
 
     def get_data(self) -> str:
         """
@@ -768,36 +672,22 @@ class FwsTimelinePartEntry(FwsTimelinePartBase):
         Summary:
             エントリーへ文字列を設定します。
         Description:
-            読み取り専用時は一時的に normal にして文字を設定した上で readonly へ戻します。
+            readonly または disabled 状態であっても一時的に normal へ戻して既存内容をクリア・挿入し、
+            元の state を復元します。
         Args:
             val: Any - 設定対象の値。
         Returns:
             None - 戻り値なし。
         """
-        text_val: str = "" if val is None else str(val)
-        if self._is_readonly:
+        prev_state: str = str(self.ent_input.cget("state"))
+        if prev_state in ("readonly", "disabled"):
             self.ent_input.configure(state="normal")
+        text_val: str = "" if val is None else str(val)
         self.ent_input.delete(0, tk.END)
         if text_val:
             self.ent_input.insert(0, text_val)
-        if self._is_readonly:
-            self.ent_input.configure(state="readonly")
-
-    def set_disabled(self, is_disabled: bool) -> None:
-        """
-        Summary:
-            エントリーの活性/非活性状態を切り替えます。
-        Description:
-            基底クラスの非活性切替を実行した上で、活性復帰時に is_readonly が True の場合は
-            readonly 状態を維持します。
-        Args:
-            is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
-        Returns:
-            None - 戻り値なし。
-        """
-        super().set_disabled(is_disabled)
-        if not is_disabled and self._is_readonly:
-            self.ent_input.configure(state="readonly")
+        if prev_state in ("readonly", "disabled"):
+            self.ent_input.configure(state=prev_state)
     #endregion
 
 
@@ -1165,355 +1055,199 @@ class FwsTimelinePartMemoCheck(FwsTimelinePartBase):
     #endregion
 
 
-class FwsTimelinePartHyperlink(FwsTimelinePartBase):
+class _FwsTimelineDraggableBlockBase(FwsTimelinePartBase):
     """
     Summary:
-        見出し付きハイパーリンクパーツクラス。
+        ドラッグ並び替え・削除ヘッダ付きブロック共通基底クラス。
     Description:
-        FwsTimelinePartBase を継承し、見出しラベル（任意）と FwsViewComponentLibHyperlink を横並び配置します。
-        FwsViewComponentLibHyperlink 内部の常時 disabled 設計を保護するため、set_disabled では
-        内部非活性フラグおよびラベル state のみを切り替え、クリック時の起動抑止を制御します。
+        FwsTimelinePartBase を継承し、左端「⠿」ドラッグハンドル・連番タイトルラベル・
+        右端削除ボタンからなるヘッダ行構築、連番タイトル更新、ヘッダ活性/非活性同期、
+        および最後の1件削除時クリアインターフェースを提供します。
     """
 
     #region Constructor
     def __init__(
         self,
         master: tk.Widget,
-        label: str,
-        link_path: str,
-        on_file_open: Callable[[str], None],
+        title_prefix: str,
+        on_change: Callable[[], None],
+        on_delete: Callable[[_FwsTimelineDraggableBlockBase], None],
+        on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
+        on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
+        on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
+        on_bind_select: Callable[[tk.Misc], None],
         **kwargs: Any,
     ) -> None:
         """
         Summary:
             コンストラクタ。
         Description:
-            見出し文言・リンクパスおよびファイル起動コールバックを保持し、属性宣言を行います。
-            ウィジェットの生成・配置は build_ui() で行います。
+            枠付きフレームを初期化し、タイトル接頭辞・削除・D&D・選択バインド各コールバックおよび
+            ヘッダ管理属性を初期化します。
         Args:
             master: tk.Widget - 親ウィジェット。
-            label: str - 左側見出し表示文言（空文字の場合は非表示）。
-            link_path: str - リンク先ファイル・フォルダ・URLパス文字列。
-            on_file_open: Callable[[str], None] - クリック時ファイル起動コールバック関数。
+            title_prefix: str - ヘッダタイトル接頭辞（例: "現行機", "予備機", "LED対象機器", "作業 #"）。
+            on_change: Callable[[], None] - 入力変更通知コールバック。
+            on_delete: Callable[[_FwsTimelineDraggableBlockBase], None] - 削除ボタン押下時コールバック。
+            on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ押下時コールバック。
+            on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ移動時コールバック。
+            on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドロップ時コールバック。
+            on_bind_select: Callable[[tk.Misc], None] - 動的ウィジェットへのカード選択バインド関数。
             **kwargs: Any - ttk.Frame へ渡す追加引数。
         Returns:
             None - 戻り値なし。
         """
-        super().__init__(master, on_change=self._noop_change, **kwargs)
-        self._label: str = label
-        """str - 左側見出し表示文言"""
-        self._link_path: str = link_path.strip()
-        """str - 遷移先リンクパス"""
-        self._on_file_open: Callable[[str], None] = on_file_open
-        """Callable[[str], None] - クリック時ファイル起動コールバック関数"""
+        super().__init__(master, on_change=on_change, style="Border.TFrame", padding=6, **kwargs)
+        self._title_prefix: str = title_prefix
+        """str - ヘッダタイトル接頭辞"""
+        self._block_index: int = 0
+        """int - 0始まりブロック連番"""
+        self._on_delete: Callable[[_FwsTimelineDraggableBlockBase], None] = on_delete
+        """Callable[[_FwsTimelineDraggableBlockBase], None] - 削除ボタン押下時コールバック"""
+        self._on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None] = on_drag_press
+        """Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ押下時コールバック"""
+        self._on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None] = on_drag_motion
+        """Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ移動時コールバック"""
+        self._on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None] = on_drag_release
+        """Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドロップ時コールバック"""
+        self._on_bind_select: Callable[[tk.Misc], None] = on_bind_select
+        """Callable[[tk.Misc], None] - 動的ウィジェットへのカード選択バインド関数"""
         self._is_disabled: bool = False
         """bool - 非活性状態フラグ"""
-        self.lbl_title: ttk.Label | None = None
-        """ttk.Label | None - 左側見出しラベルウィジェット"""
-        self.txt_link: fws_view_component_lib_hyperlink.FwsViewComponentLibHyperlink
-        """fws_view_component_lib_hyperlink.FwsViewComponentLibHyperlink - ハイパーリンクウィジェット"""
+        self.frm_header: ttk.Frame
+        """ttk.Frame - 上部ドラッグ＆削除ヘッダフレーム"""
+        self.lbl_drag_handle: ttk.Label
+        """ttk.Label - ドラッグ並び替え用つかみハンドルラベル"""
+        self.lbl_title: ttk.Label
+        """ttk.Label - ブロック連番タイトルラベル"""
+        self.btn_delete: ttk.Button
+        """ttk.Button - ブロック削除ボタン"""
     #endregion
 
     #region Public Methods
-    def build_ui(self) -> None:
+    def set_block_index(self, index: int) -> None:
         """
         Summary:
-            見出しラベルおよびハイパーリンクウィジェットを生成・配置します。
+            ブロックの連番タイトル表示を更新します。
         Description:
-            グリッド列1を伸縮設定し、label が非空の場合は列0へ見出しラベルを配置した上で、
-            列1へ FwsViewComponentLibHyperlink を全幅配置します。
+            0始まり連番を受け取り、_format_block_title(index) の整形結果を lbl_title へ反映します。
+        Args:
+            index: int - 0始まりブロック連番。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._block_index = index
+        self.lbl_title.configure(text=self._format_block_title(index))
+
+    def clear_values(self) -> None:
+        """
+        Summary:
+            ブロック内の入力値を初期状態へクリアします。
+        Description:
+            最後の1ブロック削除時に各サブクラスでオーバーライドして入力項目を初期化します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        self.columnconfigure(1, weight=1)
-        if self._label:
-            self.lbl_title = ttk.Label(self, text=self._label)
-            self.lbl_title.grid(row=0, column=0, sticky="nw", padx=(0, 6))
-        self.txt_link = fws_view_component_lib_hyperlink.FwsViewComponentLibHyperlink(
-            self,
-            width=1,
-        )
-        self.txt_link.set_callbacks(self._on_link_click)
-        self.txt_link.set_link(self._link_path)
-        self.txt_link.grid(row=0, column=1, sticky="ew")
-
-    def set_disabled(self, is_disabled: bool) -> None:
-        """
-        Summary:
-            ハイパーリンクパーツの活性/非活性状態を切り替えます。
-        Description:
-            内部非活性フラグを更新し、見出しラベルが存在する場合は state を切り替えた上でテーマを適用します。
-            FwsViewComponentLibHyperlink 内部テキストの常時 disabled 状態は変更せず保護します。
-        Args:
-            is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
-        Returns:
-            None - 戻り値なし。
-        """
-        self._is_disabled = is_disabled
-        if self.lbl_title is not None:
-            self.lbl_title.configure(state="disabled" if is_disabled else "normal")
-        fws_util_lib_style.apply_widget_theme(self)
+        raise NotImplementedError
     #endregion
 
     #region Private Methods
-    def _on_link_click(self, target_path: str) -> None:
+    def _build_drag_header(self) -> None:
         """
         Summary:
-            ハイパーリンククリック時のファイル起動通知処理を行います。
+            ブロック最上部のドラッグハンドル＋連番タイトル＋削除ボタンヘッダ行を構築・配置します。
         Description:
-            非活性状態でなく且つ target_path が非空の場合のみ on_file_open を呼び出します。
-        Args:
-            target_path: str - リンクに設定された対象パス文字列。
-        Returns:
-            None - 戻り値なし。
-        """
-        if self._is_disabled or not target_path:
-            return
-        self._on_file_open(target_path)
-    #endregion
-
-
-class FwsTimelinePartChecksheetPanel(FwsTimelinePartBase):
-    """
-    Summary:
-        共通チェックシート参照パネルパーツクラス。
-    Description:
-        FwsTimelinePartBase を継承し、左ペイン機器情報の機種名群から合算検索したチェックシートフォルダリンク
-        （FwsViewComponentLibHyperlink）およびチェックシートファイル一覧（2列Treeview＋縦横スクロールバー）を
-        表示・操作する再利用可能な枠付きパネルを提供します。
-        入力値を持たない表示専用パネルのため、親の _parts には登録せず画面配置＋set_disabled 連携用として利用します。
-    """
-
-    #region Constructor
-    def __init__(
-        self,
-        master: tk.Widget,
-        device_docs_provider: Callable[[str], dict[str, Any]],
-        on_folder_click: Callable[[list[str], str, str], None],
-        on_file_double_click: Callable[[str], None],
-        **kwargs: Any,
-    ) -> None:
-        """
-        Summary:
-            コンストラクタ。
-        Description:
-            枠付きフレームを初期化し、プロバイダ・コールバックおよび内部状態を保持します。
-            ウィジェットの生成・配置は build_ui() で行います。
-        Args:
-            master: tk.Widget - 親ウィジェット。
-            device_docs_provider: Callable[[str], dict[str, Any]] - 機種別手順書・チェックシート探索プロバイダ関数。
-            on_folder_click: Callable[[list[str], str, str], None] - フォルダリンククリック時コールバック関数。
-            on_file_double_click: Callable[[str], None] - チェックシートファイルダブルクリック時コールバック関数。
-            **kwargs: Any - ttk.Frame へ渡す追加引数。
-        Returns:
-            None - 戻り値なし。
-        """
-        super().__init__(master, on_change=self._noop_change, padding=4, style="Border.TFrame", **kwargs)
-        self._device_docs_provider: Callable[[str], dict[str, Any]] = device_docs_provider
-        """Callable[[str], dict[str, Any]] - 機種別手順書・チェックシート探索プロバイダ関数"""
-        self._on_folder_click: Callable[[list[str], str, str], None] = on_folder_click
-        """Callable[[list[str], str, str], None] - フォルダリンククリック時コールバック関数"""
-        self._on_file_double_click: Callable[[str], None] = on_file_double_click
-        """Callable[[str], None] - チェックシートファイルダブルクリック時コールバック関数"""
-        self._checksheet_dirs: list[str] = []
-        """list[str] - 検索ヒットしたチェックシートフォルダパスリスト"""
-        self._file_path_by_iid: dict[str, str] = {}
-        """dict[str, str] - Treeview行IDと実ファイルパスの対応辞書"""
-        self._is_disabled: bool = False
-        """bool - 非活性状態フラグ"""
-        self.lbl_checksheet_title: ttk.Label
-        """ttk.Label - チェックシート項目ラベル"""
-        self.txt_checksheet: fws_view_component_lib_hyperlink.FwsViewComponentLibHyperlink
-        """fws_view_component_lib_hyperlink.FwsViewComponentLibHyperlink - チェックシートフォルダハイパーリンク"""
-        self.lbl_files_title: ttk.Label
-        """ttk.Label - チェックシートファイル項目ラベル"""
-        self.trv_checksheet_files: ttk.Treeview
-        """ttk.Treeview - チェックシートファイル一覧ツリービュー"""
-    #endregion
-
-    #region Public Methods
-    def build_ui(self) -> None:
-        """
-        Summary:
-            チェックシート参照パネル内のウィジェットを生成・配置します。
-        Description:
-            チェックシートリンクおよび縦横スクロールバー付き2列Treeviewを配置し、
-            テーマ適用とダブルクリックイベントのバインドを行います。
+            左側に「⠿」ハンドルと連番タイトルラベル、右側に「削除」ボタンを配置し、
+            「⠿」ラベル（self.lbl_drag_handle）のみへドラッグ＆ドロップイベントと移動カーソルをバインドします。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        self.columnconfigure(1, weight=1)
+        self.frm_header = ttk.Frame(self)
+        self.frm_header.pack(fill=tk.X, pady=(0, 4))
 
-        self.lbl_checksheet_title = ttk.Label(self, text="チェックシート:")
-        self.lbl_checksheet_title.grid(row=0, column=0, sticky="nw", padx=(0, 6), pady=(0, 4))
-        self.txt_checksheet = fws_view_component_lib_hyperlink.FwsViewComponentLibHyperlink(
-            self,
-            width=1,
+        self.lbl_drag_handle = ttk.Label(
+            self.frm_header,
+            text="⠿",
+            cursor="fleur",
         )
-        self.txt_checksheet.set_callbacks(self._on_checksheet_link_click)
-        self.txt_checksheet.grid(row=0, column=1, sticky="ew", pady=(0, 4))
+        self.lbl_drag_handle.pack(side=tk.LEFT, padx=(0, 3))
 
-        self.lbl_files_title = ttk.Label(self, text="チェックシートファイル:")
-        self.lbl_files_title.grid(row=1, column=0, sticky="nw", padx=(0, 6), pady=0)
+        self.lbl_title = ttk.Label(
+            self.frm_header,
+            text=self._format_block_title(self._block_index),
+        )
+        self.lbl_title.pack(side=tk.LEFT)
 
-        frm_files: ttk.Frame = ttk.Frame(self)
-        frm_files.grid(row=1, column=1, sticky="ew")
-        self.trv_checksheet_files = _create_checksheet_file_treeview(frm_files, height=4)
+        self.btn_delete = ttk.Button(
+            self.frm_header,
+            text="削除",
+            width=6,
+            command=self._on_delete_click,
+        )
+        self.btn_delete.pack(side=tk.RIGHT)
 
-        fws_util_lib_style.apply_widget_theme(self)
-        self.trv_checksheet_files.bind("<Double-1>", self._on_file_tree_double_click)
+        self.lbl_drag_handle.bind("<ButtonPress-1>", partial(self._on_drag_press, self), add="+")
+        self.lbl_drag_handle.bind("<B1-Motion>", partial(self._on_drag_motion, self), add="+")
+        self.lbl_drag_handle.bind("<ButtonRelease-1>", partial(self._on_drag_release, self), add="+")
 
-    def refresh_from_devices(self, devices: list[dict[str, Any]]) -> None:
+    def _format_block_title(self, index: int) -> str:
         """
         Summary:
-            機器一覧の機種名群からチェックシートリンクとファイル一覧を合算更新します。
+            0始まり連番に対応するブロック見出し文字列を整形します。
         Description:
-            全機器レコードから空文字を除外し出現順を保ったまま重複除去した model_name ごとに
-            device_docs_provider を呼び出し、checksheet_dirs および checksheet_files（file_path 重複除去）を
-            合算してハイパーリンクと Treeview へ反映します。
+            デフォルト実装として "{_title_prefix}{format_circled_index(index)}" を返却します。
         Args:
-            devices: list[dict[str, Any]] - 機器情報レコード辞書のリスト。
+            index: int - 0始まりブロック連番。
         Returns:
-            None - 戻り値なし。
+            str - 整形済み見出し文字列。
         """
-        model_names: list[str] = []
-        seen_models: set[str] = set()
-        for device in devices:
-            model_name: str = str(device.get("model_name", "")).strip()
-            if model_name and model_name not in seen_models:
-                seen_models.add(model_name)
-                model_names.append(model_name)
+        return f"{self._title_prefix}{format_circled_index(index)}"
 
-        merged_dirs: list[str] = []
-        seen_dirs: set[str] = set()
-        merged_files: list[dict[str, str]] = []
-        seen_files: set[str] = set()
-
-        for model_name in model_names:
-            docs: dict[str, Any] = self._device_docs_provider(model_name)
-            for dir_path in docs.get("checksheet_dirs", []):
-                dir_str: str = str(dir_path)
-                if dir_str and dir_str not in seen_dirs:
-                    seen_dirs.add(dir_str)
-                    merged_dirs.append(dir_str)
-            for file_item in docs.get("checksheet_files", []):
-                file_path: str = str(file_item.get("file_path", ""))
-                if file_path and file_path not in seen_files:
-                    seen_files.add(file_path)
-                    merged_files.append(file_item)
-
-        self._checksheet_dirs = merged_dirs
-        self._apply_folder_link(self._checksheet_dirs)
-        self._populate_checksheet_files(merged_files)
-
-    def set_disabled(self, is_disabled: bool) -> None:
+    def _set_header_disabled(self, is_disabled: bool) -> None:
         """
         Summary:
-            パネルの活性/非活性状態を切り替えます。
+            ヘッダ内ウィジェット（削除ボタン・タイトル・ドラッグハンドル）の活性/非活性を同期します。
         Description:
-            内部非活性フラグを更新し、ラベル表示の state を切り替えます。
-            非活性時はリンククリックおよびファイル一覧ダブルクリック時の起動処理を抑止し、
-            FwsViewComponentLibHyperlink 内部テキストの常時 disabled 状態は変更しません。
+            is_disabled に応じて btn_delete、lbl_title、および lbl_drag_handle の state と
+            ドラッグハンドルのカーソル表示を更新します。
         Args:
             is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
         Returns:
             None - 戻り値なし。
         """
-        self._is_disabled = is_disabled
-        label_state: str = "disabled" if is_disabled else "normal"
-        self.lbl_checksheet_title.configure(state=label_state)
-        self.lbl_files_title.configure(state=label_state)
-    #endregion
+        state_val: str = "disabled" if is_disabled else "normal"
+        drag_cursor: str = "" if is_disabled else "fleur"
+        self.btn_delete.configure(state=state_val)
+        self.lbl_title.configure(state=state_val)
+        self.lbl_drag_handle.configure(state=state_val, cursor=drag_cursor)
 
-    #region Private Methods
-    def _on_checksheet_link_click(self, _target: str) -> None:
+    def _on_delete_click(self) -> None:
         """
         Summary:
-            チェックシートリンククリック時の通知処理を行います。
+            削除ボタン押下時に親リストの削除・クリアコールバックを呼び出します。
         Description:
-            非活性状態でない場合、保持中の全チェックシートフォルダ候補パスおよび
-            選択ダイアログ用タイトル・メッセージを上位コールバックへ通知します。
+            _on_delete へ自身を渡してブロックの削除または入力クリアを実行します。
         Args:
-            _target: str - リンクに設定された先頭パス文字列。
+            なし
         Returns:
             None - 戻り値なし。
         """
-        if self._is_disabled:
-            return
-        self._on_folder_click(
-            list(self._checksheet_dirs),
-            "チェックシートフォルダの選択",
-            "該当するチェックシートフォルダが複数見つかりました。\nエクスプローラーで開くフォルダを選択してください。",
-        )
-
-    def _on_file_tree_double_click(self, event: tk.Event) -> None:
-        """
-        Summary:
-            チェックシートファイル一覧のダブルクリック時に対象ファイルパスを通知します。
-        Description:
-            非活性状態、ヘッダ行および余白領域を除外した上で、
-            該当行の実ファイルパスを上位コールバックへ通知します。
-        Args:
-            event: tk.Event - ダブルクリックイベントオブジェクト。
-        Returns:
-            None - 戻り値なし。
-        """
-        _dispatch_checksheet_tree_double_click(
-            tree=self.trv_checksheet_files,
-            file_path_by_iid=self._file_path_by_iid,
-            is_disabled=self._is_disabled,
-            on_file_double_click=self._on_file_double_click,
-            event=event,
-        )
-
-    def _apply_folder_link(self, paths: list[str]) -> None:
-        """
-        Summary:
-            候補フォルダパス数に応じてチェックシートハイパーリンク表示を更新します。
-        Description:
-            0件時は空表示・クリック無効、1件時はパス表示、2件以上は先頭パス＋他件数表示に設定します。
-        Args:
-            paths: list[str] - 候補フォルダパスの文字列リスト。
-        Returns:
-            None - 戻り値なし。
-        """
-        if not paths:
-            self.txt_checksheet.set_link("", "")
-        elif len(paths) == 1:
-            self.txt_checksheet.set_link(paths[0], paths[0])
-        else:
-            self.txt_checksheet.set_link(paths[0], f"{paths[0]} (他 {len(paths) - 1} 件)")
-
-    def _populate_checksheet_files(self, checksheet_files: list[dict[str, str]]) -> None:
-        """
-        Summary:
-            チェックシートファイル一覧Treeviewに検索結果を投入します。
-        Description:
-            既存行および行IDマップをクリアした上で、偶数・奇数行に応じたストライプタグ（even/odd）を付与して挿入します。
-        Args:
-            checksheet_files: list[dict[str, str]] - チェックシートファイル情報辞書のリスト。
-        Returns:
-            None - 戻り値なし。
-        """
-        _populate_checksheet_file_treeview(
-            tree=self.trv_checksheet_files,
-            file_path_by_iid=self._file_path_by_iid,
-            checksheet_files=checksheet_files,
-        )
+        self._on_delete(self)
     #endregion
 
 
 class FwsTimelinePartBlockList(FwsTimelinePartBase):
     """
     Summary:
-        可変長ネストブロック配列コンテナパーツクラス。
+        行追加・削除・D&D並び替え対応の汎用ネストブロック配列コンテナパーツクラス。
     Description:
-        FwsTimelinePartBase を継承し、ブロック生成ファクトリ（block_factory）による子ブロックの動的追加・削除・
-        1始まり連番振り直し・0件時高さ縮小（height=1）・一覧データ取得/復元・非活性伝播を管理します。
+        FwsTimelinePartBase を継承し、初期空1ブロック補完、各ブロック直下への「行追加」ボタン
+        1対1ペア配置、任意位置の直後挿入、2件以上削除・最後の1件入力クリア、およびヘッダ「⠿」限定
+        ドラッグ＆ドロップ並び替え（2pxアクセント色ドロップインジケータ付き）と非活性制御を一元管理します。
     """
 
     #region Constructor
@@ -1522,111 +1256,92 @@ class FwsTimelinePartBlockList(FwsTimelinePartBase):
         master: tk.Widget,
         on_change: Callable[[], None],
         on_bind_select: Callable[[tk.Misc], None],
-        block_factory: Callable[[dict[str, Any], int], FwsTimelinePartBase],
+        block_factory: Callable[[dict[str, Any]], _FwsTimelineDraggableBlockBase] | None = None,
         **kwargs: Any,
     ) -> None:
         """
         Summary:
             コンストラクタ。
         Description:
-            ブロック生成ファクトリを保持します。
-            ブロックコンテナの生成および初期高さ設定は build_ui() で行います。
+            変更通知コールバック、選択イベントバインド関数、任意の子ブロック生成ファクトリ、
+            ブロック管理リスト・行追加バー辞書、およびドラッグ＆ドロップ並び替え状態属性を初期化します。
         Args:
             master: tk.Widget - 親ウィジェット。
             on_change: Callable[[], None] - 入力変更通知コールバック。
             on_bind_select: Callable[[tk.Misc], None] - 追加ブロックへのカード選択イベント再帰バインド関数。
-            block_factory: Callable[[dict[str, Any], int], FwsTimelinePartBase] - 子ブロック生成ファクトリ。
+            block_factory: Callable[[dict[str, Any]], _FwsTimelineDraggableBlockBase] | None - 子ブロック生成ファクトリ（省略時はサブクラスで _create_block を実装）。
             **kwargs: Any - ttk.Frame へ渡す追加引数。
         Returns:
             None - 戻り値なし。
         """
         super().__init__(master, on_change=on_change, **kwargs)
-        self.frm_blocks: ttk.Frame
-        """ttk.Frame - 子ブロック配置コンテナフレーム"""
-        self.blocks: list[FwsTimelinePartBase] = []
-        """list[FwsTimelinePartBase] - 保持中の子ブロックリスト"""
-        self._block_factory: Callable[[dict[str, Any], int], FwsTimelinePartBase] = block_factory
-        """Callable[[dict[str, Any], int], FwsTimelinePartBase] - 子ブロック生成ファクトリ"""
         self._on_bind_select: Callable[[tk.Misc], None] = on_bind_select
         """Callable[[tk.Misc], None] - 選択イベント再帰バインド関数"""
+        self._block_factory: Callable[[dict[str, Any]], _FwsTimelineDraggableBlockBase] | None = block_factory
+        """Callable[[dict[str, Any]], _FwsTimelineDraggableBlockBase] | None - 子ブロック生成ファクトリ"""
+        self.frm_blocks: ttk.Frame
+        """ttk.Frame - 子ブロック配置コンテナフレーム"""
+        self.blocks: list[_FwsTimelineDraggableBlockBase] = []
+        """list[_FwsTimelineDraggableBlockBase] - 生成済み子ブロック保持リスト"""
+        self._is_disabled: bool = False
+        """bool - 非活性状態フラグ"""
+        self._block_add_bars: dict[_FwsTimelineDraggableBlockBase, tuple[ttk.Frame, ttk.Button]] = {}
+        """dict[_FwsTimelineDraggableBlockBase, tuple[ttk.Frame, ttk.Button]] - ブロック別行追加バー辞書"""
+        self._frm_drop_indicator: tk.Frame
+        """tk.Frame - ドラッグ＆ドロップ挿入位置インジケータ"""
+        self._drag_block: _FwsTimelineDraggableBlockBase | None = None
+        """_FwsTimelineDraggableBlockBase | None - ドラッグ中の対象ブロック"""
+        self._drag_start_y: int = 0
+        """int - ドラッグ開始時のスクリーンY座標"""
+        self._is_dragging: bool = False
+        """bool - ドラッグ移動中フラグ"""
+        self._drag_target_index: int = -1
+        """int - ドラッグ中の挿入予定ギャップインデックス"""
     #endregion
 
     #region Public Methods
     def build_ui(self) -> None:
         """
         Summary:
-            ブロック配列コンテナのUIを構築・配置します。
+            リストコンテナ、ドロップインジケータ、および初期空1ブロックを構築・配置します。
         Description:
-            子ブロック配置用フレーム（frm_blocks）を生成・配置し、初期0件状態として高さ1pxを設定します。
+            子ブロック配置フレームおよび2pxアクセント色のドロップインジケータを生成し、
+            初期状態として空の1ブロック＋直下の行追加ボタンを配置します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
         self.frm_blocks = ttk.Frame(self)
-        self.frm_blocks.pack(fill=tk.X)
+        self.frm_blocks.pack(fill=tk.X, expand=True)
         self.frm_blocks.configure(height=1)
         self.configure(height=1)
-
-    def add_block(
-        self,
-        block_data: dict[str, Any],
-    ) -> FwsTimelinePartBase:
-        """
-        Summary:
-            ブロックデータから子ブロックを生成して末尾へ追加します。
-        Description:
-            block_factory を用いて 1始まり連番付きで子ブロックを生成し、build_ui() を呼び出してから pack 配置し、
-            on_bind_select で選択イベントを再帰バインドします。
-        Args:
-            block_data: dict[str, Any] - ブロック初期データ辞書。
-        Returns:
-            FwsTimelinePartBase - 生成・追加された子ブロックインスタンス。
-        """
-        block_index: int = len(self.blocks) + 1
-        block: FwsTimelinePartBase = self._block_factory(block_data, block_index)
-        block.build_ui()
-        block.pack(fill=tk.X, pady=(0, 4))
-        self._on_bind_select(block)
-        self.blocks.append(block)
-        return block
-
-    def delete_block(self, block: FwsTimelinePartBase) -> None:
-        """
-        Summary:
-            指定ブロックを削除し、残存ブロック番号の振り直しと変更通知を行います。
-        Description:
-            対象ブロックを管理リストから除外して破棄し、残存ブロックへ set_block_index(1始まり) を適用します。
-            0件になった場合は height=1 でコンテナ高さを縮小し、on_change() を通知します。
-        Args:
-            block: FwsTimelinePartBase - 削除対象のブロックインスタンス。
-        Returns:
-            None - 戻り値なし。
-        """
-        if block in self.blocks:
-            self.blocks.remove(block)
-        block.destroy()
-        for idx, current_block in enumerate(self.blocks, start=1):
-            if hasattr(current_block, "set_block_index"):
-                getattr(current_block, "set_block_index")(idx)
-        if not self.blocks:
-            self.frm_blocks.configure(height=1)
-            self.configure(height=1)
-        self.on_change()
+        self._frm_drop_indicator = tk.Frame(
+            self.frm_blocks,
+            height=2,
+            background=self._get_accent_color(),
+        )
+        self.set_data([])
 
     def clear_blocks(self) -> None:
         """
         Summary:
-            保持中の全ブロックを破棄・クリアします。
+            保持している全ブロックおよび行追加ボタンバーを破棄・クリアします。
         Description:
-            全子ブロックを destroy してリストを空にし、コンテナ高さを height=1 に縮小します。
+            ドラッグ状態をリセットし、全ブロックおよび紐づく行追加ボタンバーを破棄して
+            コンテナ高さを1pxへ縮小します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
+        self._reset_drag_state()
         for block in list(self.blocks):
+            if block in self._block_add_bars:
+                frm_bar, _ = self._block_add_bars.pop(block)
+                frm_bar.destroy()
             block.destroy()
+        self._block_add_bars.clear()
         self.blocks.clear()
         self.frm_blocks.configure(height=1)
         self.configure(height=1)
@@ -1634,59 +1349,382 @@ class FwsTimelinePartBlockList(FwsTimelinePartBase):
     def get_data(self) -> list[dict[str, Any]]:
         """
         Summary:
-            保持している全ブロックのデータをリスト形式で取得します。
+            全ブロックの入力データを辞書リストとして取得します。
         Description:
-            blocks の先頭から順に各ブロックの get_data() を収集して返却します。
+            表示順に従って各子ブロックの get_data() 結果を返却します。
         Args:
             なし
         Returns:
-            list[dict[str, Any]] - ブロックデータ辞書のリスト。
+            list[dict[str, Any]] - ブロック別入力データ辞書リスト。
         """
         return [block.get_data() for block in self.blocks]
 
     def set_data(self, data: Any) -> None:
         """
         Summary:
-            ブロックデータリストから子ブロック群を再構築します。
+            データリストから子ブロック群を再構築します（空時は空1ブロック補完）。
         Description:
-            既存ブロックをクリアした上で、data が list の場合に各要素辞書からブロックを順次生成します。
+            既存ブロックと行追加ボタンバーをクリアした上で、data がリストの場合は各要素辞書から
+            ブロック＋行追加ボタンペアを構築します。結果が0件の場合は空の1ブロックを補完表示します。
         Args:
             data: Any - ブロックデータ辞書のリスト。
         Returns:
             None - 戻り値なし。
         """
         self.clear_blocks()
-        if not isinstance(data, list):
-            return
-        for block_data in data:
-            if isinstance(block_data, dict):
-                self.add_block(block_data)
+        if isinstance(data, list):
+            for item_data in data:
+                if isinstance(item_data, dict):
+                    self._insert_block_at(len(self.blocks), item_data)
+        if not self.blocks:
+            self._insert_block_at(0, {})
+        self._repack_items()
+        fws_util_lib_style.apply_widget_theme(self)
 
     def set_disabled(self, is_disabled: bool) -> None:
         """
         Summary:
-            保持している全子ブロックへ活性/非活性状態を伝播します。
+            配下の全ブロックおよび各行追加ボタンへ活性/非活性状態を伝播します。
         Description:
-            各子ブロックの set_disabled() を呼び出し、コンテナへテーマを適用します。
+            非活性時はドラッグ状態をリセットし、各ブロックと各行追加ボタンの state を切り替えた上で
+            テーマを再適用します。
         Args:
             is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
         Returns:
             None - 戻り値なし。
         """
+        self._is_disabled = is_disabled
+        if is_disabled:
+            self._reset_drag_state()
+        btn_state: str = "disabled" if is_disabled else "normal"
         for block in self.blocks:
             block.set_disabled(is_disabled)
+            if block in self._block_add_bars:
+                _, btn_add = self._block_add_bars[block]
+                btn_add.configure(state=btn_state)
         fws_util_lib_style.apply_widget_theme(self)
+
+    def refresh_candidates(self) -> None:
+        """
+        Summary:
+            配下の事前準備・LED確認ブロックのコンボボックスドロップダウン候補一覧を最新化します。
+        Description:
+            _FwsTimelinePrepBlockBase サブクラスの各ブロックに対して refresh_candidates() を呼び出します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        for block in self.blocks:
+            if isinstance(block, _FwsTimelinePrepBlockBase):
+                block.refresh_candidates()
+
+    def delete_block(self, target_block: _FwsTimelineDraggableBlockBase) -> None:
+        """
+        Summary:
+            ブロック削除ボタン押下時の削除または入力クリア処理を行います。
+        Description:
+            2件以上ある場合は対象ブロックと直下の行追加ボタンバーを破棄して再配置し、
+            最後の1件の場合は削除せず clear_values() で入力内容をすべて初期値へクリアして変更通知を行います。
+        Args:
+            target_block: _FwsTimelineDraggableBlockBase - 削除対象のブロックインスタンス。
+        Returns:
+            None - 戻り値なし。
+        """
+        if len(self.blocks) > 1:
+            if target_block in self.blocks:
+                self.blocks.remove(target_block)
+            if target_block in self._block_add_bars:
+                frm_bar, _ = self._block_add_bars.pop(target_block)
+                frm_bar.destroy()
+            target_block.destroy()
+            self._repack_items()
+        else:
+            target_block.clear_values()
+        fws_util_lib_style.apply_widget_theme(self)
+        self._notify_change()
+
+    def on_block_drag_press(self, block: _FwsTimelineDraggableBlockBase, event: Any) -> None:
+        """
+        Summary:
+            ブロックヘッダ押下時にドラッグ並び替え開始準備を行います。
+        Description:
+            非活性時は抑止し、活性時のみドラッグ対象ブロックおよび開始Y座標を記録します。
+        Args:
+            block: _FwsTimelineDraggableBlockBase - 押下されたブロックインスタンス。
+            event: Any - Tkinterイベントオブジェクト（y_root属性を保持）。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._is_disabled:
+            return
+        self._drag_block = block
+        self._drag_start_y = int(event.y_root)
+        self._is_dragging = False
+        self._drag_target_index = -1
+
+    def on_block_drag_motion(self, block: _FwsTimelineDraggableBlockBase, event: Any) -> None:
+        """
+        Summary:
+            ブロックドラッグ中の移動しきい値判定・挿入位置算出・インジケータ更新を行います。
+        Description:
+            開始Y座標から5px以上移動した時点でドラッグモードに入り、各ブロック中央Y座標から
+            挿入ギャップインデックスを算出してドロップインジケータを更新します。
+        Args:
+            block: _FwsTimelineDraggableBlockBase - ドラッグ中のブロックインスタンス。
+            event: Any - Tkinterイベントオブジェクト（y_root属性を保持）。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._is_disabled or self._drag_block is not block:
+            return
+        y_root: int = int(event.y_root)
+        if not self._is_dragging:
+            if abs(y_root - self._drag_start_y) < 5:
+                return
+            self._is_dragging = True
+            self.configure(cursor="fleur")
+
+        target_index: int = self._calc_drop_index(y_root)
+        if target_index != self._drag_target_index:
+            self._drag_target_index = target_index
+            self._show_drop_indicator(target_index)
+
+    def on_block_drag_release(self, block: _FwsTimelineDraggableBlockBase, _event: Any) -> None:
+        """
+        Summary:
+            ブロックドロップ時に並び替え確定および再配置・変更通知を行います。
+        Description:
+            インジケータ非表示・カーソル復帰を行い、ドラッグ移動によって位置が変化した場合のみ
+            blocks を並び替えて _repack_items()・テーマ適用・変更通知を実行します。
+        Args:
+            block: _FwsTimelineDraggableBlockBase - ドロップされたブロックインスタンス。
+            _event: Any - Tkinterイベントオブジェクト（未使用）。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._drag_block is not block:
+            return
+        was_dragging: bool = self._is_dragging
+        target_index: int = self._drag_target_index
+        self._reset_drag_state()
+        if not was_dragging or target_index < 0 or block not in self.blocks:
+            return
+
+        old_index: int = self.blocks.index(block)
+        new_index: int = target_index - 1 if target_index > old_index else target_index
+        if new_index == old_index:
+            return
+
+        self.blocks.pop(old_index)
+        self.blocks.insert(new_index, block)
+        self._repack_items()
+        fws_util_lib_style.apply_widget_theme(self)
+        self._notify_change()
+    #endregion
+
+    #region Private Methods
+    def _create_block(self, item_data: dict[str, Any]) -> _FwsTimelineDraggableBlockBase:
+        """
+        Summary:
+            要素データ辞書に対応する子ブロックを生成します。
+        Description:
+            block_factory が設定されている場合はそれを呼び出して子ブロックを生成し、
+            未設定の場合はサブクラスでのオーバーライドを要求します。
+        Args:
+            item_data: dict[str, Any] - ブロック初期データ辞書。
+        Returns:
+            _FwsTimelineDraggableBlockBase - 生成された子ブロック。
+        """
+        if self._block_factory is not None:
+            return self._block_factory(item_data)
+        raise NotImplementedError
+
+    def _insert_block_at(
+        self,
+        index: int,
+        item_data: dict[str, Any],
+    ) -> _FwsTimelineDraggableBlockBase:
+        """
+        Summary:
+            指定インデックス位置へブロックと直下の行追加ボタンバーを生成・登録します。
+        Description:
+            ブロックを生成して build_ui() を呼び出し、対応する行追加ボタンバーを作成して
+            選択イベントバインドおよび現在非活性状態を同期した上で管理リスト・辞書へ挿入します。
+        Args:
+            index: int - 挿入先の0始まりインデックス。
+            item_data: dict[str, Any] - ブロック初期データ辞書。
+        Returns:
+            _FwsTimelineDraggableBlockBase - 生成・挿入された子ブロック。
+        """
+        block: _FwsTimelineDraggableBlockBase = self._create_block(item_data)
+        block.build_ui()
+
+        frm_bar: ttk.Frame = ttk.Frame(self.frm_blocks)
+        btn_add: ttk.Button = ttk.Button(
+            frm_bar,
+            text="行追加",
+            command=partial(self._on_add_after_click, block),
+        )
+        btn_add.pack(side=tk.LEFT)
+        if self._is_disabled:
+            block.set_disabled(True)
+            btn_add.configure(state="disabled")
+
+        self._on_bind_select(block)
+        self._on_bind_select(frm_bar)
+        self.blocks.insert(index, block)
+        self._block_add_bars[block] = (frm_bar, btn_add)
+        return block
+
+    def _on_add_after_click(self, target_block: _FwsTimelineDraggableBlockBase) -> None:
+        """
+        Summary:
+            任意の行追加ボタン押下時に該当ブロック直後へ新しい空ブロックを挿入します。
+        Description:
+            target_block の次位置に空ブロック＋行追加ボタンペアを挿入し、再配置・テーマ適用・変更通知を行います。
+        Args:
+            target_block: _FwsTimelineDraggableBlockBase - 押下されたボタンに対応する直前ブロック。
+        Returns:
+            None - 戻り値なし。
+        """
+        insert_idx: int = self.blocks.index(target_block) + 1
+        self._insert_block_at(insert_idx, {})
+        self._repack_items()
+        fws_util_lib_style.apply_widget_theme(self)
+        self._notify_change()
+
+    def _get_accent_color(self) -> str:
+        """
+        Summary:
+            現在テーマに応じたアクセントカラーコードを取得します。
+        Description:
+            is_dark_mode() に応じて DARK_PALETTE または LIGHT_PALETTE の accent_bg を返却します。
+        Args:
+            なし
+        Returns:
+            str - アクセント背景カラーコード。
+        """
+        palette: dict[str, str] = (
+            fws_util_lib_style.DARK_PALETTE
+            if fws_util_lib_style.is_dark_mode()
+            else fws_util_lib_style.LIGHT_PALETTE
+        )
+        return palette["accent_bg"]
+
+    def _calc_drop_index(self, y_root: int) -> int:
+        """
+        Summary:
+            カーソルY座標からブロック間の挿入ギャップインデックスを算出します。
+        Description:
+            各ブロックの中央Y座標（winfo_rooty() + winfo_height() // 2）と y_root を比較し、
+            0〜len(blocks) の挿入インデックスを返却します。
+        Args:
+            y_root: int - カーソルのスクリーンY座標。
+        Returns:
+            int - 挿入ギャップインデックス（0〜len(blocks)）。
+        """
+        for idx, current_block in enumerate(self.blocks):
+            center_y: int = current_block.winfo_rooty() + (current_block.winfo_height() // 2)
+            if y_root < center_y:
+                return idx
+        return len(self.blocks)
+
+    def _show_drop_indicator(self, target_index: int) -> None:
+        """
+        Summary:
+            ドロップ位置インジケータを指定ギャップ位置に表示します。
+        Description:
+            現在テーマのアクセント色を背景に設定し、target_index に応じた位置へ pack 配置します。
+        Args:
+            target_index: int - 挿入ギャップインデックス（0〜len(blocks)）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._frm_drop_indicator.configure(background=self._get_accent_color())
+        self._frm_drop_indicator.pack_forget()
+        if target_index < len(self.blocks):
+            self._frm_drop_indicator.pack(
+                fill=tk.X,
+                pady=1,
+                before=self.blocks[target_index],
+            )
+        else:
+            self._frm_drop_indicator.pack(fill=tk.X, pady=1)
+
+    def _reset_drag_state(self) -> None:
+        """
+        Summary:
+            ドラッグ＆ドロップに関する内部状態および表示を初期化します。
+        Description:
+            ドロップ位置インジケータを非表示にし、カーソルを標準状態に戻した上でドラッグ状態変数をクリアします。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._drag_block = None
+        self._drag_start_y = 0
+        self._is_dragging = False
+        self._drag_target_index = -1
+        try:
+            if self._frm_drop_indicator.winfo_exists():
+                self._frm_drop_indicator.pack_forget()
+            if self.winfo_exists():
+                self.configure(cursor="")
+        except tk.TclError:
+            pass
+
+    def _refresh_block_indices(self) -> None:
+        """
+        Summary:
+            保持している全ブロックの連番タイトルを先頭から振り直します。
+        Description:
+            blocks の現在順序（0始まりインデックス）に従って各ブロックの
+            set_block_index(idx) を呼び出し、タイトルを同期します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        for idx, block in enumerate(self.blocks):
+            block.set_block_index(idx)
+
+    def _repack_items(self) -> None:
+        """
+        Summary:
+            blocks の順序通りに全ブロックおよび直下の行追加ボタンバーを再配置します。
+        Description:
+            全ブロックと行追加ボタンバーの pack を解除した上で、「[ブロック] ➔ [行追加]ボタン」の
+            ペア順序で再 pack し、全ブロックの連番タイトルを振り直してレイアウトを更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        for block in self.blocks:
+            block.pack_forget()
+            if block in self._block_add_bars:
+                frm_bar, _ = self._block_add_bars[block]
+                frm_bar.pack_forget()
+
+        for block in self.blocks:
+            block.pack(fill=tk.X, expand=True, pady=(0, 2))
+            if block in self._block_add_bars:
+                frm_bar, _ = self._block_add_bars[block]
+                frm_bar.pack(fill=tk.X, pady=(0, 4))
+        self._refresh_block_indices()
+        self.update_idletasks()
     #endregion
 
 
-class FwsTimelinePartLedDeviceTable(FwsTimelinePartBase):
+class FwsTimelinePartPrepDeviceList(FwsTimelinePartBlockList):
     """
     Summary:
-        事前LED確認対象機器（ホスト名・機種名）複数行テーブルパーツクラス。
+        事前準備現行機確認ブロックリストパーツクラス。
     Description:
-        FwsTimelinePartBase を継承し、左ペインの機器情報（device_provider）からホスト名候補を取得する
-        コンボボックス、選択ホスト名に応じた読み取り専用（非活性）機種名エントリー、機種追加ボタン、
-        および行削除ボタンを備えた複数行テーブルを提供します。
+        FwsTimelinePartBlockList を継承し、左ペイン機器プロバイダ連携を備えた
+        FwsTimelinePrepDeviceBlock の生成・管理を担当します。
     """
 
     #region Constructor
@@ -1702,111 +1740,356 @@ class FwsTimelinePartLedDeviceTable(FwsTimelinePartBase):
         Summary:
             コンストラクタ。
         Description:
-            機器情報プロバイダ、変更通知コールバック、および選択イベントバインド関数を保持します。
-            ウィジェットの生成・配置は build_ui() で行います。
+            機器情報プロバイダを保持し、基底クラスの初期化および初期空1ブロック準備を行います。
         Args:
             master: tk.Widget - 親ウィジェット。
             device_provider: Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数。
             on_change: Callable[[], None] - 入力変更通知コールバック。
-            on_bind_select: Callable[[tk.Misc], None] - 追加行へのカード選択イベント再帰バインド関数。
+            on_bind_select: Callable[[tk.Misc], None] - 追加ブロックへのカード選択イベント再帰バインド関数。
             **kwargs: Any - ttk.Frame へ渡す追加引数。
         Returns:
             None - 戻り値なし。
         """
-        super().__init__(master, on_change=on_change, **kwargs)
         self._device_provider: Callable[[], list[dict[str, Any]]] = device_provider
         """Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数"""
-        self._on_bind_select: Callable[[tk.Misc], None] = on_bind_select
-        """Callable[[tk.Misc], None] - 選択イベント再帰バインド関数"""
-        self.frm_rows: ttk.Frame
-        """ttk.Frame - 明細行配置グリッドコンテナフレーム"""
-        self.btn_add: ttk.Button
-        """ttk.Button - 機種追加ボタン"""
-        self.rows: list[FwsTimelineLedDeviceRow] = []
-        """list[FwsTimelineLedDeviceRow] - 明細行インスタンス保持リスト"""
-        self._row_counter: int = 1
-        """int - グリッド行番号カウンタ"""
-        self._is_disabled: bool = False
-        """bool - 非活性状態フラグ"""
+        super().__init__(master, on_change=on_change, on_bind_select=on_bind_select, **kwargs)
+    #endregion
+
+    #region Private Methods
+    def _create_block(self, item_data: dict[str, Any]) -> FwsTimelinePrepDeviceBlock:
+        """
+        Summary:
+            機器データ辞書から FwsTimelinePrepDeviceBlock を生成します。
+        Description:
+            device_provider、削除コールバック、D&Dコールバック群、および選択バインド関数を引き継いで
+            FwsTimelinePrepDeviceBlock を生成します。
+        Args:
+            item_data: dict[str, Any] - 機器情報および交換予定パーツ情報を含む辞書。
+        Returns:
+            FwsTimelinePrepDeviceBlock - 生成された機器ブロック。
+        """
+        return FwsTimelinePrepDeviceBlock(
+            self.frm_blocks,
+            device_data=item_data,
+            device_provider=self._device_provider,
+            on_change=self.on_change,
+            on_delete=self.delete_block,
+            on_drag_press=self.on_block_drag_press,
+            on_drag_motion=self.on_block_drag_motion,
+            on_drag_release=self.on_block_drag_release,
+            on_bind_select=self._on_bind_select,
+        )
+    #endregion
+
+
+class FwsTimelinePartPrepSpareList(FwsTimelinePartBlockList):
+    """
+    Summary:
+        事前準備予備機確認ブロックリストパーツクラス。
+    Description:
+        FwsTimelinePartBlockList を継承し、左ペイン予備品プロバイダ連携を備えた
+        FwsTimelinePrepSpareBlock の生成・管理を担当します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        master: tk.Widget,
+        onsite_spare_provider: Callable[[], list[dict[str, str]]],
+        on_change: Callable[[], None],
+        on_bind_select: Callable[[tk.Misc], None],
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            オンサイト報告予備品情報プロバイダを保持し、基底クラスの初期化を行います。
+        Args:
+            master: tk.Widget - 親ウィジェット。
+            onsite_spare_provider: Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数。
+            on_change: Callable[[], None] - 入力変更通知コールバック。
+            on_bind_select: Callable[[tk.Misc], None] - 追加ブロックへのカード選択イベント再帰バインド関数。
+            **kwargs: Any - ttk.Frame へ渡す追加引数。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._onsite_spare_provider: Callable[[], list[dict[str, str]]] = onsite_spare_provider
+        """Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数"""
+        super().__init__(master, on_change=on_change, on_bind_select=on_bind_select, **kwargs)
+    #endregion
+
+    #region Private Methods
+    def _create_block(self, item_data: dict[str, Any]) -> FwsTimelinePrepSpareBlock:
+        """
+        Summary:
+            予備品データ辞書から FwsTimelinePrepSpareBlock を生成します。
+        Description:
+            onsite_spare_provider、削除コールバック、D&Dコールバック群、および選択バインド関数を引き継いで
+            FwsTimelinePrepSpareBlock を生成します。
+        Args:
+            item_data: dict[str, Any] - 予備品情報（rm_number, model_name, serial_number）を含む辞書。
+        Returns:
+            FwsTimelinePrepSpareBlock - 生成された予備品ブロック。
+        """
+        return FwsTimelinePrepSpareBlock(
+            self.frm_blocks,
+            spare_data=item_data,
+            onsite_spare_provider=self._onsite_spare_provider,
+            on_change=self.on_change,
+            on_delete=self.delete_block,
+            on_drag_press=self.on_block_drag_press,
+            on_drag_motion=self.on_block_drag_motion,
+            on_drag_release=self.on_block_drag_release,
+            on_bind_select=self._on_bind_select,
+        )
+    #endregion
+
+
+class _FwsTimelinePrepBlockBase(_FwsTimelineDraggableBlockBase):
+    """
+    Summary:
+        事前準備・LED確認明細ブロック共通基底クラス。
+    Description:
+        _FwsTimelineDraggableBlockBase を継承し、ラベル密着型エントリーおよび
+        部分一致フィルタ付きコンボボックスの生成・候補更新・非破壊確定制御、
+        およびブロック全体の活性/非活性同期の共通処理を提供します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        master: tk.Widget,
+        title_prefix: str,
+        on_change: Callable[[], None],
+        on_delete: Callable[[_FwsTimelineDraggableBlockBase], None],
+        on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
+        on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
+        on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
+        on_bind_select: Callable[[tk.Misc], None],
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            ドラッグヘッダ付き基底フレームを初期化し、エントリー・コンボボックス管理属性を初期化します。
+        Args:
+            master: tk.Widget - 親ウィジェット。
+            title_prefix: str - ヘッダタイトル接頭辞（例: "現行機", "予備機", "LED対象機器"）。
+            on_change: Callable[[], None] - 入力変更通知コールバック。
+            on_delete: Callable[[_FwsTimelineDraggableBlockBase], None] - 削除ボタン押下時コールバック。
+            on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ押下時コールバック。
+            on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ移動時コールバック。
+            on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドロップ時コールバック。
+            on_bind_select: Callable[[tk.Misc], None] - 動的ウィジェットへのカード選択バインド関数。
+            **kwargs: Any - ttk.Frame へ渡す追加引数。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(
+            master,
+            title_prefix=title_prefix,
+            on_change=on_change,
+            on_delete=on_delete,
+            on_drag_press=on_drag_press,
+            on_drag_motion=on_drag_motion,
+            on_drag_release=on_drag_release,
+            on_bind_select=on_bind_select,
+            **kwargs,
+        )
+        self._entries: list[FwsTimelinePartEntry] = []
+        """list[FwsTimelinePartEntry] - ブロック内エントリーパーツ一覧"""
+        self._comboboxes: list[tuple[ttk.Combobox, ttk.Label, Callable[[], list[str]]]] = []
+        """list[tuple[ttk.Combobox, ttk.Label, Callable[[], list[str]]]] - コンボボックス・見出しラベル・候補取得関数タプル一覧"""
+        self._last_committed_key: str = ""
+        """str - 前回確定・補完済みのキー値"""
+        self._spare_provider: Callable[[], list[dict[str, str]]] | None = None
+        """Callable[[], list[dict[str, str]]] | None - 予備品情報プロバイダ関数"""
+        self._spare_model_entry: FwsTimelinePartEntry | None = None
+        """FwsTimelinePartEntry | None - 予備品自動補完先型番エントリー"""
+        self._spare_serial_entry: FwsTimelinePartEntry | None = None
+        """FwsTimelinePartEntry | None - 予備品自動補完先シリアルエントリー"""
     #endregion
 
     #region Public Methods
-    def build_ui(self) -> None:
+    def set_disabled(self, is_disabled: bool) -> None:
         """
         Summary:
-            テーブルのヘッダー行およびグリッドコンテナを構築・配置します。
+            ブロック内全エントリー・コンボボックス・ヘッダ操作の活性/非活性を切り替えます。
         Description:
-            機種追加ボタン、ホスト名ヘッダー、機種名ヘッダー、操作ヘッダーの4列グリッド構成を配置します。
+            全子エントリー、コンボボックス、およびヘッダ操作（削除ボタン・連番タイトル・ドラッグハンドル）の
+            状態を切り替え、テーマを適用します。
+        Args:
+            is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._is_disabled = bool(is_disabled)
+        for entry_part in self._entries:
+            entry_part.set_disabled(is_disabled)
+        state_val: str = "disabled" if self._is_disabled else "normal"
+        for cmb, lbl_title, _ in self._comboboxes:
+            cmb.configure(state=state_val)
+            lbl_title.configure(state=state_val)
+        self._set_header_disabled(self._is_disabled)
+        fws_util_lib_style.apply_widget_theme(self)
+
+    def refresh_candidates(self) -> None:
+        """
+        Summary:
+            ブロック内コンボボックスのドロップダウン候補一覧を最新状態へ更新します。
+        Description:
+            保持している全コンボボックスに対して候補取得関数を呼び出して values を更新します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        self.frm_rows = ttk.Frame(self, padding=4, style="Border.TFrame")
-        self.frm_rows.pack(fill=tk.X, expand=True)
-        self.frm_rows.columnconfigure(0, weight=0)
-        self.frm_rows.columnconfigure(1, weight=1, uniform="led_device_cols")
-        self.frm_rows.columnconfigure(2, weight=1, uniform="led_device_cols")
-        self.frm_rows.columnconfigure(3, weight=0)
+        for cmb, _, candidates_getter in self._comboboxes:
+            cmb.configure(values=candidates_getter())
+    #endregion
 
-        self.btn_add = ttk.Button(
-            self.frm_rows,
-            text="機種追加",
-            width=8,
-            command=self._on_add_click,
-        )
-        self.btn_add.grid(row=0, column=0, padx=2, pady=(0, 4))
+    #region Private Methods
 
-        lbl_hdr_hostname: ttk.Label = ttk.Label(self.frm_rows, text="ホスト名", anchor=tk.W)
-        lbl_hdr_hostname.grid(row=0, column=1, sticky="ew", padx=2, pady=(0, 4))
-
-        lbl_hdr_model: ttk.Label = ttk.Label(self.frm_rows, text="機種名", anchor=tk.W)
-        lbl_hdr_model.grid(row=0, column=2, sticky="ew", padx=2, pady=(0, 4))
-
-        lbl_hdr_action: ttk.Label = ttk.Label(self.frm_rows, text="操作", anchor=tk.CENTER, width=6)
-        lbl_hdr_action.grid(row=0, column=3, sticky="ew", padx=2, pady=(0, 4))
-
-    def get_hostname_candidates(self) -> list[str]:
+    def _create_entry(
+        self,
+        label: str,
+        value: str,
+        indent_px: int,
+        container: tk.Widget | None = None,
+        on_change: Callable[[], None] | None = None,
+    ) -> FwsTimelinePartEntry:
         """
         Summary:
-            左ペイン機器情報から重複除去済みのホスト名候補一覧を取得します。
+            指定ラベル・初期値で1行エントリーパーツを生成・配置します。
         Description:
-            device_provider() から取得した機器リストを走査し、非空の hostname を出現順・重複除去で返却します。
+            FwsTimelinePartEntry を生成して初期値を設定し、自動見出し幅（ラベルとエントリーを密着配置）と
+            指定インデント付きで縦積み配置します。
         Args:
-            なし
+            label: str - 左側見出し表示文言。
+            value: str - 初期表示文字列。
+            indent_px: int - 左側インデント幅（ピクセル）。
+            container: tk.Widget | None - 配置先親コンテナ（省略時は self）。
+            on_change: Callable[[], None] | None - 変更通知コールバック（省略時は self.on_change）。
         Returns:
-            list[str] - ホスト名候補文字列リスト。
+            FwsTimelinePartEntry - 生成されたエントリーパーツ。
+        """
+        parent_widget: tk.Widget = container if container is not None else self
+        change_callback: Callable[[], None] = on_change if on_change is not None else self.on_change
+        part: FwsTimelinePartEntry = FwsTimelinePartEntry(
+            parent_widget,
+            on_change=change_callback,
+            label=label,
+            label_width=0,
+            label_padx=(0, 2),
+        )
+        part.build_ui()
+        if value:
+            part.set_data(value)
+        part.pack(fill=tk.X, expand=True, padx=(indent_px, 0), pady=(0, 2))
+        self._entries.append(part)
+        return part
+
+    def _get_unique_provider_values(
+        self,
+        provider: Callable[[], Sequence[Mapping[str, Any]]],
+        key: str,
+    ) -> list[str]:
+        """
+        Summary:
+            プロバイダが返す辞書リストから指定キーの重複除去済み文字列一覧を取得します。
+        Description:
+            provider() の各レコードを走査し、key に対応する非空文字列を出現順・重複除去で返却します。
+        Args:
+            provider: Callable[[], Sequence[Mapping[str, Any]]] - レコード一覧取得関数。
+            key: str - 抽出対象の辞書キー名。
+        Returns:
+            list[str] - 重複除去済みの文字列候補リスト。
         """
         candidates: list[str] = []
         seen: set[str] = set()
-        for device in self._device_provider():
-            hostname: str = str(device.get("hostname", "")).strip()
-            if hostname and hostname not in seen:
-                seen.add(hostname)
-                candidates.append(hostname)
+        for record in provider():
+            if not isinstance(record, Mapping):
+                continue
+            val: str = str(record.get(key, "")).strip()
+            if val and val not in seen:
+                seen.add(val)
+                candidates.append(val)
         return candidates
 
-    def resolve_model_by_hostname(self, hostname: str) -> str:
+    def _find_provider_record(
+        self,
+        provider: Callable[[], Sequence[Mapping[str, Any]]],
+        key: str,
+        target: str,
+    ) -> Mapping[str, Any] | None:
         """
         Summary:
-            指定されたホスト名に対応する機種名を左ペイン機器情報から解決します。
+            プロバイダが返す辞書リストから指定キー値が一致する最初のレコードを検索します。
         Description:
-            device_provider() 内の機器レコードから hostname が完全一致する最初の機種名を返却します。
-            該当なしの場合は空文字を返却します。
+            target が非空の場合に provider() を走査し、key の値が一致する最初のレコードを返却します。
         Args:
-            hostname: str - 検索対象のホスト名。
+            provider: Callable[[], Sequence[Mapping[str, Any]]] - レコード一覧取得関数。
+            key: str - 検索対象の辞書キー名。
+            target: str - 一致判定する文字列値。
         Returns:
-            str - 対応する機種名文字列（該当なし時は空文字）。
+            Mapping[str, Any] | None - 一致したレコード（該当なし時は None）。
         """
-        target: str = hostname.strip()
         if not target:
-            return ""
-        for device in self._device_provider():
-            if str(device.get("hostname", "")).strip() == target:
-                return str(device.get("model_name", "")).strip()
-        return ""
+            return None
+        for record in provider():
+            if isinstance(record, Mapping) and str(record.get(key, "")).strip() == target:
+                return record
+        return None
 
-    def filter_combobox(self, combobox: ttk.Combobox, candidates: list[str]) -> None:
+    def _create_combo(
+        self,
+        label: str,
+        value: str,
+        candidates_getter: Callable[[], list[str]],
+        on_commit: Callable[[str, bool], None],
+        indent_px: int = 0,
+    ) -> ttk.Combobox:
+        """
+        Summary:
+            見出し付き1行コンボボックスを生成・配置し、絞り込みおよび確定イベントをバインドします。
+        Description:
+            ラベル密着レイアウトの ttk.Combobox(state="normal") を生成して初期値を設定し、
+            postcommand・KeyRelease・ComboboxSelected・Return・FocusOut をバインドして返却します。
+        Args:
+            label: str - 左側見出し表示文言。
+            value: str - 初期表示文字列。
+            candidates_getter: Callable[[], list[str]] - 最新候補リスト取得関数。
+            on_commit: Callable[[str, bool], None] - 値確定時コールバック（確定値, 強制補完フラグ）。
+            indent_px: int - 左側インデント幅（ピクセル、デフォルト: 0）。
+        Returns:
+            ttk.Combobox - 生成されたコンボボックスウィジェット。
+        """
+        frm_row: ttk.Frame = ttk.Frame(self)
+        frm_row.pack(fill=tk.X, expand=True, padx=(indent_px, 0), pady=(0, 2))
+        lbl_title: ttk.Label = ttk.Label(frm_row, text=label, anchor=tk.W)
+        lbl_title.pack(side=tk.LEFT, padx=(0, 2))
+
+        cmb: ttk.Combobox = ttk.Combobox(
+            frm_row,
+            width=1,
+            state="normal",
+            values=candidates_getter(),
+        )
+        cmb.configure(postcommand=partial(self._on_combo_postcommand, cmb, candidates_getter))
+        cmb.set(value)
+        cmb.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        cmb.bind("<KeyRelease>", partial(self._on_combo_key_release, cmb, candidates_getter))
+        cmb.bind("<<ComboboxSelected>>", partial(self._on_combo_selected, cmb, on_commit))
+        cmb.bind("<Return>", partial(self._on_combo_commit, cmb, on_commit))
+        cmb.bind("<FocusOut>", partial(self._on_combo_commit, cmb, on_commit))
+
+        self._comboboxes.append((cmb, lbl_title, candidates_getter))
+        return cmb
+
+    def _filter_combobox_values(self, combobox: ttk.Combobox, candidates: list[str]) -> None:
         """
         Summary:
             指定コンボボックスの選択肢を現在の入力文字列で部分一致絞り込みします。
@@ -1822,7 +2105,7 @@ class FwsTimelinePartLedDeviceTable(FwsTimelinePartBase):
         filtered: list[str] = [item for item in candidates if norm_key in item.lower()]
         combobox.configure(values=filtered)
 
-    def refresh_dropdown_values(self, combobox: ttk.Combobox, candidates: list[str]) -> None:
+    def _refresh_dropdown_values(self, combobox: ttk.Combobox, candidates: list[str]) -> None:
         """
         Summary:
             指定コンボボックスのドロップダウン選択肢を最新候補で更新します。
@@ -1838,691 +2121,197 @@ class FwsTimelinePartLedDeviceTable(FwsTimelinePartBase):
         if current_text in candidates:
             combobox.configure(values=candidates)
         else:
-            self.filter_combobox(combobox, candidates)
+            self._filter_combobox_values(combobox, candidates)
 
-    def add_row(
+    def _on_combo_postcommand(
         self,
-        hostname: str = "",
-        model_name: str = "",
-        notify: bool = False,
-    ) -> FwsTimelineLedDeviceRow:
-        """
-        Summary:
-            ホスト名・機種名の明細行を1行追加します。
-        Description:
-            FwsTimelineLedDeviceRow を生成してテーブルグリッドへ配置し、選択イベント再帰バインド、
-            テーマ適用、現在の非活性状態同期、および必要に応じた変更通知を行います。
-        Args:
-            hostname: str - 初期表示ホスト名（デフォルト ""）。
-            model_name: str - 初期表示機種名（デフォルト ""）。
-            notify: bool - 追加後に on_change を発火する場合は True（デフォルト False）。
-        Returns:
-            FwsTimelineLedDeviceRow - 生成された明細行インスタンス。
-        """
-        row: FwsTimelineLedDeviceRow = FwsTimelineLedDeviceRow(
-            table=self,
-            current_row=self._row_counter,
-            hostname=hostname,
-            model_name=model_name,
-        )
-        row.build_ui()
-        self._row_counter += 1
-        self.rows.append(row)
-        self._on_bind_select(self.frm_rows)
-        if self._is_disabled:
-            row.set_disabled(True)
-        fws_util_lib_style.apply_widget_theme(self)
-        if notify:
-            self._notify_change()
-        return row
-
-    def clear_rows(self) -> None:
-        """
-        Summary:
-            保持している全明細行を破棄・クリアします。
-        Description:
-            全明細行の delete(notify=False) を呼び出し、rows リストを空にします。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        for row in list(self.rows):
-            row.delete(notify=False)
-        self.rows.clear()
-
-    def get_data(self) -> list[dict[str, str]]:
-        """
-        Summary:
-            全明細行のホスト名・機種名データ辞書リストを取得します。
-        Description:
-            現在表示中の各明細行から hostname と model_name を収集して返却します。
-        Args:
-            なし
-        Returns:
-            list[dict[str, str]] - [{"hostname": ..., "model_name": ...}, ...] 形式のリスト。
-        """
-        return [row.get_data() for row in self.rows]
-
-    def set_data(self, data: Any) -> None:
-        """
-        Summary:
-            保存済みデータリストから明細行群を復元します。
-        Description:
-            既存行をクリアした上で、data が list の場合に各辞書から明細行を再生成します。
-        Args:
-            data: Any - 明細行データ辞書のリスト。
-        Returns:
-            None - 戻り値なし。
-        """
-        self.clear_rows()
-        if not isinstance(data, list):
-            return
-        for item in data:
-            if isinstance(item, dict):
-                self.add_row(
-                    hostname=str(item.get("hostname", "")).strip(),
-                    model_name=str(item.get("model_name", "")).strip(),
-                    notify=False,
-                )
-
-    def refresh_from_devices(self) -> None:
-        """
-        Summary:
-            左ペイン機器情報の更新に合わせて全行のホスト名候補と対応機種名を最新化します。
-        Description:
-            各行のホスト名コンボボックス候補を更新し、選択中ホスト名に対応する機種名が
-            左ペインに見つかった場合は機種名表示を同期します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        for row in self.rows:
-            row.refresh_from_devices()
-
-    def set_disabled(self, is_disabled: bool) -> None:
-        """
-        Summary:
-            テーブル全体および全明細行の活性/非活性状態を切り替えます。
-        Description:
-            機種追加ボタンおよび各行のコンボボックス・削除ボタンの state を切り替え、
-            機種名欄は常に非編集（readonly/disabled）を維持します。
-        Args:
-            is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
-        Returns:
-            None - 戻り値なし。
-        """
-        self._is_disabled = is_disabled
-        self.btn_add.configure(state="disabled" if is_disabled else "normal")
-        for row in self.rows:
-            row.set_disabled(is_disabled)
-        fws_util_lib_style.apply_widget_theme(self)
-
-    def notify_row_change(self) -> None:
-        """
-        Summary:
-            明細行からの変更通知を親コールバックへ伝播します。
-        Description:
-            内部の _notify_change() を呼び出してオートセーブを発火します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        self._notify_change()
-    #endregion
-
-    #region Private Methods
-    def _on_add_click(self) -> None:
-        """
-        Summary:
-            機種追加ボタン押下時の行追加処理を行います。
-        Description:
-            空の明細行を1行追加し、変更通知を発火します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        self.add_row(notify=True)
-    #endregion
-
-
-class FwsTimelineLedDeviceRow:
-    """
-    Summary:
-        事前LED確認対象機器テーブル明細行クラス。
-    Description:
-        ホスト名選択Combobox、対応する機種名表示用の非活性（readonly）Entry、および削除Buttonを
-        グリッド配置で管理し、選択時の機種名自動補完・曖昧検索・自己削除を行います。
-    """
-
-    #region Constructor
-    def __init__(
-        self,
-        table: FwsTimelinePartLedDeviceTable,
-        current_row: int,
-        hostname: str = "",
-        model_name: str = "",
+        combobox: ttk.Combobox,
+        candidates_getter: Callable[[], list[str]],
     ) -> None:
         """
         Summary:
-            コンストラクタ。
+            コンボボックス展開前コールバックで候補一覧を最新化します。
         Description:
-            親テーブル、グリッド行番号、および初期表示値を保持します。
+            candidates_getter() の最新候補を取得して _refresh_dropdown_values() を実行します。
         Args:
-            table: FwsTimelinePartLedDeviceTable - 所属する親テーブルインスタンス。
-            current_row: int - グリッド配置先の行番号。
-            hostname: str - 初期表示ホスト名（デフォルト ""）。
-            model_name: str - 初期表示機種名（デフォルト ""）。
+            combobox: ttk.Combobox - 対象のコンボボックス。
+            candidates_getter: Callable[[], list[str]] - 最新候補リスト取得関数。
         Returns:
             None - 戻り値なし。
         """
-        self.table: FwsTimelinePartLedDeviceTable = table
-        """FwsTimelinePartLedDeviceTable - 所属する親テーブルインスタンス"""
-        self.current_row: int = current_row
-        """int - 配置先のグリッド行番号"""
-        self._hostname: str = hostname
-        """str - 初期表示ホスト名"""
-        self._model_name: str = model_name
-        """str - 初期表示機種名"""
-        self.cmb_hostname: ttk.Combobox
-        """ttk.Combobox - ホスト名選択コンボボックス"""
-        self.ent_model_name: ttk.Entry
-        """ttk.Entry - 機種名表示用非活性（readonly）エントリー"""
-        self.btn_delete: ttk.Button
-        """ttk.Button - 行削除ボタン"""
-    #endregion
+        self._refresh_dropdown_values(combobox, candidates_getter())
 
-    #region Public Methods
-    def build_ui(self) -> None:
+    def _on_combo_key_release(
+        self,
+        combobox: ttk.Combobox,
+        candidates_getter: Callable[[], list[str]],
+        _event: Any = None,
+    ) -> None:
         """
         Summary:
-            明細行のウィジェットを生成しグリッド配置します。
+            コンボボックスのキー入力時に候補を曖昧一致で絞り込みます。
         Description:
-            column 1 にホスト名Combobox、column 2 に読み取り専用機種名Entry、
-            column 3 に削除Buttonを配置し、候補更新・機種名補完イベントをバインドします。
+            candidates_getter() の最新候補を取得して _filter_combobox_values() を実行します。
         Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        self.cmb_hostname = ttk.Combobox(
-            self.table.frm_rows,
-            width=1,
-            values=self.table.get_hostname_candidates(),
-            postcommand=self._on_hostname_postcommand,
-        )
-        self.ent_model_name = ttk.Entry(self.table.frm_rows, width=1, state="readonly")
-        self.btn_delete = ttk.Button(
-            self.table.frm_rows,
-            text="削除",
-            width=6,
-            command=self._on_delete_click,
-        )
-
-        self.cmb_hostname.set(self._hostname)
-        self._set_model_text(self._model_name)
-
-        self.cmb_hostname.grid(row=self.current_row, column=1, sticky="ew", padx=2, pady=2)
-        self.ent_model_name.grid(row=self.current_row, column=2, sticky="ew", padx=2, pady=2)
-        self.btn_delete.grid(row=self.current_row, column=3, sticky="ew", padx=2, pady=2)
-
-        self.cmb_hostname.bind("<KeyRelease>", self._on_hostname_key_release)
-        self.cmb_hostname.bind("<<ComboboxSelected>>", self._on_hostname_commit)
-        self.cmb_hostname.bind("<Return>", self._on_hostname_commit)
-        self.cmb_hostname.bind("<FocusOut>", self._on_hostname_commit)
-
-    def delete(self, notify: bool = True) -> None:
-        """
-        Summary:
-            明細行ウィジェットを破棄し親テーブルから除外します。
-        Description:
-            保持するウィジェットをすべて破棄し、rows リストから自身を削除した上で
-            必要に応じて親テーブルへ変更通知を行います。
-        Args:
-            notify: bool - 削除後に変更通知を発火する場合は True（デフォルト True）。
-        Returns:
-            None - 戻り値なし。
-        """
-        self.cmb_hostname.destroy()
-        self.ent_model_name.destroy()
-        self.btn_delete.destroy()
-        if self in self.table.rows:
-            self.table.rows.remove(self)
-        if notify:
-            self.table.notify_row_change()
-
-    def get_data(self) -> dict[str, str]:
-        """
-        Summary:
-            明細行のホスト名と機種名を取得します。
-        Description:
-            前後空白を除去した hostname および model_name の辞書を返却します。
-        Args:
-            なし
-        Returns:
-            dict[str, str] - {"hostname": ..., "model_name": ...} 形式の辞書。
-        """
-        return {
-            "hostname": str(self.cmb_hostname.get()).strip(),
-            "model_name": str(self.ent_model_name.get()).strip(),
-        }
-
-    def set_disabled(self, is_disabled: bool) -> None:
-        """
-        Summary:
-            明細行各ウィジェットの活性/非活性状態を切り替えます。
-        Description:
-            非活性時は全ウィジェットを disabled とし、活性復帰時はホスト名Comboboxと削除Buttonを normal、
-            機種名Entryを readonly へ設定します。
-        Args:
-            is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
-        Returns:
-            None - 戻り値なし。
-        """
-        if is_disabled:
-            self.cmb_hostname.configure(state="disabled")
-            self.ent_model_name.configure(state="disabled")
-            self.btn_delete.configure(state="disabled")
-        else:
-            self.cmb_hostname.configure(state="normal")
-            self.ent_model_name.configure(state="readonly")
-            self.btn_delete.configure(state="normal")
-
-    def refresh_from_devices(self) -> None:
-        """
-        Summary:
-            左ペイン機器情報に合わせてホスト名候補および対応機種名を更新します。
-        Description:
-            ドロップダウン候補を再設定し、現在のホスト名に対応する機種名が存在すれば表示を更新します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        self.cmb_hostname.configure(values=self.table.get_hostname_candidates())
-        current_host: str = str(self.cmb_hostname.get()).strip()
-        resolved_model: str = self.table.resolve_model_by_hostname(current_host)
-        if resolved_model:
-            self._set_model_text(resolved_model)
-    #endregion
-
-    #region Private Methods
-    def _set_model_text(self, model_name: str) -> None:
-        """
-        Summary:
-            読み取り専用機種名エントリーの表示文字列を更新します。
-        Description:
-            現在状態を一時的に normal にして文字列を書き換えた後、元の状態（readonly または disabled）へ戻します。
-        Args:
-            model_name: str - 表示する機種名文字列。
-        Returns:
-            None - 戻り値なし。
-        """
-        prev_state: str = str(self.ent_model_name.cget("state"))
-        self.ent_model_name.configure(state="normal")
-        self.ent_model_name.delete(0, tk.END)
-        if model_name:
-            self.ent_model_name.insert(0, model_name)
-        self.ent_model_name.configure(state="disabled" if prev_state == "disabled" else "readonly")
-
-    def _on_hostname_postcommand(self) -> None:
-        """
-        Summary:
-            ホスト名コンボボックス展開前処理を行います。
-        Description:
-            最新のホスト名候補一覧に基づきドロップダウンリストを更新します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        self.table.refresh_dropdown_values(self.cmb_hostname, self.table.get_hostname_candidates())
-
-    def _on_hostname_key_release(self, _event: Any = None) -> None:
-        """
-        Summary:
-            ホスト名キー入力時の曖昧絞り込みを行います。
-        Description:
-            入力文字列でホスト名候補一覧を部分一致絞り込みします。
-        Args:
+            combobox: ttk.Combobox - 対象のコンボボックス。
+            candidates_getter: Callable[[], list[str]] - 最新候補リスト取得関数。
             _event: Any - Tkinterイベントオブジェクト（任意）。
         Returns:
             None - 戻り値なし。
         """
-        self.table.filter_combobox(self.cmb_hostname, self.table.get_hostname_candidates())
+        self._filter_combobox_values(combobox, candidates_getter())
 
-    def _on_hostname_commit(self, _event: Any = None) -> None:
+    def _on_combo_selected(
+        self,
+        combobox: ttk.Combobox,
+        on_commit: Callable[[str, bool], None],
+        _event: Any = None,
+    ) -> None:
         """
         Summary:
-            ホスト名確定時の機種名自動反映および変更通知を行います。
+            コンボボックス選択確定時に強制補完フラグ付きで確定コールバックを呼び出します。
         Description:
-            現在入力されているホスト名に対応する機種名を解決して機種名Entryへ設定し、
-            親テーブルへ変更通知を発火します。
+            同一値の再選択時でも自動補完が実行されるよう force_autocomplete=True で on_commit を呼び出します。
         Args:
+            combobox: ttk.Combobox - 対象のコンボボックス。
+            on_commit: Callable[[str, bool], None] - 値確定時コールバック。
             _event: Any - Tkinterイベントオブジェクト（任意）。
         Returns:
             None - 戻り値なし。
         """
-        current_host: str = str(self.cmb_hostname.get()).strip()
-        resolved_model: str = self.table.resolve_model_by_hostname(current_host)
-        self._set_model_text(resolved_model)
-        self.table.notify_row_change()
+        on_commit(str(combobox.get()).strip(), True)
 
-    def _on_delete_click(self) -> None:
-        """
-        Summary:
-            削除ボタン押下時の行削除処理を行います。
-        Description:
-            自身の delete(notify=True) を呼び出します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        self.delete(notify=True)
-    #endregion
-
-
-class _FwsTimelinePartPrepListBase(FwsTimelinePartBase):
-    """
-    Summary:
-        事前準備生成ブロックリスト共通基底クラス。
-    Description:
-        FwsTimelinePartBase を継承し、事前準備の作業内容生成で作成される明細ブロック群
-        （現行機確認・予備機確認）の生成・クリア・データ取得・復元・非活性伝播を共通管理します。
-    """
-
-    #region Constructor
-    def __init__(
+    def _on_combo_commit(
         self,
-        master: tk.Widget,
-        on_change: Callable[[], None],
-        on_bind_select: Callable[[tk.Misc], None],
-        **kwargs: Any,
+        combobox: ttk.Combobox,
+        on_commit: Callable[[str, bool], None],
+        _event: Any = None,
     ) -> None:
         """
         Summary:
-            コンストラクタ。
+            コンボボックス Enter / FocusOut 時に確定コールバックを呼び出します。
         Description:
-            変更通知コールバックおよびカード選択イベント再帰バインド関数を保持します。
-            ウィジェットの生成・配置は build_ui() で行います。
+            未変更時の意図しない上書きを防ぐため force_autocomplete=False で on_commit を呼び出します。
         Args:
-            master: tk.Widget - 親ウィジェット。
-            on_change: Callable[[], None] - 入力変更通知コールバック。
-            on_bind_select: Callable[[tk.Misc], None] - 生成ブロックへの選択イベント再帰バインド関数。
-            **kwargs: Any - ttk.Frame へ渡す追加引数。
+            combobox: ttk.Combobox - 対象のコンボボックス。
+            on_commit: Callable[[str, bool], None] - 値確定時コールバック。
+            _event: Any - Tkinterイベントオブジェクト（任意）。
         Returns:
             None - 戻り値なし。
         """
-        super().__init__(master, on_change=on_change, **kwargs)
-        self._on_bind_select: Callable[[tk.Misc], None] = on_bind_select
-        """Callable[[tk.Misc], None] - 選択イベント再帰バインド関数"""
-        self.frm_blocks: ttk.Frame
-        """ttk.Frame - 明細ブロック配置コンテナフレーム"""
-        self.device_blocks: list[_FwsTimelinePrepBlockBase] = []
-        """list[_FwsTimelinePrepBlockBase] - 生成済み明細ブロック保持リスト"""
-        self._is_disabled: bool = False
-        """bool - 非活性状態フラグ"""
-    #endregion
+        on_commit(str(combobox.get()).strip(), False)
 
-    #region Public Methods
-    def build_ui(self) -> None:
+    def _build_spare_fields(
+        self,
+        onsite_spare_provider: Callable[[], list[dict[str, str]]],
+        rm_number: str,
+        model_name: str,
+        serial_number: str,
+        rm_indent_px: int = 0,
+        model_indent_px: int = 0,
+        serial_indent_px: int = 15,
+        serial_label: str = "シリアル:",
+    ) -> tuple[ttk.Combobox, FwsTimelinePartEntry, FwsTimelinePartEntry]:
         """
         Summary:
-            リスト配置用コンテナフレームを構築・配置します。
+            予備品連動の背番号コンボボックス・型番エントリー・シリアル/S/Nエントリーを構築します。
         Description:
-            子ブロック配置フレームを生成し、初期0件時の高さ1pxを設定します。
+            onsite_spare_provider からの背番号候補取得・部分一致フィルタ・確定時自動補完を備えた
+            背番号コンボボックスと、連動補完対象となる型番・シリアルエントリーを生成配置し返却します。
+        Args:
+            onsite_spare_provider: Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数。
+            rm_number: str - 背番号初期値。
+            model_name: str - 型番初期値。
+            serial_number: str - シリアル/S/N初期値。
+            rm_indent_px: int - 背番号行の左インデント幅（デフォルト: 0）。
+            model_indent_px: int - 型番行の左インデント幅（デフォルト: 0）。
+            serial_indent_px: int - シリアル/S/N行の左インデント幅（デフォルト: 15）。
+            serial_label: str - シリアル入力欄の見出し文言（デフォルト: "シリアル:"）。
+        Returns:
+            tuple[ttk.Combobox, FwsTimelinePartEntry, FwsTimelinePartEntry] - (背番号コンボ, 型番エントリー, シリアルエントリー)。
+        """
+        self._spare_provider = onsite_spare_provider
+        self._last_committed_key = rm_number
+        cmb_rm_number: ttk.Combobox = self._create_combo(
+            label="背番号:",
+            value=rm_number,
+            candidates_getter=self._get_spare_rm_candidates,
+            on_commit=self._handle_spare_rm_commit,
+            indent_px=rm_indent_px,
+        )
+        ent_model_name: FwsTimelinePartEntry = self._create_entry(
+            label="型番:",
+            value=model_name,
+            indent_px=model_indent_px,
+        )
+        ent_serial_number: FwsTimelinePartEntry = self._create_entry(
+            label=serial_label,
+            value=serial_number,
+            indent_px=serial_indent_px,
+        )
+        self._spare_model_entry = ent_model_name
+        self._spare_serial_entry = ent_serial_number
+        return cmb_rm_number, ent_model_name, ent_serial_number
+
+    def _get_spare_rm_candidates(self) -> list[str]:
+        """
+        Summary:
+            左ペイン予備品情報から重複除去済みの背番号候補一覧を取得します。
+        Description:
+            _spare_provider() から取得した予備品リストを走査し、非空の rm_number を
+            出現順・重複除去で返却します。
         Args:
             なし
         Returns:
-            None - 戻り値なし。
+            list[str] - 背番号候補文字列リスト。
         """
-        self.frm_blocks = ttk.Frame(self)
-        self.frm_blocks.pack(fill=tk.X, expand=True)
-        self.frm_blocks.configure(height=1)
-        self.configure(height=1)
+        if self._spare_provider is None:
+            return []
+        return self._get_unique_provider_values(self._spare_provider, "rm_number")
 
-    def clear_blocks(self) -> None:
+    def _handle_spare_rm_commit(self, rm_number: str, force_autocomplete: bool) -> None:
         """
         Summary:
-            保持している全ブロックを破棄・クリアします。
+            背番号確定時の予備品情報自動補完および変更通知を行います。
         Description:
-            全ブロックを destroy してリストを空にし、コンテナ高さを1pxへ縮小します。
+            force_autocomplete が False かつ前回確定済み背番号と同一の場合は何もしません。
+            左ペイン予備品に一致レコードが存在する場合は型番・シリアルを自動補完し、
+            一致しない任意手入力の場合は既存入力値を維持したまま変更通知を発火します。
         Args:
-            なし
+            rm_number: str - 確定された背番号文字列。
+            force_autocomplete: bool - 同一値再選択時にも補完を実行する場合は True。
         Returns:
             None - 戻り値なし。
         """
-        for block in list(self.device_blocks):
-            block.destroy()
-        self.device_blocks.clear()
-        self.frm_blocks.configure(height=1)
-        self.configure(height=1)
-
-    def get_data(self) -> list[dict[str, Any]]:
-        """
-        Summary:
-            全ブロックの入力データを辞書リストとして取得します。
-        Description:
-            表示順に従って各明細ブロックの get_data() 結果を返却します。
-        Args:
-            なし
-        Returns:
-            list[dict[str, Any]] - 明細別入力データ辞書リスト。
-        """
-        return [block.get_data() for block in self.device_blocks]
-
-    def set_data(self, data: Any) -> None:
-        """
-        Summary:
-            データリストから明細ブロック群を再構築します。
-        Description:
-            既存ブロックをクリアした上で、data が list の場合に各要素辞書から
-            明細ブロックを順次生成・配置し、テーマ・選択バインド・非活性状態を同期します。
-        Args:
-            data: Any - 明細データ辞書のリスト。
-        Returns:
-            None - 戻り値なし。
-        """
-        self.clear_blocks()
-        if not isinstance(data, list):
+        if not force_autocomplete and rm_number == self._last_committed_key:
             return
-        for item_data in data:
-            if not isinstance(item_data, dict):
-                continue
-            block: _FwsTimelinePrepBlockBase = self._create_block(item_data)
-            block.build_ui()
-            block.pack(fill=tk.X, expand=True, pady=(0, 4))
-            self._on_bind_select(block)
-            if self._is_disabled:
-                block.set_disabled(True)
-            self.device_blocks.append(block)
-        fws_util_lib_style.apply_widget_theme(self)
+        self._last_committed_key = rm_number
 
-    def set_disabled(self, is_disabled: bool) -> None:
-        """
-        Summary:
-            配下の全ブロックへ活性/非活性状態を伝播します。
-        Description:
-            各明細ブロックの set_disabled() を呼び出し、テーマを再適用します。
-        Args:
-            is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
-        Returns:
-            None - 戻り値なし。
-        """
-        self._is_disabled = is_disabled
-        for block in self.device_blocks:
-            block.set_disabled(is_disabled)
-        fws_util_lib_style.apply_widget_theme(self)
-    #endregion
-
-    #region Private Methods
-    def _create_block(self, item_data: dict[str, Any]) -> _FwsTimelinePrepBlockBase:
-        """
-        Summary:
-            要素データ辞書に対応する明細ブロックを生成します。
-        Description:
-            各サブクラスでオーバーライドし、対応するブロックインスタンスを返却します。
-        Args:
-            item_data: dict[str, Any] - ブロック初期データ辞書。
-        Returns:
-            _FwsTimelinePrepBlockBase - 生成された明細ブロック。
-        """
-        raise NotImplementedError
-    #endregion
-
-
-class FwsTimelinePartPrepDeviceList(_FwsTimelinePartPrepListBase):
-    """
-    Summary:
-        事前準備生成機器情報リストパーツクラス。
-    Description:
-        _FwsTimelinePartPrepListBase を継承し、FwsTimelinePrepDeviceBlock の生成を担当します。
-    """
-
-    #region Private Methods
-    def _create_block(self, item_data: dict[str, Any]) -> FwsTimelinePrepDeviceBlock:
-        """
-        Summary:
-            機器データ辞書から FwsTimelinePrepDeviceBlock を生成します。
-        Args:
-            item_data: dict[str, Any] - 機器情報および交換予定パーツ情報を含む辞書。
-        Returns:
-            FwsTimelinePrepDeviceBlock - 生成された機器ブロック。
-        """
-        return FwsTimelinePrepDeviceBlock(
-            self.frm_blocks,
-            device_data=item_data,
-            on_change=self.on_change,
-        )
-    #endregion
-
-
-class FwsTimelinePartPrepSpareList(_FwsTimelinePartPrepListBase):
-    """
-    Summary:
-        事前準備生成予備品情報リストパーツクラス。
-    Description:
-        _FwsTimelinePartPrepListBase を継承し、FwsTimelinePrepSpareBlock の生成を担当します。
-    """
-
-    #region Private Methods
-    def _create_block(self, item_data: dict[str, Any]) -> FwsTimelinePrepSpareBlock:
-        """
-        Summary:
-            予備品データ辞書から FwsTimelinePrepSpareBlock を生成します。
-        Args:
-            item_data: dict[str, Any] - 予備品情報（rm_number, model_name, serial_number）を含む辞書。
-        Returns:
-            FwsTimelinePrepSpareBlock - 生成された予備品ブロック。
-        """
-        return FwsTimelinePrepSpareBlock(
-            self.frm_blocks,
-            spare_data=item_data,
-            on_change=self.on_change,
-        )
-    #endregion
-
-
-class _FwsTimelinePrepBlockBase(FwsTimelinePartBase):
-    """
-    Summary:
-        事前準備生成明細ブロック共通基底クラス。
-    Description:
-        FwsTimelinePartBase を継承し、ラベル密着型エントリーの生成および活性/非活性同期の共通処理を提供します。
-    """
-
-    #region Constructor
-    def __init__(
-        self,
-        master: tk.Widget,
-        on_change: Callable[[], None],
-        **kwargs: Any,
-    ) -> None:
-        """
-        Summary:
-            コンストラクタ。
-        Description:
-            枠付きフレームを初期化し、管理対象エントリーリストを準備します。
-        Args:
-            master: tk.Widget - 親ウィジェット。
-            on_change: Callable[[], None] - 入力変更通知コールバック。
-            **kwargs: Any - ttk.Frame へ渡す追加引数。
-        Returns:
-            None - 戻り値なし。
-        """
-        super().__init__(master, on_change=on_change, style="Border.TFrame", padding=6, **kwargs)
-        self._entries: list[FwsTimelinePartEntry] = []
-        """list[FwsTimelinePartEntry] - ブロック内エントリーパーツ一覧"""
-    #endregion
-
-    #region Public Methods
-    def set_disabled(self, is_disabled: bool) -> None:
-        """
-        Summary:
-            ブロック内全エントリーパーツの活性/非活性状態を切り替えます。
-        Description:
-            全子エントリーの set_disabled() を呼び出し、非活性解除時には
-            各エントリーの readonly / normal 設定を維持します。
-        Args:
-            is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
-        Returns:
-            None - 戻り値なし。
-        """
-        for entry_part in self._entries:
-            entry_part.set_disabled(is_disabled)
-        fws_util_lib_style.apply_widget_theme(self)
-    #endregion
-
-    #region Private Methods
-    def _create_entry(
-        self,
-        label: str,
-        value: str,
-        is_readonly: bool,
-        indent_px: int,
-    ) -> FwsTimelinePartEntry:
-        """
-        Summary:
-            指定ラベル・初期値・活性設定で1行エントリーパーツを生成・配置します。
-        Description:
-            FwsTimelinePartEntry を生成して初期値を設定し、自動見出し幅（ラベルとエントリーを密着配置）と
-            指定インデント付きで縦積み配置します。
-        Args:
-            label: str - 左側見出し表示文言。
-            value: str - 初期表示文字列。
-            is_readonly: bool - 非活性（読み取り専用）とする場合は True。
-            indent_px: int - 左側インデント幅（ピクセル）。
-        Returns:
-            FwsTimelinePartEntry - 生成されたエントリーパーツ。
-        """
-        part: FwsTimelinePartEntry = FwsTimelinePartEntry(
-            self,
-            on_change=self.on_change,
-            is_readonly=is_readonly,
-            label=label,
-            label_width=0,
-            label_padx=(0, 2),
-        )
-        part.build_ui()
-        if value:
-            part.set_data(value)
-        part.pack(fill=tk.X, expand=True, padx=(indent_px, 0), pady=(0, 2))
-        self._entries.append(part)
-        return part
+        if self._spare_provider is not None:
+            matched_spare: Mapping[str, Any] | None = self._find_provider_record(
+                self._spare_provider,
+                "rm_number",
+                rm_number,
+            )
+            if matched_spare is not None:
+                if self._spare_model_entry is not None:
+                    self._spare_model_entry.set_data(str(matched_spare.get("model_name", "")).strip())
+                if self._spare_serial_entry is not None:
+                    self._spare_serial_entry.set_data(
+                        str(matched_spare.get("serial_number", "")).strip()
+                    )
+        self.on_change()
     #endregion
 
 
 class FwsTimelinePrepDeviceBlock(_FwsTimelinePrepBlockBase):
     """
     Summary:
-        事前準備生成機器1台分の明細ブロックパーツクラス。
+        事前準備現行機1台分の明細ブロックパーツクラス。
     Description:
-        _FwsTimelinePrepBlockBase を継承し、ホスト名（非活性）、機種名（非活性）、およびインデント付きの
-        ラック名（活性）・筐体シリアル（活性）・各交換予定パーツシリアル（活性）を縦並びで配置・管理します。
+        _FwsTimelinePrepBlockBase を継承し、D&D・削除ヘッダ、ホスト名Combobox（自動補完・任意入力対応）、
+        機種名（活性）、ラック名（活性）、筐体シリアル（活性）、および動的差し替え可能な
+        交換予定パーツシリアル行群を管理します。
     """
 
     #region Constructor
@@ -2530,34 +2319,60 @@ class FwsTimelinePrepDeviceBlock(_FwsTimelinePrepBlockBase):
         self,
         master: tk.Widget,
         device_data: dict[str, Any],
+        device_provider: Callable[[], list[dict[str, Any]]],
         on_change: Callable[[], None],
+        on_delete: Callable[[_FwsTimelineDraggableBlockBase], None],
+        on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
+        on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
+        on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
+        on_bind_select: Callable[[tk.Misc], None],
         **kwargs: Any,
     ) -> None:
         """
         Summary:
             コンストラクタ。
         Description:
-            枠付きフレームを初期化し、対象機器の初期データ辞書を保持します。
+            枠付きフレームを初期化し、対象機器の初期データ辞書・機器プロバイダ・各種コールバックを保持します。
             ウィジェットの生成・配置は build_ui() で行います。
         Args:
             master: tk.Widget - 親ウィジェット。
             device_data: dict[str, Any] - 機器情報および交換予定パーツ情報を含む辞書。
+            device_provider: Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数。
             on_change: Callable[[], None] - 入力変更通知コールバック。
+            on_delete: Callable[[_FwsTimelineDraggableBlockBase], None] - 削除ボタン押下時コールバック。
+            on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ押下時コールバック。
+            on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ移動時コールバック。
+            on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドロップ時コールバック。
+            on_bind_select: Callable[[tk.Misc], None] - 動的ウィジェットへのカード選択バインド関数。
             **kwargs: Any - ttk.Frame へ渡す追加引数。
         Returns:
             None - 戻り値なし。
         """
-        super().__init__(master, on_change=on_change, **kwargs)
+        super().__init__(
+            master,
+            title_prefix="現行機",
+            on_change=on_change,
+            on_delete=on_delete,
+            on_drag_press=on_drag_press,
+            on_drag_motion=on_drag_motion,
+            on_drag_release=on_drag_release,
+            on_bind_select=on_bind_select,
+            **kwargs,
+        )
         self._device_data: dict[str, Any] = dict(device_data)
         """dict[str, Any] - 機器別初期データ辞書"""
-        self.ent_hostname: FwsTimelinePartEntry
-        """FwsTimelinePartEntry - ホスト名表示用非活性（readonly）パーツ"""
+        self._device_provider: Callable[[], list[dict[str, Any]]] = device_provider
+        """Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数"""
+        self.cmb_hostname: ttk.Combobox
+        """ttk.Combobox - ホスト名選択・入力コンボボックス"""
         self.ent_model_name: FwsTimelinePartEntry
-        """FwsTimelinePartEntry - 機種名表示用非活性（readonly）パーツ"""
+        """FwsTimelinePartEntry - 機種名入力パーツ"""
         self.ent_rack_name: FwsTimelinePartEntry
         """FwsTimelinePartEntry - ラック名入力パーツ"""
         self.ent_serial_number: FwsTimelinePartEntry
         """FwsTimelinePartEntry - 筐体シリアル入力パーツ"""
+        self._frm_parts_container: ttk.Frame
+        """ttk.Frame - 交換予定パーツシリアル行配置コンテナフレーム"""
         self.part_serial_rows: list[tuple[str, FwsTimelinePartEntry]] = []
         """list[tuple[str, FwsTimelinePartEntry]] - (交換パーツ名, シリアル入力パーツ) の保持リスト"""
     #endregion
@@ -2568,57 +2383,71 @@ class FwsTimelinePrepDeviceBlock(_FwsTimelinePrepBlockBase):
         Summary:
             機器1台分の表示・入力項目を指定順で構築・配置します。
         Description:
-            ホスト名（非活性）、機種名（非活性）、およびインデント付きのラック名（活性）、
-            筐体シリアル（活性）、交換予定パーツごとの「{パーツ名}シリアル」（活性）を順に配置します。
+            ドラッグ＆削除ヘッダ、ホスト名コンボボックス、機種名（活性）、ラック名（活性）、
+            筐体シリアル（活性）、および交換予定パーツごとの「{パーツ名}シリアル」（活性）を順に配置します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
         self._entries.clear()
+        self._comboboxes.clear()
+
+        self._build_drag_header()
+
+        initial_hostname: str = str(self._device_data.get("hostname", "")).strip()
+        self._last_committed_key = initial_hostname
+        self.cmb_hostname = self._create_combo(
+            label="ホスト名:",
+            value=initial_hostname,
+            candidates_getter=self._get_hostname_candidates,
+            on_commit=self._on_hostname_committed,
+            indent_px=0,
+        )
+        self.ent_model_name = self._create_entry(
+            label="機種名:",
+            value=str(self._device_data.get("model_name", "")).strip(),
+            indent_px=0,
+        )
+        self.ent_rack_name = self._create_entry(
+            label="ラック名:",
+            value=str(self._device_data.get("rack_name", "")).strip(),
+            indent_px=15,
+        )
+        self.ent_serial_number = self._create_entry(
+            label="筐体シリアル:",
+            value=str(self._device_data.get("serial_number", "")).strip(),
+            indent_px=15,
+        )
+
+        self._frm_parts_container = ttk.Frame(self)
+        self._frm_parts_container.pack(fill=tk.X, expand=True)
+
         raw_parts: Any = self._device_data.get("planned_parts", [])
         planned_parts: list[dict[str, Any]] = (
             [p for p in raw_parts if isinstance(p, dict)]
             if isinstance(raw_parts, list)
             else []
         )
+        self._rebuild_part_rows(planned_parts)
 
-        self.ent_hostname = self._create_entry(
-            label="ホスト名:",
-            value=str(self._device_data.get("hostname", "")).strip(),
-            is_readonly=True,
-            indent_px=0,
-        )
-        self.ent_model_name = self._create_entry(
-            label="機種名:",
-            value=str(self._device_data.get("model_name", "")).strip(),
-            is_readonly=True,
-            indent_px=0,
-        )
-        self.ent_rack_name = self._create_entry(
-            label="ラック名:",
-            value=str(self._device_data.get("rack_name", "")).strip(),
-            is_readonly=False,
-            indent_px=15,
-        )
-        self.ent_serial_number = self._create_entry(
-            label="筐体シリアル:",
-            value=str(self._device_data.get("serial_number", "")).strip(),
-            is_readonly=False,
-            indent_px=15,
-        )
-
-        self.part_serial_rows.clear()
-        for part in planned_parts:
-            part_name: str = str(part.get("part_name", "")).strip()
-            part_label: str = f"{part_name}シリアル:" if part_name else "パーツシリアル:"
-            ent_part_serial: FwsTimelinePartEntry = self._create_entry(
-                label=part_label,
-                value=str(part.get("serial_number", "")).strip(),
-                is_readonly=False,
-                indent_px=15,
-            )
-            self.part_serial_rows.append((part_name, ent_part_serial))
+    def clear_values(self) -> None:
+        """
+        Summary:
+            機器ブロック内の全入力値（交換予定パーツ行含む）を空へクリアします。
+        Description:
+            ホスト名コンボ・機種名・ラック名・筐体シリアルを空文字にし、交換予定パーツ行を0件へ再構築します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._last_committed_key = ""
+        self.cmb_hostname.set("")
+        self.ent_model_name.set_data("")
+        self.ent_rack_name.set_data("")
+        self.ent_serial_number.set_data("")
+        self._rebuild_part_rows([])
 
     def get_data(self) -> dict[str, Any]:
         """
@@ -2633,7 +2462,7 @@ class FwsTimelinePrepDeviceBlock(_FwsTimelinePrepBlockBase):
             dict[str, Any] - 機器1台分のデータ辞書。
         """
         return {
-            "hostname": self.ent_hostname.get_data(),
+            "hostname": str(self.cmb_hostname.get()).strip(),
             "model_name": self.ent_model_name.get_data(),
             "rack_name": self.ent_rack_name.get_data(),
             "serial_number": self.ent_serial_number.get_data(),
@@ -2647,14 +2476,101 @@ class FwsTimelinePrepDeviceBlock(_FwsTimelinePrepBlockBase):
         }
     #endregion
 
+    #region Private Methods
+    def _get_hostname_candidates(self) -> list[str]:
+        """
+        Summary:
+            左ペイン機器情報から重複除去済みのホスト名候補一覧を取得します。
+        Description:
+            device_provider() から取得した機器リストを走査し、非空の hostname を出現順・重複除去で返却します。
+        Args:
+            なし
+        Returns:
+            list[str] - ホスト名候補文字列リスト。
+        """
+        return self._get_unique_provider_values(self._device_provider, "hostname")
+
+    def _rebuild_part_rows(self, planned_parts: list[dict[str, Any]]) -> None:
+        """
+        Summary:
+            交換予定パーツシリアル行ウィジェットを指定データで差し替え再構築します。
+        Description:
+            既存のパーツ行ウィジェットおよび _entries 参照を破棄・除去した上で、
+            planned_parts に沿ってパーツシリアル入力行を再生成し、選択バインド・非活性状態・テーマを適用します。
+        Args:
+            planned_parts: list[dict[str, Any]] - 交換予定パーツ辞書リスト。
+        Returns:
+            None - 戻り値なし。
+        """
+        for _, old_entry in self.part_serial_rows:
+            if old_entry in self._entries:
+                self._entries.remove(old_entry)
+            old_entry.destroy()
+        self.part_serial_rows.clear()
+
+        for part in planned_parts:
+            if not isinstance(part, dict):
+                continue
+            part_name: str = str(part.get("part_name", "")).strip()
+            part_label: str = f"{part_name}シリアル:" if part_name else "パーツシリアル:"
+            ent_part_serial: FwsTimelinePartEntry = self._create_entry(
+                label=part_label,
+                value=str(part.get("serial_number", "")).strip(),
+                indent_px=15,
+                container=self._frm_parts_container,
+            )
+            if self._is_disabled:
+                ent_part_serial.set_disabled(True)
+            self.part_serial_rows.append((part_name, ent_part_serial))
+
+        self._on_bind_select(self._frm_parts_container)
+        fws_util_lib_style.apply_widget_theme(self)
+
+    def _on_hostname_committed(self, hostname: str, force_autocomplete: bool) -> None:
+        """
+        Summary:
+            ホスト名確定時の機器情報自動補完および変更通知を行います。
+        Description:
+            force_autocomplete が False かつ前回確定済みホスト名と同一の場合は何もしません。
+            左ペイン機器に一致レコードが存在する場合は機種名・ラック名・筐体シリアル・交換予定パーツ行を自動補完し、
+            一致しない任意手入力の場合は既存入力値を維持したまま変更通知を発火します。
+        Args:
+            hostname: str - 確定されたホスト名文字列。
+            force_autocomplete: bool - 同一値再選択時にも補完を実行する場合は True。
+        Returns:
+            None - 戻り値なし。
+        """
+        if not force_autocomplete and hostname == self._last_committed_key:
+            return
+        self._last_committed_key = hostname
+
+        matched_device: Mapping[str, Any] | None = self._find_provider_record(
+            self._device_provider,
+            "hostname",
+            hostname,
+        )
+        if matched_device is not None:
+            self.ent_model_name.set_data(str(matched_device.get("model_name", "")).strip())
+            self.ent_rack_name.set_data(str(matched_device.get("rack_name", "")).strip())
+            self.ent_serial_number.set_data(str(matched_device.get("serial_number", "")).strip())
+            raw_parts: Any = matched_device.get("planned_parts", [])
+            planned_parts: list[dict[str, Any]] = (
+                [p for p in raw_parts if isinstance(p, dict)]
+                if isinstance(raw_parts, list)
+                else []
+            )
+            self._rebuild_part_rows(planned_parts)
+        self.on_change()
+    #endregion
+
 
 class FwsTimelinePrepSpareBlock(_FwsTimelinePrepBlockBase):
     """
     Summary:
-        事前準備生成予備品1行分の明細ブロックパーツクラス。
+        事前準備予備品1行分の明細ブロックパーツクラス。
     Description:
-        _FwsTimelinePrepBlockBase を継承し、背番号（非活性）、型番（非活性）、
-        およびインデント付きのシリアル（活性）を縦並びで配置・管理します。
+        _FwsTimelinePrepBlockBase を継承し、D&D・削除ヘッダ、背番号Combobox（自動補完・任意入力対応）、
+        型番（活性）、およびシリアル（活性）を縦並びで配置・管理します。
     """
 
     #region Constructor
@@ -2662,30 +2578,54 @@ class FwsTimelinePrepSpareBlock(_FwsTimelinePrepBlockBase):
         self,
         master: tk.Widget,
         spare_data: dict[str, Any],
+        onsite_spare_provider: Callable[[], list[dict[str, str]]],
         on_change: Callable[[], None],
+        on_delete: Callable[[_FwsTimelineDraggableBlockBase], None],
+        on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
+        on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
+        on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
+        on_bind_select: Callable[[tk.Misc], None],
         **kwargs: Any,
     ) -> None:
         """
         Summary:
             コンストラクタ。
         Description:
-            枠付きフレームを初期化し、対象予備品の初期データ辞書を保持します。
+            枠付きフレームを初期化し、対象予備品の初期データ辞書・予備品プロバイダ・各種コールバックを保持します。
             ウィジェットの生成・配置は build_ui() で行います。
         Args:
             master: tk.Widget - 親ウィジェット。
             spare_data: dict[str, Any] - 予備品情報辞書（rm_number, model_name, serial_number）。
+            onsite_spare_provider: Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数。
             on_change: Callable[[], None] - 入力変更通知コールバック。
+            on_delete: Callable[[_FwsTimelineDraggableBlockBase], None] - 削除ボタン押下時コールバック。
+            on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ押下時コールバック。
+            on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ移動時コールバック。
+            on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドロップ時コールバック。
+            on_bind_select: Callable[[tk.Misc], None] - 動的ウィジェットへのカード選択バインド関数。
             **kwargs: Any - ttk.Frame へ渡す追加引数。
         Returns:
             None - 戻り値なし。
         """
-        super().__init__(master, on_change=on_change, **kwargs)
+        super().__init__(
+            master,
+            title_prefix="予備機",
+            on_change=on_change,
+            on_delete=on_delete,
+            on_drag_press=on_drag_press,
+            on_drag_motion=on_drag_motion,
+            on_drag_release=on_drag_release,
+            on_bind_select=on_bind_select,
+            **kwargs,
+        )
         self._spare_data: dict[str, Any] = dict(spare_data)
         """dict[str, Any] - 予備品別初期データ辞書"""
-        self.ent_rm_number: FwsTimelinePartEntry
-        """FwsTimelinePartEntry - 背番号表示用非活性（readonly）パーツ"""
+        self._onsite_spare_provider: Callable[[], list[dict[str, str]]] = onsite_spare_provider
+        """Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数"""
+        self.cmb_rm_number: ttk.Combobox
+        """ttk.Combobox - 背番号選択・入力コンボボックス"""
         self.ent_model_name: FwsTimelinePartEntry
-        """FwsTimelinePartEntry - 型番表示用非活性（readonly）パーツ"""
+        """FwsTimelinePartEntry - 型番入力パーツ"""
         self.ent_serial_number: FwsTimelinePartEntry
         """FwsTimelinePartEntry - シリアル入力パーツ"""
     #endregion
@@ -2696,31 +2636,44 @@ class FwsTimelinePrepSpareBlock(_FwsTimelinePrepBlockBase):
         Summary:
             予備品1件分の表示・入力項目を指定順で構築・配置します。
         Description:
-            背番号（非活性）、型番（非活性）、およびインデント付きのシリアル（活性）を順に配置します。
+            ドラッグ＆削除ヘッダ、背番号コンボボックス、型番（活性）、およびインデント付きのシリアル（活性）を
+            順に配置します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
         self._entries.clear()
-        self.ent_rm_number = self._create_entry(
-            label="背番号:",
-            value=str(self._spare_data.get("rm_number", "")).strip(),
-            is_readonly=True,
-            indent_px=0,
+        self._comboboxes.clear()
+
+        self._build_drag_header()
+
+        self.cmb_rm_number, self.ent_model_name, self.ent_serial_number = self._build_spare_fields(
+            onsite_spare_provider=self._onsite_spare_provider,
+            rm_number=str(self._spare_data.get("rm_number", "")).strip(),
+            model_name=str(self._spare_data.get("model_name", "")).strip(),
+            serial_number=str(self._spare_data.get("serial_number", "")).strip(),
+            rm_indent_px=0,
+            model_indent_px=0,
+            serial_indent_px=15,
+            serial_label="シリアル:",
         )
-        self.ent_model_name = self._create_entry(
-            label="型番:",
-            value=str(self._spare_data.get("model_name", "")).strip(),
-            is_readonly=True,
-            indent_px=0,
-        )
-        self.ent_serial_number = self._create_entry(
-            label="シリアル:",
-            value=str(self._spare_data.get("serial_number", "")).strip(),
-            is_readonly=False,
-            indent_px=15,
-        )
+
+    def clear_values(self) -> None:
+        """
+        Summary:
+            予備品ブロック内の全入力値を空へクリアします。
+        Description:
+            背番号コンボ・型番・シリアルを空文字へ初期化します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._last_committed_key = ""
+        self.cmb_rm_number.set("")
+        self.ent_model_name.set_data("")
+        self.ent_serial_number.set_data("")
 
     def get_data(self) -> dict[str, str]:
         """
@@ -2734,59 +2687,346 @@ class FwsTimelinePrepSpareBlock(_FwsTimelinePrepBlockBase):
             dict[str, str] - {"rm_number": ..., "model_name": ..., "serial_number": ...} 形式の辞書。
         """
         return {
-            "rm_number": self.ent_rm_number.get_data(),
+            "rm_number": str(self.cmb_rm_number.get()).strip(),
             "model_name": self.ent_model_name.get_data(),
             "serial_number": self.ent_serial_number.get_data(),
         }
     #endregion
 
 
-class FwsTimelinePartLedCheckDeviceList(_FwsTimelinePartPrepListBase):
+class FwsTimelinePartWorkReplaceList(FwsTimelinePartBlockList):
     """
     Summary:
-        事前LED確認箇所ブロックリストパーツクラス。
+        作業交換パーツ確認ブロックリストパーツクラス。
     Description:
-        _FwsTimelinePartPrepListBase を継承し、LED確認箇所生成ボタンで生成される
-        機器別の FwsTimelineLedCheckDeviceBlock 群の構築・状態管理を行います。
+        FwsTimelinePartBlockList を継承し、左ペイン予備品プロバイダ連携を備えた
+        FwsTimelineWorkReplacePartBlock の生成・管理を担当します。
     """
 
     #region Constructor
     def __init__(
         self,
         master: tk.Widget,
+        onsite_spare_provider: Callable[[], list[dict[str, str]]],
         on_change: Callable[[], None],
         on_bind_select: Callable[[tk.Misc], None],
-        on_folder_click: Callable[[list[str], str, str], None],
-        on_file_double_click: Callable[[str], None],
-        checksheet_path_resolver: Callable[[str], str] | None = None,
         **kwargs: Any,
     ) -> None:
         """
         Summary:
             コンストラクタ。
         Description:
-            フォルダ・ファイル起動コールバックおよび機種名からチェックシートパスを解決する関数を保持します。
+            オンサイト報告予備品情報プロバイダを保持し、基底クラスの初期化を行います。
         Args:
             master: tk.Widget - 親ウィジェット。
+            onsite_spare_provider: Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数。
             on_change: Callable[[], None] - 入力変更通知コールバック。
-            on_bind_select: Callable[[tk.Misc], None] - 生成ブロックへの選択イベント再帰バインド関数。
-            on_folder_click: Callable[[list[str], str, str], None] - フォルダリンククリック時コールバック。
-            on_file_double_click: Callable[[str], None] - ファイルダブルクリック時コールバック。
-            checksheet_path_resolver: Callable[[str], str] | None - 機種名からチェックシートフォルダパスを解決する関数。
+            on_bind_select: Callable[[tk.Misc], None] - 追加ブロックへのカード選択イベント再帰バインド関数。
             **kwargs: Any - ttk.Frame へ渡す追加引数。
         Returns:
             None - 戻り値なし。
         """
+        self._onsite_spare_provider: Callable[[], list[dict[str, str]]] = onsite_spare_provider
+        """Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数"""
         super().__init__(master, on_change=on_change, on_bind_select=on_bind_select, **kwargs)
+    #endregion
+
+    #region Private Methods
+    def _create_block(self, item_data: dict[str, Any]) -> FwsTimelineWorkReplacePartBlock:
+        """
+        Summary:
+            交換パーツデータ辞書から FwsTimelineWorkReplacePartBlock を生成します。
+        Description:
+            onsite_spare_provider、削除コールバック、D&Dコールバック群、および選択バインド関数を引き継いで
+            FwsTimelineWorkReplacePartBlock を生成します。
+        Args:
+            item_data: dict[str, Any] - 交換パーツ情報を含む辞書。
+        Returns:
+            FwsTimelineWorkReplacePartBlock - 生成された交換パーツブロック。
+        """
+        return FwsTimelineWorkReplacePartBlock(
+            self.frm_blocks,
+            part_data=item_data,
+            onsite_spare_provider=self._onsite_spare_provider,
+            on_change=self.on_change,
+            on_delete=self.delete_block,
+            on_drag_press=self.on_block_drag_press,
+            on_drag_motion=self.on_block_drag_motion,
+            on_drag_release=self.on_block_drag_release,
+            on_bind_select=self._on_bind_select,
+        )
+    #endregion
+
+
+class FwsTimelineWorkReplacePartBlock(_FwsTimelinePrepBlockBase):
+    """
+    Summary:
+        作業交換パーツ1件分の明細ブロックパーツクラス。
+    Description:
+        _FwsTimelinePrepBlockBase を継承し、D&D・削除ヘッダ（交換パーツ #1〜）、
+        予備品情報（背番号Combobox＋型番＋S/N）、および抜去品情報（型番または品名＋S/N＋想定背番号）を
+        配置・管理します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        master: tk.Widget,
+        part_data: dict[str, Any],
+        onsite_spare_provider: Callable[[], list[dict[str, str]]],
+        on_change: Callable[[], None],
+        on_delete: Callable[[_FwsTimelineDraggableBlockBase], None],
+        on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
+        on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
+        on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
+        on_bind_select: Callable[[tk.Misc], None],
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            枠付きフレームを初期化し、交換パーツ初期データ辞書・予備品プロバイダ・各種コールバックを保持します。
+            ウィジェットの生成・配置は build_ui() で行います。
+        Args:
+            master: tk.Widget - 親ウィジェット。
+            part_data: dict[str, Any] - 交換パーツ初期情報辞書。
+            onsite_spare_provider: Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数。
+            on_change: Callable[[], None] - 入力変更通知コールバック。
+            on_delete: Callable[[_FwsTimelineDraggableBlockBase], None] - 削除ボタン押下時コールバック。
+            on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ押下時コールバック。
+            on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ移動時コールバック。
+            on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドロップ時コールバック。
+            on_bind_select: Callable[[tk.Misc], None] - 動的ウィジェットへのカード選択バインド関数。
+            **kwargs: Any - ttk.Frame へ渡す追加引数。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(
+            master,
+            title_prefix="交換パーツ #",
+            on_change=on_change,
+            on_delete=on_delete,
+            on_drag_press=on_drag_press,
+            on_drag_motion=on_drag_motion,
+            on_drag_release=on_drag_release,
+            on_bind_select=on_bind_select,
+            **kwargs,
+        )
+        self._part_data: dict[str, Any] = dict(part_data)
+        """dict[str, Any] - 交換パーツ別初期データ辞書"""
+        self._onsite_spare_provider: Callable[[], list[dict[str, str]]] = onsite_spare_provider
+        """Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数"""
+        self.lbl_spare_info: ttk.Label
+        """ttk.Label - 予備品情報見出しラベル"""
+        self.cmb_rm_number: ttk.Combobox
+        """ttk.Combobox - 予備品背番号選択・入力コンボボックス"""
+        self.ent_spare_model_name: FwsTimelinePartEntry
+        """FwsTimelinePartEntry - 予備品型番入力パーツ"""
+        self.ent_spare_serial_number: FwsTimelinePartEntry
+        """FwsTimelinePartEntry - 予備品S/N入力パーツ"""
+        self.lbl_removed_info: ttk.Label
+        """ttk.Label - 抜去品情報見出しラベル"""
+        self.ent_removed_model_name: FwsTimelinePartEntry
+        """FwsTimelinePartEntry - 抜去品型番または品名入力パーツ"""
+        self.ent_removed_serial_number: FwsTimelinePartEntry
+        """FwsTimelinePartEntry - 抜去品S/N入力パーツ"""
+        self.ent_assumed_rm_number: FwsTimelinePartEntry
+        """FwsTimelinePartEntry - 抜去品想定背番号入力パーツ"""
+    #endregion
+
+    #region Public Methods
+    def build_ui(self) -> None:
+        """
+        Summary:
+            交換パーツ1件分の表示・入力項目を指定順で構築・配置します。
+        Description:
+            ドラッグ＆削除ヘッダ、「・予備品情報」（背番号・型番・S/N）、
+            および「・抜去品情報」（型番または品名・S/N・想定背番号）を順に配置します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._entries.clear()
+        self._comboboxes.clear()
+
+        self._build_drag_header()
+
+        self.lbl_spare_info = ttk.Label(self, text="・予備品情報", anchor=tk.W)
+        self.lbl_spare_info.pack(fill=tk.X, pady=(0, 2))
+        self.cmb_rm_number, self.ent_spare_model_name, self.ent_spare_serial_number = (
+            self._build_spare_fields(
+                onsite_spare_provider=self._onsite_spare_provider,
+                rm_number=str(self._part_data.get("spare_rm_number", "")).strip(),
+                model_name=str(self._part_data.get("spare_model_name", "")).strip(),
+                serial_number=str(self._part_data.get("spare_serial_number", "")).strip(),
+                rm_indent_px=15,
+                model_indent_px=15,
+                serial_indent_px=15,
+                serial_label="S/N:",
+            )
+        )
+
+        self.lbl_removed_info = ttk.Label(self, text="・抜去品情報", anchor=tk.W)
+        self.lbl_removed_info.pack(fill=tk.X, pady=(4, 2))
+        self.ent_removed_model_name = self._create_entry(
+            label="型番または品名:",
+            value=str(self._part_data.get("removed_model_name", "")).strip(),
+            indent_px=15,
+        )
+        self.ent_removed_serial_number = self._create_entry(
+            label="S/N:",
+            value=str(self._part_data.get("removed_serial_number", "")).strip(),
+            indent_px=15,
+        )
+        self.ent_assumed_rm_number = self._create_entry(
+            label="想定背番号:",
+            value=str(self._part_data.get("assumed_rm_number", "")).strip(),
+            indent_px=15,
+        )
+
+    def clear_values(self) -> None:
+        """
+        Summary:
+            交換パーツブロック内の全6入力値および確定キーを空へクリアします。
+        Description:
+            最後の1件削除時に _last_committed_key と予備品・抜去品の全入力項目を空文字へ初期化します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._last_committed_key = ""
+        self.cmb_rm_number.set("")
+        self.ent_spare_model_name.set_data("")
+        self.ent_spare_serial_number.set_data("")
+        self.ent_removed_model_name.set_data("")
+        self.ent_removed_serial_number.set_data("")
+        self.ent_assumed_rm_number.set_data("")
+
+    def get_data(self) -> dict[str, str]:
+        """
+        Summary:
+            交換パーツ1件分の表示・入力データを辞書形式で取得します。
+        Description:
+            予備品情報（背番号・型番・S/N）および抜去品情報（型番または品名・S/N・想定背番号）を
+            辞書化して返却します。
+        Args:
+            なし
+        Returns:
+            dict[str, str] - 交換パーツ情報辞書。
+        """
+        return {
+            "spare_rm_number": str(self.cmb_rm_number.get()).strip(),
+            "spare_model_name": self.ent_spare_model_name.get_data(),
+            "spare_serial_number": self.ent_spare_serial_number.get_data(),
+            "removed_model_name": self.ent_removed_model_name.get_data(),
+            "removed_serial_number": self.ent_removed_serial_number.get_data(),
+            "assumed_rm_number": self.ent_assumed_rm_number.get_data(),
+        }
+
+    def set_disabled(self, is_disabled: bool) -> None:
+        """
+        Summary:
+            ブロック内の全入力項目・見出しラベル・ヘッダ操作の活性/非活性を切り替えます。
+        Description:
+            基底クラスの set_disabled() によるエントリー・コンボ・ヘッダ切替に加え、
+            予備品情報・抜去品情報の見出しラベル state を更新してテーマを適用します。
+        Args:
+            is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().set_disabled(is_disabled)
+        state_val: str = "disabled" if self._is_disabled else "normal"
+        self.lbl_spare_info.configure(state=state_val)
+        self.lbl_removed_info.configure(state=state_val)
+        fws_util_lib_style.apply_widget_theme(self)
+    #endregion
+
+    #region Private Methods
+    def _format_block_title(self, index: int) -> str:
+        """
+        Summary:
+            0始まり連番に対応する交換パーツブロック見出し文字列（交換パーツ #1〜）を整形します。
+        Description:
+            "交換パーツ #" と 1始まり番号を連結した文字列を返却します。
+        Args:
+            index: int - 0始まりブロック連番。
+        Returns:
+            str - 整形済み交換パーツ見出し文字列。
+        """
+        return f"{self._title_prefix}{index + 1}"
+    #endregion
+
+
+class FwsTimelinePartLedCheckDeviceList(FwsTimelinePartBlockList):
+    """
+    Summary:
+        事前LED確認箇所ブロックリストパーツクラス。
+    Description:
+        FwsTimelinePartBlockList を継承し、初期空1ブロック補完・D&D並び替え・行追加/削除・
+        左ペイン機器プロバイダ連携を備えた FwsTimelineLedCheckDeviceBlock 群の構築・状態管理を行います。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        master: tk.Widget,
+        device_provider: Callable[[], list[dict[str, Any]]],
+        on_change: Callable[[], None],
+        on_bind_select: Callable[[tk.Misc], None],
+        on_folder_click: Callable[[list[str], str, str], None],
+        on_file_double_click: Callable[[str], None],
+        checksheet_path_resolver: Callable[[str], str],
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            機器情報プロバイダ、フォルダ・ファイル起動コールバック、および機種名から
+            チェックシートパスを解決する関数を保持します。
+        Args:
+            master: tk.Widget - 親ウィジェット。
+            device_provider: Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数。
+            on_change: Callable[[], None] - 入力変更通知コールバック。
+            on_bind_select: Callable[[tk.Misc], None] - 生成ブロックへの選択イベント再帰バインド関数。
+            on_folder_click: Callable[[list[str], str, str], None] - フォルダリンククリック時コールバック。
+            on_file_double_click: Callable[[str], None] - ファイルダブルクリック時コールバック。
+            checksheet_path_resolver: Callable[[str], str] - 機種名からチェックシートフォルダパスを解決する関数。
+            **kwargs: Any - ttk.Frame へ渡す追加引数。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._device_provider: Callable[[], list[dict[str, Any]]] = device_provider
+        """Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数"""
         self._on_folder_click: Callable[[list[str], str, str], None] = on_folder_click
         """Callable[[list[str], str, str], None] - チェックシートフォルダクリック時コールバック"""
         self._on_file_double_click: Callable[[str], None] = on_file_double_click
         """Callable[[str], None] - チェックシートファイルダブルクリック時コールバック"""
-        self._checksheet_path_resolver: Callable[[str], str] | None = checksheet_path_resolver
-        """Callable[[str], str] | None - 機種名からのチェックシートパス解決関数"""
+        self._checksheet_path_resolver: Callable[[str], str] = checksheet_path_resolver
+        """Callable[[str], str] - 機種名からのチェックシートパス解決関数"""
+        super().__init__(master, on_change=on_change, on_bind_select=on_bind_select, **kwargs)
     #endregion
 
     #region Public Methods
+    def refresh_candidates(self) -> None:
+        """
+        Summary:
+            全ブロックのホスト名候補一覧およびチェックシートリンク・ファイル一覧を最新化します。
+        Description:
+            基底クラスの refresh_candidates() でホスト名コンボ候補を更新した上で、
+            refresh_checksheets() を呼び出してチェックシート表示を同期します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        super().refresh_candidates()
+        self.refresh_checksheets()
+
     def refresh_checksheets(self) -> None:
         """
         Summary:
@@ -2798,7 +3038,7 @@ class FwsTimelinePartLedCheckDeviceList(_FwsTimelinePartPrepListBase):
         Returns:
             None - 戻り値なし。
         """
-        for block in self.device_blocks:
+        for block in self.blocks:
             if isinstance(block, FwsTimelineLedCheckDeviceBlock):
                 block.refresh_checksheet()
         fws_util_lib_style.apply_widget_theme(self)
@@ -2809,6 +3049,9 @@ class FwsTimelinePartLedCheckDeviceList(_FwsTimelinePartPrepListBase):
         """
         Summary:
             対象機器データ辞書から FwsTimelineLedCheckDeviceBlock を生成します。
+        Description:
+            機器プロバイダ、削除・D&D・選択バインド・フォルダ/ファイル起動コールバック、および
+            チェックシートパス解決関数を引き継いで FwsTimelineLedCheckDeviceBlock を生成します。
         Args:
             item_data: dict[str, Any] - ホスト名・機種名・チェックシートパス・LED明細行リストを含む辞書。
         Returns:
@@ -2817,7 +3060,12 @@ class FwsTimelinePartLedCheckDeviceList(_FwsTimelinePartPrepListBase):
         return FwsTimelineLedCheckDeviceBlock(
             self.frm_blocks,
             device_data=item_data,
+            device_provider=self._device_provider,
             on_change=self.on_change,
+            on_delete=self.delete_block,
+            on_drag_press=self.on_block_drag_press,
+            on_drag_motion=self.on_block_drag_motion,
+            on_drag_release=self.on_block_drag_release,
             on_bind_select=self._on_bind_select,
             on_folder_click=self._on_folder_click,
             on_file_double_click=self._on_file_double_click,
@@ -2831,10 +3079,10 @@ class FwsTimelineLedCheckDeviceBlock(_FwsTimelinePrepBlockBase):
     Summary:
         事前LED確認対象機器1台分のLED確認箇所ブロッククラス。
     Description:
-        _FwsTimelinePrepBlockBase を継承し、ホスト名（非活性）、機種名（非活性）、インデント付きの
-        チェックシートハイパーリンク、3行表示スクロール可能なチェックシートファイル名一覧ウィジェット
-        （指定フォルダ直下のファイル名のみ表示・ダブルクリックでOS標準アプリ起動）、
-        および行追加・削除対応のLED確認明細テーブルを配置・管理します。
+        _FwsTimelinePrepBlockBase を継承し、D&D・削除ヘッダ、ホスト名Combobox（自動補完・任意入力対応）、
+        機種名（活性・手編集時チェックシート再解決）、インデント付きのチェックシートハイパーリンク、
+        3行表示スクロール可能なチェックシートファイル名一覧ウィジェット（指定フォルダ直下のファイル名のみ表示・
+        ダブルクリックでOS標準アプリ起動）、および行追加・削除対応のLED確認明細テーブルを配置・管理します。
     """
 
     #region Constructor
@@ -2842,53 +3090,76 @@ class FwsTimelineLedCheckDeviceBlock(_FwsTimelinePrepBlockBase):
         self,
         master: tk.Widget,
         device_data: dict[str, Any],
+        device_provider: Callable[[], list[dict[str, Any]]],
         on_change: Callable[[], None],
+        on_delete: Callable[[_FwsTimelineDraggableBlockBase], None],
+        on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
+        on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
+        on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
         on_bind_select: Callable[[tk.Misc], None],
         on_folder_click: Callable[[list[str], str, str], None],
         on_file_double_click: Callable[[str], None],
-        checksheet_path_resolver: Callable[[str], str] | None = None,
+        checksheet_path_resolver: Callable[[str], str],
         **kwargs: Any,
     ) -> None:
         """
         Summary:
             コンストラクタ。
         Description:
-            枠付きフレームを初期化し、対象機器初期データ・各種コールバックおよびパス解決関数を保持します。
+            枠付きフレームを初期化し、対象機器初期データ・機器プロバイダ・削除/D&D/起動各種コールバック
+            およびパス解決関数を保持します。
         Args:
             master: tk.Widget - 親ウィジェット。
             device_data: dict[str, Any] - ホスト名・機種名・チェックシートパス・LED明細行データを含む辞書。
+            device_provider: Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数。
             on_change: Callable[[], None] - 入力変更通知コールバック。
+            on_delete: Callable[[_FwsTimelineDraggableBlockBase], None] - 削除ボタン押下時コールバック。
+            on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ押下時コールバック。
+            on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ移動時コールバック。
+            on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドロップ時コールバック。
             on_bind_select: Callable[[tk.Misc], None] - 動的追加行への選択イベント再帰バインド関数。
             on_folder_click: Callable[[list[str], str, str], None] - フォルダリンククリック時コールバック。
             on_file_double_click: Callable[[str], None] - ファイルダブルクリック時コールバック。
-            checksheet_path_resolver: Callable[[str], str] | None - 機種名からチェックシートパスを解決する関数。
+            checksheet_path_resolver: Callable[[str], str] - 機種名からチェックシートパスを解決する関数。
             **kwargs: Any - ttk.Frame へ渡す追加引数。
         Returns:
             None - 戻り値なし。
         """
-        super().__init__(master, on_change=on_change, **kwargs)
+        super().__init__(
+            master,
+            title_prefix="LED対象機器",
+            on_change=on_change,
+            on_delete=on_delete,
+            on_drag_press=on_drag_press,
+            on_drag_motion=on_drag_motion,
+            on_drag_release=on_drag_release,
+            on_bind_select=on_bind_select,
+            **kwargs,
+        )
         self._device_data: dict[str, Any] = dict(device_data)
         """dict[str, Any] - 機器別初期データ辞書"""
-        self._on_bind_select: Callable[[tk.Misc], None] = on_bind_select
-        """Callable[[tk.Misc], None] - 選択イベント再帰バインド関数"""
+        self._device_provider: Callable[[], list[dict[str, Any]]] = device_provider
+        """Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数"""
         self._on_folder_click: Callable[[list[str], str, str], None] = on_folder_click
         """Callable[[list[str], str, str], None] - フォルダリンククリック時コールバック"""
         self._on_file_double_click: Callable[[str], None] = on_file_double_click
         """Callable[[str], None] - ファイルダブルクリック時コールバック"""
-        self._checksheet_path_resolver: Callable[[str], str] | None = checksheet_path_resolver
-        """Callable[[str], str] | None - 機種名からのチェックシートパス解決関数"""
+        self._checksheet_path_resolver: Callable[[str], str] = checksheet_path_resolver
+        """Callable[[str], str] - 機種名からのチェックシートパス解決関数"""
         self._checksheet_path: str = ""
         """str - 現在表示・参照中のチェックシートフォルダパス"""
-        self._is_disabled: bool = False
-        """bool - 非活性状態フラグ"""
+        self._last_resolved_model_name: str = ""
+        """str - 前回チェックシート解決済みの機種名"""
+        self._last_committed_model_name: str = ""
+        """str - 前回変更通知・確定済みの機種名"""
         self._led_row_counter: int = 1
         """int - LED確認明細行グリッド配置用行番号カウンタ"""
         self._header_labels: list[ttk.Label] = []
         """list[ttk.Label] - LED確認明細テーブルヘッダラベル群"""
-        self.ent_hostname: FwsTimelinePartEntry
-        """FwsTimelinePartEntry - ホスト名表示用非活性（readonly）パーツ"""
+        self.cmb_hostname: ttk.Combobox
+        """ttk.Combobox - ホスト名選択・入力コンボボックス"""
         self.ent_model_name: FwsTimelinePartEntry
-        """FwsTimelinePartEntry - 機種名表示用非活性（readonly）パーツ"""
+        """FwsTimelinePartEntry - 機種名入力パーツ"""
         self.lbl_checksheet: ttk.Label
         """ttk.Label - チェックシート項目見出しラベル"""
         self.txt_checksheet: fws_view_component_lib_hyperlink.FwsViewComponentLibHyperlink
@@ -2909,34 +3180,43 @@ class FwsTimelineLedCheckDeviceBlock(_FwsTimelinePrepBlockBase):
         Summary:
             機器1台分のLED確認箇所UIを構築・配置します。
         Description:
-            ホスト名（非活性）、機種名（非活性）、インデント付きのチェックシートハイパーリンク、
-            3行高さのスクロール可能なフォルダ内ファイル名一覧ウィジェット、および行追加＋開始No/終了No/LED名称/状態
-            明細テーブルを順に配置し、初期明細行を設定します。
+            ドラッグ＆削除ヘッダ、ホスト名コンボボックス（活性）、機種名エントリー（活性）、
+            インデント付きのチェックシートハイパーリンク、3行高さのスクロール可能なフォルダ内ファイル名一覧ウィジェット、
+            および行追加＋開始No/終了No/LED名称/状態明細テーブルを順に配置し、初期明細行を設定します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
         self._entries.clear()
+        self._comboboxes.clear()
         self.led_rows.clear()
         self._header_labels.clear()
         self._led_row_counter = 1
 
-        hostname: str = str(self._device_data.get("hostname", "")).strip()
-        model_name: str = str(self._device_data.get("model_name", "")).strip()
+        self._build_drag_header()
 
-        self.ent_hostname = self._create_entry(
+        initial_hostname: str = str(self._device_data.get("hostname", "")).strip()
+        model_name: str = str(self._device_data.get("model_name", "")).strip()
+        self._last_committed_key = initial_hostname
+        self._last_resolved_model_name = model_name
+        self._last_committed_model_name = model_name
+
+        self.cmb_hostname = self._create_combo(
             label="ホスト名:",
-            value=hostname,
-            is_readonly=True,
+            value=initial_hostname,
+            candidates_getter=self._get_hostname_candidates,
+            on_commit=self._on_hostname_committed,
             indent_px=0,
         )
         self.ent_model_name = self._create_entry(
             label="機種名:",
             value=model_name,
-            is_readonly=True,
             indent_px=0,
+            on_change=self._on_model_name_commit,
         )
+        self.ent_model_name.ent_input.bind("<Return>", self._on_model_name_commit)
+        self.ent_model_name.ent_input.bind("<KeyRelease>", self._on_model_name_key_release)
 
         # チェックシートフォルダハイパーリンク行（一段インデント）
         frm_checksheet: ttk.Frame = ttk.Frame(self)
@@ -2963,7 +3243,7 @@ class FwsTimelineLedCheckDeviceBlock(_FwsTimelinePrepBlockBase):
 
         # チェックシートパス解決およびファイル一覧反映
         saved_path: str = str(self._device_data.get("checksheet_path", "")).strip()
-        if not saved_path and self._checksheet_path_resolver is not None and model_name:
+        if not saved_path and model_name:
             saved_path = self._checksheet_path_resolver(model_name)
         self._apply_checksheet_path(saved_path)
 
@@ -3015,8 +3295,31 @@ class FwsTimelineLedCheckDeviceBlock(_FwsTimelinePrepBlockBase):
                         led_status=str(row_data.get("led_status", "")).strip(),
                         notify=False,
                     )
-        else:
+        if not self.led_rows:
             self.add_led_row(notify=False)
+
+    def clear_values(self) -> None:
+        """
+        Summary:
+            LED確認箇所ブロック内の全入力値・チェックシート表示をクリアし、明細行を空の1行へリセットします。
+        Description:
+            ホスト名コンボ・機種名エントリー・チェックシートリンクおよびファイル一覧を空へクリアし、
+            既存のLED確認明細行を破棄した上で空の1行を再配置します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._last_committed_key = ""
+        self._last_resolved_model_name = ""
+        self._last_committed_model_name = ""
+        self.cmb_hostname.set("")
+        self.ent_model_name.set_data("")
+        self._apply_checksheet_path("")
+        for row in list(self.led_rows):
+            row.delete(notify=False)
+        self._led_row_counter = 1
+        self.add_led_row(notify=False)
 
     def add_led_row(
         self,
@@ -3065,23 +3368,22 @@ class FwsTimelineLedCheckDeviceBlock(_FwsTimelinePrepBlockBase):
         Summary:
             機種名からチェックシートフォルダパスとファイル一覧を再解決して画面へ反映します。
         Description:
-            checksheet_path_resolver が設定されており機種名が非空の場合はパスを再解決し、
-            対象フォルダ直下のファイル名一覧を更新します。
+            現在の機種名が空文字の場合は _apply_checksheet_path("") でリンクとファイル一覧をクリアし、
+            非空の場合は checksheet_path_resolver で解決したパスを適用します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
         model_name: str = self.ent_model_name.get_data()
-        target_path: str = self._checksheet_path
-        if self._checksheet_path_resolver is not None and model_name:
-            target_path = self._checksheet_path_resolver(model_name)
+        self._last_resolved_model_name = model_name
+        target_path: str = self._checksheet_path_resolver(model_name) if model_name else ""
         self._apply_checksheet_path(target_path)
 
     def get_data(self) -> dict[str, Any]:
         """
         Summary:
-            ブロック内の表示情報および全LED確認明細行データを辞書形式で取得します。
+            ブロック内の表示・入力情報および全LED確認明細行データを辞書形式で取得します。
         Description:
             hostname、model_name、checksheet_path、および led_rows（各明細行データ辞書配列）を返却します。
         Args:
@@ -3090,7 +3392,7 @@ class FwsTimelineLedCheckDeviceBlock(_FwsTimelinePrepBlockBase):
             dict[str, Any] - LED確認箇所ブロックのデータ辞書。
         """
         return {
-            "hostname": self.ent_hostname.get_data(),
+            "hostname": str(self.cmb_hostname.get()).strip(),
             "model_name": self.ent_model_name.get_data(),
             "checksheet_path": self._checksheet_path,
             "led_rows": [row.get_data() for row in self.led_rows],
@@ -3099,31 +3401,33 @@ class FwsTimelineLedCheckDeviceBlock(_FwsTimelinePrepBlockBase):
     def set_disabled(self, is_disabled: bool) -> None:
         """
         Summary:
-            ブロック内の全ウィジェット・チェックシート操作・明細行の活性/非活性を切り替えます。
+            ブロック内の全ウィジェット・ヘッダ操作・チェックシート操作・明細行の活性/非活性を切り替えます。
         Description:
-            基底クラスのホスト名・機種名エントリー切替に加え、見出しラベル・ファイル名一覧・
-            行追加ボタン・全LED確認明細行の state を更新します。ハイパーリンク内部テキストの常時 disabled は保護します。
+            基底クラスによるコンボボックス・エントリー・ヘッダ（ハンドル/タイトル/削除ボタン）の切替に加え、
+            チェックシート見出しラベル・ファイル名一覧・行追加ボタン・テーブルヘッダ・全LED確認明細行の
+            state を更新します。ハイパーリンク内部テキストの常時 disabled は保護します。
         Args:
             is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
         Returns:
             None - 戻り値なし。
         """
         super().set_disabled(is_disabled)
-        self._is_disabled = is_disabled
-        state_val: str = "disabled" if is_disabled else "normal"
+        state_val: str = "disabled" if self._is_disabled else "normal"
         self.lbl_checksheet.configure(state=state_val)
-        self.lst_checksheet_files.set_disabled(is_disabled)
+        self.lst_checksheet_files.set_disabled(self._is_disabled)
         self.btn_add_row.configure(state=state_val)
         for lbl_hdr in self._header_labels:
             lbl_hdr.configure(state=state_val)
         for row in self.led_rows:
-            row.set_disabled(is_disabled)
+            row.set_disabled(self._is_disabled)
         fws_util_lib_style.apply_widget_theme(self)
 
     def notify_row_change(self) -> None:
         """
         Summary:
             明細行からの入力変更・削除通知を親コールバックへ伝播します。
+        Description:
+            内部の on_change コールバックを呼び出して変更を通知します。
         Args:
             なし
         Returns:
@@ -3133,10 +3437,90 @@ class FwsTimelineLedCheckDeviceBlock(_FwsTimelinePrepBlockBase):
     #endregion
 
     #region Private Methods
+    def _get_hostname_candidates(self) -> list[str]:
+        """
+        Summary:
+            左ペイン機器情報から重複除去済みのホスト名候補一覧を取得します。
+        Description:
+            device_provider() から取得した機器リストを走査し、非空の hostname を出現順・重複除去で返却します。
+        Args:
+            なし
+        Returns:
+            list[str] - ホスト名候補文字列リスト。
+        """
+        return self._get_unique_provider_values(self._device_provider, "hostname")
+
+    def _on_hostname_committed(self, hostname: str, force_autocomplete: bool) -> None:
+        """
+        Summary:
+            ホスト名確定時の機種名自動補完・チェックシート連動更新および変更通知を行います。
+        Description:
+            force_autocomplete が False かつ前回確定済みホスト名と同一の場合は何もしません。
+            左ペイン機器に一致レコードが存在する場合は対応する機種名を補完して refresh_checksheet() を実行し、
+            一致しない任意手入力の場合は機種名入力値を維持したまま変更通知を発火します。
+        Args:
+            hostname: str - 確定されたホスト名文字列。
+            force_autocomplete: bool - 同一値再選択時にも補完を実行する場合は True。
+        Returns:
+            None - 戻り値なし。
+        """
+        if not force_autocomplete and hostname == self._last_committed_key:
+            return
+        self._last_committed_key = hostname
+
+        matched_device: Mapping[str, Any] | None = self._find_provider_record(
+            self._device_provider,
+            "hostname",
+            hostname,
+        )
+        if matched_device is not None:
+            resolved_model: str = str(matched_device.get("model_name", "")).strip()
+            self.ent_model_name.set_data(resolved_model)
+            self._last_committed_model_name = resolved_model
+            self.refresh_checksheet()
+        self.on_change()
+
+    def _on_model_name_key_release(self, _event: Any = None) -> None:
+        """
+        Summary:
+            機種名エントリーのキー入力時にチェックシートリンクおよびファイル一覧を再解決します。
+        Description:
+            前回解決済み機種名と現在値が変化した場合に refresh_checksheet() を呼び出します。
+        Args:
+            _event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        """
+        current_model: str = self.ent_model_name.get_data()
+        if current_model != self._last_resolved_model_name:
+            self.refresh_checksheet()
+
+    def _on_model_name_commit(self, _event: Any = None) -> None:
+        """
+        Summary:
+            機種名確定（FocusOut / Return）時に未解決・未確定の変更がある場合のみ同期・通知を行います。
+        Description:
+            現在値が前回解決済み機種名と異なる場合のみ refresh_checksheet() でチェックシートを再解決し、
+            前回確定済み機種名と異なる場合のみ on_change() を通知して不要な再描画・重複通知を抑止します。
+        Args:
+            _event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        """
+        current_model: str = self.ent_model_name.get_data()
+        if current_model != self._last_resolved_model_name:
+            self.refresh_checksheet()
+        if current_model != self._last_committed_model_name:
+            self._last_committed_model_name = current_model
+            self.on_change()
+
     def _apply_checksheet_path(self, folder_path: str) -> None:
         """
         Summary:
             チェックシートフォルダパスをリンクおよびファイル名一覧ウィジェットへ反映します。
+        Description:
+            前後空白を除去したパスを _checksheet_path へ保持し、ハイパーリンクおよび
+            ファイル名一覧ウィジェットの表示を更新します。
         Args:
             folder_path: str - 表示・走査対象のチェックシートフォルダパス。
         Returns:
@@ -3154,6 +3538,9 @@ class FwsTimelineLedCheckDeviceBlock(_FwsTimelinePrepBlockBase):
         """
         Summary:
             チェックシートハイパーリンククリック時にフォルダ起動コールバックを呼び出します。
+        Description:
+            非活性時またはパス未設定時は何もしません。活性かつパス設定済みの場合のみ
+            _on_folder_click コールバックを呼び出して対象フォルダを開きます。
         Args:
             _target: str - リンク設定パス（未使用）。
         Returns:
@@ -3171,6 +3558,8 @@ class FwsTimelineLedCheckDeviceBlock(_FwsTimelinePrepBlockBase):
         """
         Summary:
             行追加ボタン押下時に空のLED確認明細行を1行追加します。
+        Description:
+            add_led_row(notify=True) を呼び出して新しい明細行を追加し、変更を通知します。
         Args:
             なし
         Returns:
@@ -3205,6 +3594,9 @@ class FwsTimelineLedCheckItemRow:
         """
         Summary:
             コンストラクタ。
+        Description:
+            所属する親LED確認箇所ブロック・グリッド配置行番号・各項目初期値を保持し、
+            ウィジェット参照属性を宣言します。
         Args:
             block: FwsTimelineLedCheckDeviceBlock - 所属する親LED確認箇所ブロック。
             current_row: int - 配置先グリッド行番号。
@@ -3246,6 +3638,9 @@ class FwsTimelineLedCheckItemRow:
         """
         Summary:
             明細行各ウィジェットを生成し親グリッドへ配置します。
+        Description:
+            開始No・~区切り・終了No・LED名称・状態・削除ボタンをグリッド配置し、
+            初期値の設定および確定通知イベントのバインドを行います。
         Args:
             なし
         Returns:
@@ -3302,6 +3697,10 @@ class FwsTimelineLedCheckItemRow:
         """
         Summary:
             明細行の入力値辞書を取得します。
+        Description:
+            開始No・終了No・LED名称・状態の前後空白を除去した文字列を辞書として返却します。
+        Args:
+            なし
         Returns:
             dict[str, str] - {"start_no", "end_no", "led_name", "led_status"} の辞書。
         """
@@ -3316,6 +3715,8 @@ class FwsTimelineLedCheckItemRow:
         """
         Summary:
             明細行各ウィジェットの活性/非活性を切り替えます。
+        Description:
+            is_disabled に応じて開始No・~区切り・終了No・LED名称・状態・削除ボタンの state を切り替えます。
         Args:
             is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
         Returns:
@@ -3333,6 +3734,9 @@ class FwsTimelineLedCheckItemRow:
         """
         Summary:
             明細行ウィジェットを破棄し親ブロックから自身を除外します。
+        Description:
+            保持する全ウィジェットを destroy() し、親ブロックの led_rows リストから自身を除外した上で、
+            notify が True の場合は親ブロックへ変更通知を行います。
         Args:
             notify: bool - 削除後に変更通知を発火する場合は True（デフォルト True）。
         Returns:
@@ -3355,6 +3759,8 @@ class FwsTimelineLedCheckItemRow:
         """
         Summary:
             各入力ウィジェット確定時に親ブロックへ変更通知を伝播します。
+        Description:
+            ComboboxSelected・Return・FocusOut 発火時に親ブロックの notify_row_change() を呼び出します。
         Args:
             _event: Any - Tkinterイベントオブジェクト（任意）。
         Returns:
@@ -3366,6 +3772,8 @@ class FwsTimelineLedCheckItemRow:
         """
         Summary:
             削除ボタン押下時の行削除処理を行います。
+        Description:
+            自身の delete(notify=True) を呼び出して行を破棄し、変更を通知します。
         Args:
             なし
         Returns:

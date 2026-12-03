@@ -24,7 +24,7 @@ from fws_lib.tkinter.views.logic import fws_logic_lib_event_exception_util
 #------------------------------------------------------------------------------
 # アプリケーション管理値
 #------------------------------------------------------------------------------
-APP_VERSION: str = "0.37.0.0"
+APP_VERSION: str = "0.42.0.0"
 """str - アプリケーションバージョン"""
 APP_NAME_ENGLISH: str = "fws_chat_template"
 """str - アプリケーション英語名称"""
@@ -66,66 +66,6 @@ def resolve_checksheet_folder_path(model_name: str) -> str:
     if not trimmed_model:
         return ""
     return CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE.format(model_name=trimmed_model)
-
-#------------------------------------------------------------------------------
-# 固定手順書パス・キー定数（TODO: 将来的に共通DBのKeyValueテーブルへ移行予定）
-#------------------------------------------------------------------------------
-FIXED_MANUAL_APPS_FAULT_PATH: str = (
-    "C:/Users/bell/FugashiWorkShop/tools/develop/fws_develop_python/fws_python3_13/fws_apps/tkinter/fws_chat_template/BehaviorVerification/fixed_manuals/Apps故障票起票手順書.txt"
-)
-"""str - Apps故障票起票手順書ファイルパス"""
-FIXED_MANUAL_SYS_FAULT_PATH: str = (
-    "C:/Users/bell/FugashiWorkShop/tools/develop/fws_develop_python/fws_python3_13/fws_apps/tkinter/fws_chat_template/BehaviorVerification/fixed_manuals/システム故障票起票手順書.txt"
-)
-"""str - システム故障票起票手順書ファイルパス"""
-FIXED_MANUAL_SYS_WT_PATH: str = (
-    "C:/Users/bell/FugashiWorkShop/tools/develop/fws_develop_python/fws_python3_13/fws_apps/tkinter/fws_chat_template/BehaviorVerification/fixed_manuals/システムWT起票手順書.txt"
-)
-"""str - システムWT起票手順書ファイルパス"""
-FIXED_MANUAL_ONSITE_ARRANGE_PATH: str = (
-    "C:/Users/bell/FugashiWorkShop/tools/develop/fws_develop_python/fws_python3_13/fws_apps/tkinter/fws_chat_template/BehaviorVerification/fixed_manuals/オンサイト手配手順書.txt"
-)
-"""str - オンサイト手配手順書ファイルパス"""
-
-KEY_MANUAL_APPS_FAULT: str = "MANUAL_APPS_FAULT"
-"""str - Apps故障票起票手順書キー"""
-KEY_MANUAL_SYS_FAULT: str = "MANUAL_SYS_FAULT"
-"""str - システム故障票起票手順書キー"""
-KEY_MANUAL_SYS_WT: str = "MANUAL_SYS_WT"
-"""str - システムWT起票手順書キー"""
-KEY_MANUAL_ONSITE_ARRANGE: str = "MANUAL_ONSITE_ARRANGE"
-"""str - オンサイト手配手順書キー"""
-
-FIXED_VALUES: dict[str, str] = {
-    KEY_MANUAL_APPS_FAULT: FIXED_MANUAL_APPS_FAULT_PATH,
-    KEY_MANUAL_SYS_FAULT: FIXED_MANUAL_SYS_FAULT_PATH,
-    KEY_MANUAL_SYS_WT: FIXED_MANUAL_SYS_WT_PATH,
-    KEY_MANUAL_ONSITE_ARRANGE: FIXED_MANUAL_ONSITE_ARRANGE_PATH,
-}
-"""dict[str, str] - 固定値キー・設定値対応辞書"""
-
-
-def get_fixed_value(fixed_key: str) -> str:
-    """
-    Summary:
-        固定値キーに対応する設定値を取得します。
-    Description:
-        TODO: 将来的に共通DBのKeyValueテーブルへ移行予定。
-        FIXED_VALUES から指定キーに対応する値を取得し、未登録キーの場合は fixed_key をそのまま返却します。
-    Args:
-        fixed_key: str - 解決対象の固定値キー。
-    Returns:
-        str - 対応する設定値文字列。
-    """
-    return FIXED_VALUES.get(fixed_key, fixed_key)
-
-#------------------------------------------------------------------------------
-# 時系列並び替え種別定数
-#------------------------------------------------------------------------------
-TIMELINE_SORT_ORDER_CHRONOLOGICAL: str = "時系列順"
-"""str - 時系列並び替え種別（時系列順）"""
-TIMELINE_SORT_ORDER_CATEGORY: str = "作業分類順"
-"""str - 時系列並び替え種別（作業分類順）"""
 
 
 def initialize_application(project_dir: Path, app_dir: Path) -> None:
@@ -543,8 +483,6 @@ MSG_INFO_TASK_UNCOMPLETED: str = "I004"
 """str - タスク作業完了解除メッセージID"""
 MSG_INFO_UNLOCKED_AND_CLEARED: str = "I005"
 """str - ロック解除・クリア完了メッセージID"""
-MSG_INFO_TIMELINE_REFRESHED: str = "I006"
-"""str - 時系列リフレッシュ完了メッセージID"""
 MSG_INFO_COLOR_MODE_SWITCHED: str = "I007"
 """str - 設定切替完了メッセージID"""
 MSG_INFO_CANDIDATES_FILTERED: str = "I008"
@@ -604,11 +542,6 @@ MSG_PARAM_LIGHT_MODE: str = "P013"
 """str - 埋め込み語句ID（ライトモード）"""
 MSG_PARAM_TIMELINE_CARD_ORDER: str = "P014"
 """str - 埋め込み語句ID（時系列カードの並び順）"""
-
-MSG_MEMO_START_REPORT: str = "M001"
-"""str - メモ転記文言ID（工程開始連絡）"""
-MSG_MEMO_END_REPORT: str = "M002"
-"""str - メモ転記文言ID（工程完了連絡）"""
 
 def _setup_messages() -> None:
     """

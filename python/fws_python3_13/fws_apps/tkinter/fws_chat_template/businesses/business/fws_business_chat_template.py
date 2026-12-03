@@ -501,7 +501,6 @@ class FwsBusinessChatTemplate:
         ticket_number: str,
         prefecture: str,
         building_name: str,
-        sort_order: str = fws_const_chat_template.TIMELINE_SORT_ORDER_CHRONOLOGICAL,
     ) -> list[fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask]:
         """
         Summary:
@@ -513,7 +512,6 @@ class FwsBusinessChatTemplate:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
             building_name: str - 物件名。
-            sort_order: str - 並び替え種別（デフォルト: TIMELINE_SORT_ORDER_CHRONOLOGICAL）。
         Returns:
             list[fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask] - 時系列タスクエンティティのリスト。
         """
@@ -521,7 +519,6 @@ class FwsBusinessChatTemplate:
             ticket_number,
             prefecture,
             building_name,
-            sort_order=sort_order,
         )
 
     def add_timeline_task(
@@ -568,7 +565,6 @@ class FwsBusinessChatTemplate:
             ticket_number,
             prefecture,
             building_name,
-            sort_order=fws_const_chat_template.TIMELINE_SORT_ORDER_CHRONOLOGICAL,
         )
         db_item_numbers: list[int] = [t.item_number for t in existing_tasks]
         if ordered_item_numbers:

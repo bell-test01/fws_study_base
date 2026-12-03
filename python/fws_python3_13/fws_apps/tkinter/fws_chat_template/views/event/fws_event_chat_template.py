@@ -64,9 +64,6 @@ class FwsEventChatTemplate:
         self._is_key_locked: bool = False
         """bool - チケットキー確定・ロック状態フラグ"""
 
-        self._is_refreshing_timeline: bool = False
-        """bool - 時系列リフレッシュ実行中フラグ（再入防止用）"""
-
         self._work_folder_candidates: list[str] = []
         """list[str] - 現在のチケット番号に一致する作業フォルダ候補リスト"""
 
@@ -155,16 +152,13 @@ class FwsEventChatTemplate:
 
         # 時系列ブロックイベント
         self._fws_view_chat_template_obj.blk_timeline.set_callbacks(
-            on_refresh_sort=self.btn_refresh_sort_click,
             on_delete=self._on_card_deleted,
             on_state_change=self._on_card_state_change,
             on_memo_change=self._on_memo_changed,
             on_complete_change=self._on_card_complete_changed,
             on_reorder=self._on_cards_reordered,
             device_provider=self._get_device_records,
-            planned_part_provider=self._get_planned_parts_records,
             onsite_spare_provider=self._fws_view_chat_template_obj.tbl_onsite_spare.get_data,
-            device_docs_provider=self._get_device_docs,
             on_folder_click=self.txt_device_folder_click,
             on_file_double_click=self.trv_checksheet_files_double_click,
             building_name_provider=self._get_building_name,
@@ -342,23 +336,12 @@ class FwsEventChatTemplate:
         category_name: str = task_info.get("category_name", "")
         task_name: str = task_info.get("task_name", "")
 
-        selected_card:fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard | None = self._fws_view_chat_template_obj.blk_timeline.selected_card
-        sort_order: str = self._fws_view_chat_template_obj.blk_timeline.get_sort_order()
-        ordered_item_numbers: list[int] | None = (
-            self._fws_view_chat_template_obj.blk_timeline.get_ordered_item_numbers()
-            if (
-                selected_card is not None
-                or sort_order == fws_const_chat_template.TIMELINE_SORT_ORDER_CHRONOLOGICAL
-            )
-            else None
+        selected_card: fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard | None = (
+            self._fws_view_chat_template_obj.blk_timeline.selected_card
         )
-        if (
-            selected_card is not None
-            and sort_order == fws_const_chat_template.TIMELINE_SORT_ORDER_CATEGORY
-        ):
-            self._fws_view_chat_template_obj.blk_timeline.cmb_sort_order.set(
-                fws_const_chat_template.TIMELINE_SORT_ORDER_CHRONOLOGICAL
-            )
+        ordered_item_numbers: list[int] = (
+            self._fws_view_chat_template_obj.blk_timeline.get_ordered_item_numbers()
+        )
 
         insert_after_item_number: int | None = (
             selected_card.item_number if selected_card is not None else None
@@ -711,63 +694,6 @@ class FwsEventChatTemplate:
                 [fws_const_chat_template.MSG_PARAM_WINMERGE],
             )
         )
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def btn_refresh_sort_click(self) -> None:
-        """
-        Summary:
-            時系列ソートリフレッシュボタン押下時のイベント処理を行います。
-        Description:
-            再入実行を防止しつつチケットキーの確定・ロック状態を検証し、
-            入力中要素のFocusOut保存を確定させた上で状態整合性を再検証し、
-            選択された並び替え条件に基づきDBから最新時系列タスク一覧を再取得して再描画します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            リフレッシュボタンクリック - 入力中の変更が確定され、選択された並び替え順で時系列タスクカードが再描画される。
-        """
-        if self._is_refreshing_timeline:
-            return
-
-        ticket_number, prefecture, building_name = self._get_ticket_keys()
-        if not (ticket_number and prefecture and building_name) or not self._is_key_locked:
-            self._set_status_msg(
-                fws_const_chat_template.get_message(
-                    fws_const_chat_template.MSG_WARN_NOT_LOCKED,
-                    [fws_const_chat_template.MSG_PARAM_TICKET],
-                )
-            )
-            return
-
-        try:
-            self._is_refreshing_timeline = True
-            self._fws_view_chat_template_obj.blk_timeline.flush_focus()
-            try:
-                if not self._fws_view_chat_template_obj.winfo_exists():
-                    return
-            except tk.TclError:
-                return
-            if not self._is_key_locked or self._get_ticket_keys() != (ticket_number, prefecture, building_name):
-                return
-
-            sort_order: str = self._fws_view_chat_template_obj.blk_timeline.get_sort_order()
-            timeline_data: list[dict[str, Any]] = self._fws_logic_chat_template_obj.get_ticket_timeline(
-                ticket_number=ticket_number,
-                prefecture=prefecture,
-                building_name=building_name,
-                sort_order=sort_order,
-            )
-            self._fws_view_chat_template_obj.blk_timeline.set_cards_data(timeline_data)
-            self._set_status_msg(
-                fws_const_chat_template.get_message(
-                    fws_const_chat_template.MSG_INFO_TIMELINE_REFRESHED,
-                    [sort_order],
-                )
-            )
-        finally:
-            self._is_refreshing_timeline = False
 
     @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
     def win_main_close(self) -> None:
@@ -1168,7 +1094,6 @@ class FwsEventChatTemplate:
             ticket_number=ticket_number,
             prefecture=prefecture,
             building_name=building_name,
-            sort_order=self._fws_view_chat_template_obj.blk_timeline.get_sort_order(),
         )
 
         self._fws_view_chat_template_obj.blk_desc.set_text(ticket_data["description"])
@@ -1341,8 +1266,8 @@ class FwsEventChatTemplate:
         Summary:
             時系列タスクカードのドラッグ＆ドロップ並び替え完了時の永続化処理を行います。
         Description:
-            チケットキーが確定している場合、現在の並び替え種別が作業分類順であれば時系列順へ自動切替し、
-            Logic層経由で時系列タスクの表示順序（display_order）をDBへ保存してステータスバーを更新します。
+            チケットキーが確定している場合、Logic層経由で時系列タスクの表示順序（display_order）を
+            DBへ保存してステータスバーを更新します。
         Args:
             ordered_item_numbers: list[int] - 並び替え後の item_number リスト。
         Returns:
@@ -1351,14 +1276,6 @@ class FwsEventChatTemplate:
         ticket_number, prefecture, building_name = self._get_ticket_keys()
         if not (ticket_number and prefecture and building_name):
             return
-
-        if (
-            self._fws_view_chat_template_obj.blk_timeline.get_sort_order()
-            == fws_const_chat_template.TIMELINE_SORT_ORDER_CATEGORY
-        ):
-            self._fws_view_chat_template_obj.blk_timeline.cmb_sort_order.set(
-                fws_const_chat_template.TIMELINE_SORT_ORDER_CHRONOLOGICAL
-            )
 
         self._fws_logic_chat_template_obj.reorder_timeline_tasks(
             ticket_number=ticket_number,
@@ -1494,6 +1411,8 @@ class FwsEventChatTemplate:
         """
         Summary:
             画面上の現在選択・入力中ビル名を取得します。
+        Description:
+            cmb_building_name の現在入力文字列から前後空白を除去して返却します。
         Args:
             なし
         Returns:

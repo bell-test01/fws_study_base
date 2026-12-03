@@ -66,28 +66,22 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
         ticket_number: str,
         prefecture: str,
         building_name: str,
-        sort_order: str = fws_const_chat_template.TIMELINE_SORT_ORDER_CHRONOLOGICAL,
     ) -> list[fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask]:
         """
         Summary:
             指定された複合キーの最新有効リビジョンに属する時系列タスク一覧を取得します。
         Description:
-            ticket_timeline_tasks、ticket_timeline_task_memos、ticket_timeline_task_items、
-            および fws_mst_r.mst_task_templates から指定キーかつ有効（is_deleted = 0）な最大 revision のレコードを取得し、
-            集約済み Entity リストへマッピングして返却します。存在しない場合は空リストを返却します。
+            ticket_timeline_tasks、ticket_timeline_task_memos、および ticket_timeline_task_items から
+            指定キーかつ有効（is_deleted = 0）な最大 revision のレコードを display_order 昇順・
+            item_number 昇順で取得し、集約済み Entity リストへマッピングして返却します。
+            存在しない場合は空リストを返却します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
             building_name: str - 物件名。
-            sort_order: str - 並び替え種別（デフォルト: TIMELINE_SORT_ORDER_CHRONOLOGICAL）。
         Returns:
             list[fws_entity_chat_template_ticket_timeline_task.FwsEntityChatTemplateTicketTimelineTask] - 時系列タスクエンティティのリスト。
         """
-        order_by_clause: str = (
-            "ORDER BY COALESCE(mst.sort_order, 999999) ASC, t.display_order ASC, t.item_number ASC"
-            if sort_order == fws_const_chat_template.TIMELINE_SORT_ORDER_CATEGORY
-            else "ORDER BY t.display_order ASC, t.item_number ASC"
-        )
         task_sql: str = (
             "SELECT"
             "   t.ticket_number"
@@ -107,8 +101,6 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
             "   ,t.updated_at "
             "FROM"
             "   ticket_timeline_tasks t "
-            "   LEFT JOIN fws_mst_r.mst_task_templates mst"
-            "       ON t.task_template_id = mst.task_template_id "
             "   LEFT JOIN ticket_timeline_task_memos m"
             "       ON t.ticket_number = m.ticket_number"
             "       AND t.prefecture = m.prefecture"
@@ -128,7 +120,9 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
             "         AND building_name = ?"
             "         AND is_deleted = 0"
             "   ) "
-            f"{order_by_clause}"
+            "ORDER BY"
+            "   t.display_order ASC"
+            "   ,t.item_number ASC"
         )
         item_sql: str = (
             "SELECT"

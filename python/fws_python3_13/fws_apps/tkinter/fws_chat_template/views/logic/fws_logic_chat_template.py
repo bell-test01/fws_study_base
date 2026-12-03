@@ -413,19 +413,17 @@ class FwsLogicChatTemplate:
         ticket_number: str,
         prefecture: str,
         building_name: str,
-        sort_order: str = fws_const_chat_template.TIMELINE_SORT_ORDER_CHRONOLOGICAL,
     ) -> list[dict[str, Any]]:
         """
         Summary:
             指定された複合キーの最新有効リビジョンに属する時系列タスク一覧を取得します。
         Description:
-            Business層経由で指定された並び替え種別（sort_order）に応じた時系列タスク Entity リストを取得し、
+            Business層経由で表示順（display_order 昇順, item_number 昇順）の時系列タスク Entity リストを取得し、
             UI表示用辞書リストへ変換して返却します。
         Args:
             ticket_number: str - チケット管理番号。
             prefecture: str - 都道府県。
             building_name: str - 物件名。
-            sort_order: str - 並び替え種別（デフォルト: TIMELINE_SORT_ORDER_CHRONOLOGICAL）。
         Returns:
             list[dict[str, Any]] - 時系列タスクカード情報の辞書リスト。
         """
@@ -435,7 +433,6 @@ class FwsLogicChatTemplate:
             ticket_number=ticket_number,
             prefecture=prefecture,
             building_name=building_name,
-            sort_order=sort_order,
         )
         return [
             {

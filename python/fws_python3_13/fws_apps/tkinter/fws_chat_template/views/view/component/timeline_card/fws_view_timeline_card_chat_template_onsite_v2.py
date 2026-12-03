@@ -2,10 +2,8 @@
 Summary:
     現地対応_v2（T0013）タスクカード本体モジュール。
 Description:
-    T0013「現地対応_v2」タスクカード用の本体クラスを定義します。
-    事前準備セクション（見出しスキップ、事前LED確認要否チェック、連動表示される複数行ホスト名・機種名選択テーブル、
-    作業内容生成ボタン、生成された現行機確認・予備機確認ブロック群、および報告内容生成ボタン・報告テキスト）を
-    構築・状態管理します。
+    T0013「現地対応_v2」タスクカード用の本体クラス（FwsViewTimelineCardChatTemplateOnsiteV2）および
+    各セクションクラス（入局連絡・事前打ち合わせ・事前準備・作業開始・作業完了・作業工程ブロック）を定義します。
     生成連鎖: TimelineBlock.add_card ➔ TimelineCard.build_ui ➔ create_timeline_card_body ➔ 各カード.build_ui
 Attachment:
     docs_fws_chat_template/implementation_plan.md
@@ -36,10 +34,9 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
     Summary:
         現地対応_v2（T0013）タスクカード本体クラス。
     Description:
-        FwsViewTimelineCardChatTemplateBase を継承した段階開発用のカード本体クラスです。
-        事前準備（onsite_prep）セクションの見出しスキップ、事前LED確認要否チェックボックス、
-        連動表示される事前LED確認対象機器テーブル、作業内容生成ボタン、現行機・予備機確認ブロック群、
-        および報告内容生成ボタン・報告テキストエリアを構築・状態管理します。
+        FwsViewTimelineCardChatTemplateBase を継承し、入局連絡（onsite_entry）、
+        事前打ち合わせ（onsite_pre_meeting）、事前準備（onsite_prep）、
+        作業開始（onsite_work）、作業完了（onsite_complete）の5セクションを構築・集約管理します。
     """
 
     #region Constructor
@@ -54,7 +51,7 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
         Summary:
             コンストラクタ。
         Description:
-            基底クラスを初期化し、状態データ辞書・項目コンテキストおよび動的部品参照を保持します。
+            基底クラスを初期化し、各セクションインスタンス参照属性を宣言します。
             ウィジェットの生成・配置は build_ui() で行います。
         Args:
             master: tk.Widget - 親ウィジェット。
@@ -65,66 +62,16 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
             None - 戻り値なし。
         """
         super().__init__(master, state_data=state_data, item_context=item_context, **kwargs)
-        self._is_prep_generated: bool = False
-        """bool - 事前準備作業内容生成済みフラグ"""
-        self._is_led_generated: bool = False
-        """bool - LED確認箇所生成済みフラグ"""
-        self._frm_entry_report_bar: ttk.Frame
-        """ttk.Frame - 入局連絡報告内容生成ボタン配置バーフレーム"""
-        self._btn_entry_report_generate: ttk.Button
-        """ttk.Button - 入局連絡報告内容生成ボタン"""
-        self.part_entry_report_text: fws_view_timeline_card_chat_template_parts.FwsTimelinePartText
-        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartText - 入局連絡報告内容テキストパーツ"""
-        self.chk_entry_report_done: fws_view_timeline_card_chat_template_parts.FwsTimelinePartMemoCheck
-        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartMemoCheck - 入局連絡報告完了メモ転記チェックボックス"""
-        self._frm_prep_generate_bar: ttk.Frame
-        """ttk.Frame - 事前準備作業内容生成ボタン配置バーフレーム"""
-        self._btn_prep_generate: ttk.Button
-        """ttk.Button - 事前準備作業内容生成ボタン"""
-        self._frm_prep_generated: ttk.Frame
-        """ttk.Frame - 事前準備生成後表示エリアコンテナフレーム"""
-        self.part_prep_devices: fws_view_timeline_card_chat_template_parts.FwsTimelinePartPrepDeviceList
-        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartPrepDeviceList - 生成済み機器明細ブロックリスト"""
-        self.part_prep_spares: fws_view_timeline_card_chat_template_parts.FwsTimelinePartPrepSpareList
-        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartPrepSpareList - 生成済み予備品明細ブロックリスト"""
-        self._frm_prep_report_bar: ttk.Frame
-        """ttk.Frame - 対象機器情報の報告内容生成ボタン配置バーフレーム"""
-        self._btn_prep_report_generate: ttk.Button
-        """ttk.Button - 対象機器情報の報告内容生成ボタン"""
-        self._frm_prep_report: ttk.Frame
-        """ttk.Frame - 対象機器情報の報告内容テキスト表示エリアコンテナフレーム"""
-        self.part_prep_report_text: fws_view_timeline_card_chat_template_parts.FwsTimelinePartText
-        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartText - 事前準備報告内容テキストパーツ"""
-        self.chk_prep_report_done: fws_view_timeline_card_chat_template_parts.FwsTimelinePartMemoCheck
-        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartMemoCheck - 事前準備報告完了メモ転記チェックボックス"""
-        self._frm_prep_led_area: ttk.Frame
-        """ttk.Frame - 事前LED確認エリアコンテナフレーム"""
-        self.tbl_led_devices: fws_view_timeline_card_chat_template_parts.FwsTimelinePartLedDeviceTable
-        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartLedDeviceTable - 事前LED確認対象機器複数行テーブル"""
-        self._frm_led_generate_bar: ttk.Frame
-        """ttk.Frame - LED確認箇所生成ボタン配置バーフレーム"""
-        self._btn_led_generate: ttk.Button
-        """ttk.Button - LED確認箇所生成ボタン"""
-        self._frm_led_generated: ttk.Frame
-        """ttk.Frame - LED確認箇所生成後表示エリアコンテナフレーム"""
-        self.part_led_check_devices: fws_view_timeline_card_chat_template_parts.FwsTimelinePartLedCheckDeviceList
-        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartLedCheckDeviceList - 生成済みLED確認箇所ブロックリスト"""
-        self._frm_led_report_bar: ttk.Frame
-        """ttk.Frame - LED情報報告内容生成ボタン配置バーフレーム"""
-        self._btn_led_report_generate: ttk.Button
-        """ttk.Button - LED情報報告内容生成ボタン"""
-        self._frm_led_report: ttk.Frame
-        """ttk.Frame - LED情報報告内容テキスト表示エリアコンテナフレーム"""
-        self.part_led_report_text: fws_view_timeline_card_chat_template_parts.FwsTimelinePartText
-        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartText - LED情報報告内容テキストパーツ"""
-        self.part_work_blocks: fws_view_timeline_card_chat_template_parts.FwsTimelinePartBlockList
-        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartBlockList - 作業開始工程ブロックリストパーツ"""
-        self._frm_add_work_block_bar: ttk.Frame
-        """ttk.Frame - 次の作業工程生成ボタン配置バーフレーム"""
-        self._btn_add_work_block: ttk.Button
-        """ttk.Button - 次の作業工程を生成するボタン"""
-        self.chk_all_work_done: fws_view_timeline_card_chat_template_parts.FwsTimelinePartMemoCheck
-        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartMemoCheck - 全行程作業完了報告メモ転記チェックボックス"""
+        self.sec_entry: FwsTimelineOnsiteV2EntrySection
+        """FwsTimelineOnsiteV2EntrySection - 入局連絡セクション"""
+        self.sec_pre_meeting: FwsTimelineOnsiteV2PreMeetingSection
+        """FwsTimelineOnsiteV2PreMeetingSection - 事前打ち合わせセクション"""
+        self.sec_prep: FwsTimelineOnsiteV2PrepSection
+        """FwsTimelineOnsiteV2PrepSection - 事前準備セクション"""
+        self.sec_work: FwsTimelineOnsiteV2WorkSection
+        """FwsTimelineOnsiteV2WorkSection - 作業開始セクション"""
+        self.sec_complete: FwsTimelineOnsiteV2CompleteSection
+        """FwsTimelineOnsiteV2CompleteSection - 作業完了セクション"""
     #endregion
 
     #region Public Methods
@@ -133,56 +80,139 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
         Summary:
             現地対応_v2カードのUIを構築・配置します。
         Description:
-            入局連絡セクション（onsite_entry）、事前準備セクション（onsite_prep）、および
-            作業開始セクション（onsite_work）をこの順で構築・配置し、保存済み状態の復元と表示連動を適用します。
+            入局連絡セクション（onsite_entry）、事前打ち合わせセクション（onsite_pre_meeting）、
+            事前準備セクション（onsite_prep）、作業開始セクション（onsite_work）、
+            および作業完了セクション（onsite_complete）をこの順で構築・登録・状態復元します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        self._build_onsite_entry_section()
-        self._build_onsite_prep_section()
-        self._build_onsite_work_section()
+        self.sec_entry = FwsTimelineOnsiteV2EntrySection(
+            self,
+            item_context=self._item_context,
+            on_change=partial(self._handle_section_change, "onsite_entry"),
+        )
+        self._add_section(self.sec_entry)
 
-    def refresh_dynamic_parts(self) -> None:
+        self.sec_pre_meeting = FwsTimelineOnsiteV2PreMeetingSection(
+            self,
+            item_context=self._item_context,
+            on_change=partial(self._handle_section_change, "onsite_pre_meeting"),
+        )
+        self._add_section(self.sec_pre_meeting)
+
+        self.sec_prep = FwsTimelineOnsiteV2PrepSection(
+            self,
+            item_context=self._item_context,
+            on_change=partial(self._handle_section_change, "onsite_prep"),
+        )
+        self._add_section(self.sec_prep)
+
+        self.sec_work = FwsTimelineOnsiteV2WorkSection(
+            self,
+            item_context=self._item_context,
+            on_change=partial(self._handle_section_change, "onsite_work"),
+        )
+        self._add_section(self.sec_work)
+
+        self.sec_complete = FwsTimelineOnsiteV2CompleteSection(
+            self,
+            item_context=self._item_context,
+            on_change=partial(self._handle_section_change, "onsite_complete"),
+        )
+        self._add_section(self.sec_complete)
+    #endregion
+
+
+class FwsTimelineOnsiteV2EntrySection(
+    fws_view_timeline_card_chat_template_base.FwsViewTimelineCardChatTemplateSectionBase
+):
+    """
+    Summary:
+        現地対応_v2（T0013）入局連絡セクションクラス。
+    Description:
+        FwsViewTimelineCardChatTemplateSectionBase を継承し、宿舎前到着・入局チェック、
+        「報告内容生成:入局連絡」ボタン、報告内容複数行テキスト、および下端の入局連絡報告完了チェックを管理します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        master: tk.Widget,
+        item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext,
+        on_change: Callable[[], None],
+        **kwargs: Any,
+    ) -> None:
         """
         Summary:
-            左ペイン機器情報変更時にホスト名候補・機種名表示・チェックシート表示を最新化します。
+            コンストラクタ。
         Description:
-            tbl_led_devices の refresh_from_devices() と part_led_check_devices の refresh_checksheets() を
-            呼び出して表示を同期し、現在テーマを適用します。
+            入局連絡セクションの共通定義で基底クラスを初期化し、固有ウィジェット参照属性を宣言します。
         Args:
-            なし
+            master: tk.Widget - 親ウィジェット。
+            item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext - 外部プロバイダおよびコールバック束。
+            on_change: Callable[[], None] - セクション変更通知コールバック。
+            **kwargs: Any - 基底クラスへ渡す追加引数。
         Returns:
             None - 戻り値なし。
         """
-        self.tbl_led_devices.refresh_from_devices()
-        self.part_led_check_devices.refresh_checksheets()
-        fws_util_lib_style.apply_widget_theme(self)
+        super().__init__(
+            master,
+            section_key="onsite_entry",
+            title="入局連絡",
+            done_part_key="is_entry_report_done",
+            done_label="入局連絡報告を完了した。",
+            done_memo_template="[時刻] 入局完了",
+            item_context=item_context,
+            on_change=on_change,
+            **kwargs,
+        )
+        self.chk_arrived_lodging: fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck - 宿舎前到着チェックボックス"""
+        self.chk_entered_building: fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck - 入局チェックボックス"""
+        self._frm_entry_report_bar: ttk.Frame
+        """ttk.Frame - 入局連絡報告内容生成ボタン配置バーフレーム"""
+        self._btn_entry_report_generate: ttk.Button
+        """ttk.Button - 入局連絡報告内容生成ボタン"""
+        self.part_entry_report_text: fws_view_timeline_card_chat_template_parts.FwsTimelinePartText
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartText - 入局連絡報告内容テキストパーツ"""
     #endregion
 
     #region Private Methods
-    def _build_onsite_entry_section(self) -> None:
+    def _build_content(self, frm_content: ttk.Frame) -> None:
         """
         Summary:
-            入局連絡セクション（onsite_entry）を構築・配置します。
+            入局連絡セクションの中段コンテンツ領域を構築・配置します。
         Description:
-            「入局連絡」見出しスキップ、「宿舎前到着した？」チェックボックス、「入局した？」チェックボックス、
-            「報告内容生成:入局連絡」ボタン、報告内容複数行テキスト、および「入局連絡報告を完了した。」メモ転記
-            チェックボックスを配置し、保存済み状態復元およびスキップ連動を適用します。
+            宿舎前到着・入局のチェックボックス、「報告内容生成:入局連絡」ボタン、および
+            入局連絡報告テキストパーツを生成・配置し、非活性連動と状態保存対象へ登録します。
         Args:
-            なし
+            frm_content: ttk.Frame - インデント済み中段コンテンツ配置フレーム。
         Returns:
             None - 戻り値なし。
         """
-        sec_entry: str = "onsite_entry"
-        frm_sec: ttk.Frame = self._create_section(sec_entry)
-        self._add_header_skip(sec_entry, "is_skip", "入局連絡")
-        self._add_checkbox(sec_entry, "arrived_lodging", "宿舎前到着した？")
-        self._add_checkbox(sec_entry, "entered_building", "入局した？")
+        self.chk_arrived_lodging = fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck(
+            frm_content,
+            text="宿舎前到着した？",
+            on_change=self._notify_change,
+        )
+        self.chk_arrived_lodging.build_ui()
+        self.chk_arrived_lodging.pack(anchor=tk.W, pady=(0, 2))
+        self._register_content_part("arrived_lodging", self.chk_arrived_lodging)
 
-        self._frm_entry_report_bar = ttk.Frame(frm_sec)
-        self._frm_entry_report_bar.pack(fill=tk.X, padx=(30, 0), pady=(2, 2))
+        self.chk_entered_building = fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck(
+            frm_content,
+            text="入局した？",
+            on_change=self._notify_change,
+        )
+        self.chk_entered_building.build_ui()
+        self.chk_entered_building.pack(anchor=tk.W, pady=(0, 2))
+        self._register_content_part("entered_building", self.chk_entered_building)
+
+        self._frm_entry_report_bar = ttk.Frame(frm_content)
+        self._frm_entry_report_bar.pack(fill=tk.X, padx=(self.INDENT_PX, 0), pady=(2, 2))
         self._btn_entry_report_generate = ttk.Button(
             self._frm_entry_report_bar,
             text="報告内容生成:入局連絡",
@@ -190,89 +220,334 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
         )
         self._btn_entry_report_generate.pack(side=tk.LEFT)
 
-        self.part_entry_report_text = self._add_text(
-            sec_entry,
-            "entry_report_text",
-            default_value="",
+        self.part_entry_report_text = fws_view_timeline_card_chat_template_parts.FwsTimelinePartText(
+            frm_content,
+            on_change=self._notify_change,
             height=4,
         )
-        self.chk_entry_report_done = self._add_checkbox(  # type: ignore[assignment]
-            sec_entry,
-            "is_entry_report_done",
-            "入局連絡報告を完了した。",
-            memo_template="[時刻] 入局完了",
+        self.part_entry_report_text.build_ui()
+        self.part_entry_report_text.pack(
+            fill=tk.X,
+            expand=True,
+            padx=(self.INDENT_PX, 0),
+            pady=(0, 4),
         )
-        self._finalize_section(sec_entry)
+        self._register_content_part("entry_report_text", self.part_entry_report_text)
 
-    def _build_onsite_prep_section(self) -> None:
+    def _on_entry_report_generate_click(self) -> None:
         """
         Summary:
-            事前準備セクション（onsite_prep）を構築・配置します。
+            報告内容生成:入局連絡ボタン押下時に入局連絡報告テキストを上書き生成・保存します。
         Description:
-            「事前準備」見出しスキップ、「事前LED確認が必要？」チェックボックス、「作業内容生成」ボタン、
-            生成済み現行機・予備機確認ブロック群、「報告内容生成:対象機器情報」ボタン・報告内容テキスト、
-            事前LED確認エリア（ホスト名・機種名テーブル、LED確認箇所生成ボタン、LED確認箇所ブロック群、
-            「報告内容生成:LED情報」ボタン・報告内容テキスト）、および「事前準備報告を完了した」チェックボックスを
-            配置し、保存済み状態の復元と表示連動を適用します。
+            _build_entry_report_text() で組み立てた文面を part_entry_report_text へ設定し、
+            テーマを再適用した上で _notify_change() により即時保存を通知します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        sec_prep: str = "onsite_prep"
-        frm_sec: ttk.Frame = self._create_section(sec_prep)
-        self._add_header_skip(sec_prep, "is_skip", "事前準備")
-        self._add_checkbox(sec_prep, "need_led", "事前LED確認が必要？")
+        report_text: str = self._build_entry_report_text()
+        self.part_entry_report_text.set_data(report_text)
+        fws_util_lib_style.apply_widget_theme(self)
+        self._notify_change()
 
-        self._frm_prep_generate_bar = ttk.Frame(frm_sec)
-        self._frm_prep_generate_bar.pack(fill=tk.X, padx=(15, 0), pady=(2, 2))
+    def _build_entry_report_text(self) -> str:
+        """
+        Summary:
+            宿舎前到着・入局チェック状態と左ペインビル名から入局連絡報告テキストを組み立てます。
+        Description:
+            chk_arrived_lodging・chk_entered_building のチェック状態と building_name_provider() の取得結果から
+            3パターンの入局連絡定型文を生成し、両方未チェック時は空文字列を返却します。
+        Args:
+            なし
+        Returns:
+            str - 整形済み入局連絡報告テキスト。
+        """
+        arrived_lodging: bool = bool(self.chk_arrived_lodging.get_data())
+        entered_building: bool = bool(self.chk_entered_building.get_data())
+        building_name: str = self._item_context.providers.building_name_provider().strip()
+
+        if arrived_lodging and entered_building:
+            return f"【宿舎前到着/入局完了】\n{building_name}に入局しました。"
+        if arrived_lodging:
+            return f"【宿舎前到着】\n{building_name}の宿舎前に到着しました。"
+        if entered_building:
+            return f"【入局完了】\n{building_name}に入局しました。"
+        return ""
+    #endregion
+
+
+class FwsTimelineOnsiteV2PreMeetingSection(
+    fws_view_timeline_card_chat_template_base.FwsViewTimelineCardChatTemplateSectionBase
+):
+    """
+    Summary:
+        現地対応_v2（T0013）事前打ち合わせセクションクラス。
+    Description:
+        FwsViewTimelineCardChatTemplateSectionBase を継承し、入局者変更有無、当日工程確認、
+        マーキング／マスキング完了の各チェック項目、および下端の事前打ち合わせ完了チェックを管理します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        master: tk.Widget,
+        item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext,
+        on_change: Callable[[], None],
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            事前打ち合わせセクションの共通定義で基底クラスを初期化し、固有チェックボックス参照属性を宣言します。
+        Args:
+            master: tk.Widget - 親ウィジェット。
+            item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext - 外部プロバイダおよびコールバック束。
+            on_change: Callable[[], None] - セクション変更通知コールバック。
+            **kwargs: Any - 基底クラスへ渡す追加引数。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(
+            master,
+            section_key="onsite_pre_meeting",
+            title="事前打ち合わせ",
+            done_part_key="is_pre_meeting_done",
+            done_label="事前打ち合わせを完了した。",
+            done_memo_template="",
+            item_context=item_context,
+            on_change=on_change,
+            **kwargs,
+        )
+        self.chk_no_entrant_change: fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck - 入局者変更無し確認チェックボックス"""
+        self.chk_confirmed_schedule: fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck - 当日工程確認チェックボックス"""
+        self.chk_marking_masking_done: fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck - マーキング／マスキング完了確認チェックボックス"""
+    #endregion
+
+    #region Private Methods
+    def _build_content(self, frm_content: ttk.Frame) -> None:
+        """
+        Summary:
+            事前打ち合わせセクションの中段コンテンツ領域を構築・配置します。
+        Description:
+            入局者変更有無・当日工程確認・マーキング／マスキング完了のチェックボックスを順に生成・配置し、
+            非活性連動と状態保存対象へ登録します。
+        Args:
+            frm_content: ttk.Frame - インデント済み中段コンテンツ配置フレーム。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.chk_no_entrant_change = fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck(
+            frm_content,
+            text="入局者の変更は無し？",
+            on_change=self._notify_change,
+        )
+        self.chk_no_entrant_change.build_ui()
+        self.chk_no_entrant_change.pack(anchor=tk.W, pady=(0, 2))
+        self._register_content_part("no_entrant_change", self.chk_no_entrant_change)
+
+        self.chk_confirmed_schedule = fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck(
+            frm_content,
+            text="今日の工程の確認をした？",
+            on_change=self._notify_change,
+        )
+        self.chk_confirmed_schedule.build_ui()
+        self.chk_confirmed_schedule.pack(anchor=tk.W, pady=(0, 2))
+        self._register_content_part("confirmed_schedule", self.chk_confirmed_schedule)
+
+        self.chk_marking_masking_done = fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck(
+            frm_content,
+            text="マーキング/マスキングは完了している？",
+            on_change=self._notify_change,
+        )
+        self.chk_marking_masking_done.build_ui()
+        self.chk_marking_masking_done.pack(anchor=tk.W, pady=(0, 2))
+        self._register_content_part("marking_masking_done", self.chk_marking_masking_done)
+    #endregion
+
+
+class FwsTimelineOnsiteV2PrepSection(
+    fws_view_timeline_card_chat_template_base.FwsViewTimelineCardChatTemplateSectionBase
+):
+    """
+    Summary:
+        現地対応_v2（T0013）事前準備セクションクラス。
+    Description:
+        FwsViewTimelineCardChatTemplateSectionBase を継承し、事前LED確認要否チェック、現行機確認内容生成ボタン、
+        常時表示の現行機・予備機確認ブロック群および対象機器情報報告生成エリア、
+        チェック連動で即座に表示される事前LED確認エリア（LED確認箇所生成ボタン、編集・D&D対応の
+        LED対象機器ブロック群、LED情報報告生成）、および下端の事前準備報告完了チェックを管理します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        master: tk.Widget,
+        item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext,
+        on_change: Callable[[], None],
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            事前準備セクションの共通定義で基底クラスを初期化し、固有ウィジェット属性を宣言します。
+        Args:
+            master: tk.Widget - 親ウィジェット。
+            item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext - 外部プロバイダおよびコールバック束。
+            on_change: Callable[[], None] - セクション変更通知コールバック。
+            **kwargs: Any - 基底クラスへ渡す追加引数。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(
+            master,
+            section_key="onsite_prep",
+            title="事前準備",
+            done_part_key="is_prep_report_done",
+            done_label="事前準備報告を完了した",
+            done_memo_template="[時刻] 事前準備完了",
+            item_context=item_context,
+            on_change=on_change,
+            **kwargs,
+        )
+        self.chk_need_led: fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck - 事前LED確認要否チェックボックス"""
+        self._frm_prep_generate_bar: ttk.Frame
+        """ttk.Frame - 現行機確認内容生成ボタン配置バーフレーム"""
+        self._btn_prep_generate: ttk.Button
+        """ttk.Button - 現行機確認内容生成ボタン"""
+        self.lbl_current_devices: fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel - 現行機確認見出しラベルパーツ"""
+        self.part_prep_devices: fws_view_timeline_card_chat_template_parts.FwsTimelinePartPrepDeviceList
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartPrepDeviceList - 現行機確認明細ブロックリスト"""
+        self.lbl_spare_devices: fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel - 予備機確認見出しラベルパーツ"""
+        self.part_prep_spares: fws_view_timeline_card_chat_template_parts.FwsTimelinePartPrepSpareList
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartPrepSpareList - 予備機確認明細ブロックリスト"""
+        self._frm_prep_report_bar: ttk.Frame
+        """ttk.Frame - 対象機器情報の報告内容生成ボタン配置バーフレーム"""
+        self._btn_prep_report_generate: ttk.Button
+        """ttk.Button - 対象機器情報の報告内容生成ボタン"""
+        self._frm_prep_report: ttk.Frame
+        """ttk.Frame - 対象機器情報の報告内容テキスト表示エリアコンテナフレーム"""
+        self.part_prep_report_text: fws_view_timeline_card_chat_template_parts.FwsTimelinePartText
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartText - 事前準備報告内容テキストパーツ"""
+        self._frm_prep_led_area: ttk.Frame
+        """ttk.Frame - 事前LED確認エリアコンテナフレーム"""
+        self.lbl_led_check: fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel - LED確認見出しラベルパーツ"""
+        self._frm_led_generate_bar: ttk.Frame
+        """ttk.Frame - LED確認箇所生成ボタン配置バーフレーム"""
+        self._btn_led_generate: ttk.Button
+        """ttk.Button - LED確認箇所生成ボタン"""
+        self.part_led_check_devices: fws_view_timeline_card_chat_template_parts.FwsTimelinePartLedCheckDeviceList
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartLedCheckDeviceList - LED確認箇所ブロックリスト"""
+        self._frm_led_report_bar: ttk.Frame
+        """ttk.Frame - LED情報報告内容生成ボタン配置バーフレーム"""
+        self._btn_led_report_generate: ttk.Button
+        """ttk.Button - LED情報報告内容生成ボタン"""
+        self._frm_led_report: ttk.Frame
+        """ttk.Frame - LED情報報告内容テキスト表示エリアコンテナフレーム"""
+        self.part_led_report_text: fws_view_timeline_card_chat_template_parts.FwsTimelinePartText
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartText - LED情報報告内容テキストパーツ"""
+    #endregion
+
+    #region Public Methods
+    def refresh_dynamic_parts(self) -> None:
+        """
+        Summary:
+            左ペイン機器情報変更時にホスト名候補・背番号候補・チェックシート表示を最新化します。
+        Description:
+            part_prep_devices / part_prep_spares / part_led_check_devices の候補一覧および
+            チェックシート表示を同期し、現在テーマを適用します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.part_prep_devices.refresh_candidates()
+        self.part_prep_spares.refresh_candidates()
+        self.part_led_check_devices.refresh_candidates()
+        fws_util_lib_style.apply_widget_theme(self)
+    #endregion
+
+    #region Private Methods
+    def _build_content(self, frm_content: ttk.Frame) -> None:
+        """
+        Summary:
+            事前準備セクションの中段コンテンツ領域を構築・配置します。
+        Description:
+            frm_content 直下へ事前LED確認要否チェック、「・現行機確認」見出し配下へインデント付きで
+            現行機確認内容生成ボタンと現行機確認リスト、続いて常時表示される予備機確認リスト・
+            対象機器情報報告生成ボタン・テキスト、および chk_need_led に連動して一括表示される
+            事前LED確認エリア（LED確認箇所生成ボタン、LED対象機器ブロックリスト、
+            LED情報報告生成ボタン・テキスト）を構築・登録します。
+        Args:
+            frm_content: ttk.Frame - インデント済み中段コンテンツ配置フレーム。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.chk_need_led = fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck(
+            frm_content,
+            text="事前LED確認が必要？",
+            on_change=self._on_need_led_change,
+        )
+        self.chk_need_led.build_ui()
+        self.chk_need_led.pack(anchor=tk.W, pady=(0, 2))
+        self._register_content_part("need_led", self.chk_need_led)
+
+        self.lbl_current_devices = fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel(
+            frm_content,
+            label="・現行機確認",
+        )
+        self.lbl_current_devices.build_ui()
+        self.lbl_current_devices.pack(fill=tk.X, pady=(2, 1))
+        self._register_content_part("", self.lbl_current_devices)
+
+        self._frm_prep_generate_bar = ttk.Frame(frm_content)
+        self._frm_prep_generate_bar.pack(fill=tk.X, padx=(self.INDENT_PX, 0), pady=(2, 2))
         self._btn_prep_generate = ttk.Button(
             self._frm_prep_generate_bar,
-            text="作業内容生成",
+            text="現行機確認内容生成",
             command=self._on_prep_generate_click,
         )
         self._btn_prep_generate.pack(side=tk.LEFT)
 
-        self._frm_prep_generated = ttk.Frame(frm_sec)
-        self._add_label(
-            sec_prep,
-            "・現行機確認",
-            container=self._frm_prep_generated,
-        )
         self.part_prep_devices = fws_view_timeline_card_chat_template_parts.FwsTimelinePartPrepDeviceList(
-            self._frm_prep_generated,
-            on_change=partial(self._handle_section_change, sec_prep),
+            frm_content,
+            device_provider=self._item_context.providers.device_provider,
+            on_change=self._notify_change,
             on_bind_select=self._item_context.on_bind_select,
         )
-        self._add_custom_part(
-            sec_prep,
-            "prep_device_list",
-            "prep_devices",
-            self.part_prep_devices,
-            indent=1,
-            is_sub_container=True,
-        )
-        self._add_label(
-            sec_prep,
-            "・予備機確認",
-            container=self._frm_prep_generated,
-        )
-        self.part_prep_spares = fws_view_timeline_card_chat_template_parts.FwsTimelinePartPrepSpareList(
-            self._frm_prep_generated,
-            on_change=partial(self._handle_section_change, sec_prep),
-            on_bind_select=self._item_context.on_bind_select,
-        )
-        self._add_custom_part(
-            sec_prep,
-            "prep_device_list",
-            "prep_spares",
-            self.part_prep_spares,
-            indent=1,
-            is_sub_container=True,
-        )
+        self.part_prep_devices.build_ui()
+        self.part_prep_devices.pack(fill=tk.X, padx=(self.INDENT_PX, 0), pady=(2, 4))
+        self._register_content_part("prep_devices", self.part_prep_devices)
 
-        self._frm_prep_report_bar = ttk.Frame(self._frm_prep_generated)
-        self._frm_prep_report_bar.pack(fill=tk.X, padx=(15, 0), pady=(2, 2))
+        self.lbl_spare_devices = fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel(
+            frm_content,
+            label="・予備機確認",
+        )
+        self.lbl_spare_devices.build_ui()
+        self.lbl_spare_devices.pack(fill=tk.X, pady=(2, 1))
+        self._register_content_part("", self.lbl_spare_devices)
+
+        self.part_prep_spares = fws_view_timeline_card_chat_template_parts.FwsTimelinePartPrepSpareList(
+            frm_content,
+            onsite_spare_provider=self._item_context.providers.onsite_spare_provider,
+            on_change=self._notify_change,
+            on_bind_select=self._item_context.on_bind_select,
+        )
+        self.part_prep_spares.build_ui()
+        self.part_prep_spares.pack(fill=tk.X, padx=(self.INDENT_PX, 0), pady=(2, 4))
+        self._register_content_part("prep_spares", self.part_prep_spares)
+
+        self._frm_prep_report_bar = ttk.Frame(frm_content)
+        self._frm_prep_report_bar.pack(fill=tk.X, padx=(self.INDENT_PX, 0), pady=(2, 2))
         self._btn_prep_report_generate = ttk.Button(
             self._frm_prep_report_bar,
             text="報告内容生成:対象機器情報",
@@ -280,40 +555,33 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
         )
         self._btn_prep_report_generate.pack(side=tk.LEFT)
 
-        self._frm_prep_report = ttk.Frame(self._frm_prep_generated)
+        self._frm_prep_report = ttk.Frame(frm_content)
         self._frm_prep_report.pack(fill=tk.X, padx=0, pady=(2, 4))
-        self.part_prep_report_text = self._add_text(
-            sec_prep,
-            "prep_report_text",
-            default_value="",
+        self.part_prep_report_text = fws_view_timeline_card_chat_template_parts.FwsTimelinePartText(
+            self._frm_prep_report,
+            on_change=self._notify_change,
             height=12,
-            indent=1,
-            container=self._frm_prep_report,
         )
+        self.part_prep_report_text.build_ui()
+        self.part_prep_report_text.pack(
+            fill=tk.X,
+            expand=True,
+            padx=(self.INDENT_PX, 0),
+            pady=(0, 4),
+        )
+        self._register_content_part("prep_report_text", self.part_prep_report_text)
 
-        self._frm_prep_led_area = ttk.Frame(self._frm_prep_generated)
-        self._add_label(
-            sec_prep,
-            "・LED確認",
-            container=self._frm_prep_led_area,
-        )
-        self.tbl_led_devices = fws_view_timeline_card_chat_template_parts.FwsTimelinePartLedDeviceTable(
+        self._frm_prep_led_area = ttk.Frame(frm_content)
+        self.lbl_led_check = fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel(
             self._frm_prep_led_area,
-            device_provider=self._item_context.providers.device_provider,
-            on_change=partial(self._handle_section_change, sec_prep),
-            on_bind_select=self._item_context.on_bind_select,
+            label="・LED確認",
         )
-        self._add_custom_part(
-            sec_prep,
-            "led_device_table",
-            "led_devices",
-            self.tbl_led_devices,
-            indent=1,
-            is_sub_container=True,
-        )
+        self.lbl_led_check.build_ui()
+        self.lbl_led_check.pack(fill=tk.X, pady=(2, 1))
+        self._register_content_part("", self.lbl_led_check)
 
         self._frm_led_generate_bar = ttk.Frame(self._frm_prep_led_area)
-        self._frm_led_generate_bar.pack(fill=tk.X, padx=(15, 0), pady=(2, 2))
+        self._frm_led_generate_bar.pack(fill=tk.X, padx=(self.INDENT_PX, 0), pady=(2, 2))
         self._btn_led_generate = ttk.Button(
             self._frm_led_generate_bar,
             text="LED確認箇所生成",
@@ -321,26 +589,23 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
         )
         self._btn_led_generate.pack(side=tk.LEFT)
 
-        self._frm_led_generated = ttk.Frame(self._frm_prep_led_area)
-        self.part_led_check_devices = fws_view_timeline_card_chat_template_parts.FwsTimelinePartLedCheckDeviceList(
-            self._frm_led_generated,
-            on_change=partial(self._handle_section_change, sec_prep),
-            on_bind_select=self._item_context.on_bind_select,
-            on_folder_click=self._item_context.providers.on_folder_click,
-            on_file_double_click=self._item_context.providers.on_file_double_click,
-            checksheet_path_resolver=fws_const_chat_template.resolve_checksheet_folder_path,
+        self.part_led_check_devices = (
+            fws_view_timeline_card_chat_template_parts.FwsTimelinePartLedCheckDeviceList(
+                self._frm_prep_led_area,
+                device_provider=self._item_context.providers.device_provider,
+                on_change=self._notify_change,
+                on_bind_select=self._item_context.on_bind_select,
+                on_folder_click=self._item_context.providers.on_folder_click,
+                on_file_double_click=self._item_context.providers.on_file_double_click,
+                checksheet_path_resolver=fws_const_chat_template.resolve_checksheet_folder_path,
+            )
         )
-        self._add_custom_part(
-            sec_prep,
-            "prep_device_list",
-            "led_check_devices",
-            self.part_led_check_devices,
-            indent=1,
-            is_sub_container=True,
-        )
+        self.part_led_check_devices.build_ui()
+        self.part_led_check_devices.pack(fill=tk.X, padx=(self.INDENT_PX, 0), pady=(2, 4))
+        self._register_content_part("led_check_devices", self.part_led_check_devices)
 
-        self._frm_led_report_bar = ttk.Frame(self._frm_led_generated)
-        self._frm_led_report_bar.pack(fill=tk.X, padx=(15, 0), pady=(4, 2))
+        self._frm_led_report_bar = ttk.Frame(self._frm_prep_led_area)
+        self._frm_led_report_bar.pack(fill=tk.X, padx=(self.INDENT_PX, 0), pady=(4, 2))
         self._btn_led_report_generate = ttk.Button(
             self._frm_led_report_bar,
             text="報告内容生成:LED情報",
@@ -348,221 +613,67 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
         )
         self._btn_led_report_generate.pack(side=tk.LEFT)
 
-        self._frm_led_report = ttk.Frame(self._frm_led_generated)
+        self._frm_led_report = ttk.Frame(self._frm_prep_led_area)
         self._frm_led_report.pack(fill=tk.X, padx=0, pady=(2, 4))
-        self.part_led_report_text = self._add_text(
-            sec_prep,
-            "led_report_text",
-            default_value="",
+        self.part_led_report_text = fws_view_timeline_card_chat_template_parts.FwsTimelinePartText(
+            self._frm_led_report,
+            on_change=self._notify_change,
             height=10,
-            indent=1,
-            container=self._frm_led_report,
         )
-
-        self.chk_prep_report_done = self._add_checkbox(  # type: ignore[assignment]
-            sec_prep,
-            "is_prep_report_done",
-            "事前準備報告を完了した",
-            memo_template="[時刻] 事前準備完了",
-            indent=0,
-            container=self._frm_prep_generated,
+        self.part_led_report_text.build_ui()
+        self.part_led_report_text.pack(
+            fill=tk.X,
+            expand=True,
+            padx=(self.INDENT_PX, 0),
+            pady=(0, 4),
         )
+        self._register_content_part("led_report_text", self.part_led_report_text)
 
-        self._finalize_section(sec_prep)
-
-    def _build_onsite_work_section(self) -> None:
+    def _restore_extra_state(self, data: Any) -> None:
         """
         Summary:
-            作業開始セクション（onsite_work）を構築・配置します。
+            事前準備セクションのLED確認エリア表示状態を復元データに合わせて同期します。
         Description:
-            「作業開始」見出しスキップ、ボーダー付き工程ブロック配列（part_work_blocks）、
-            「次の作業工程を生成する」ボタン、および「全行程の作業完了を報告した。」メモ転記
-            チェックボックスを配置し、保存済み状態復元およびスキップ連動を適用します。
+            chk_need_led のチェック状態に応じて事前LED確認エリアの表示・非表示を同期します。
+        Args:
+            data: Any - セクション状態辞書（未使用）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._sync_prep_led_visibility()
+
+    def _on_need_led_change(self) -> None:
+        """
+        Summary:
+            事前LED確認要否チェック変更時にLED確認エリア表示を即座に同期し変更通知を発火します。
+        Description:
+            chk_need_led のチェック状態に応じて事前LED確認エリア全体の表示・非表示を即座に切り替え、
+            テーマを再適用した上で _notify_change() を呼び出します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        sec_work: str = "onsite_work"
-        frm_sec: ttk.Frame = self._create_section(sec_work)
-        self._add_header_skip(sec_work, "is_skip", "作業開始")
-
-        self.part_work_blocks = fws_view_timeline_card_chat_template_parts.FwsTimelinePartBlockList(
-            frm_sec,
-            on_change=partial(self._handle_section_change, sec_work),
-            block_factory=self._create_work_block,
-            on_bind_select=self._item_context.on_bind_select,
-        )
-        self._add_custom_part(
-            sec_work,
-            "block_list",
-            "work_blocks",
-            self.part_work_blocks,
-        )
-
-        self._frm_add_work_block_bar = ttk.Frame(frm_sec)
-        self._frm_add_work_block_bar.pack(fill=tk.X, padx=(15, 0), pady=(2, 2))
-        self._btn_add_work_block = ttk.Button(
-            self._frm_add_work_block_bar,
-            text="次の作業工程を生成する",
-            command=self._on_add_work_block_click,
-        )
-        self._btn_add_work_block.pack(side=tk.LEFT)
-
-        self.chk_all_work_done = self._add_checkbox(  # type: ignore[assignment]
-            sec_work,
-            "is_all_work_done",
-            "全行程の作業完了を報告した。",
-            memo_template="[時刻] 全行程完了",
-        )
-
-        self._finalize_section(sec_work)
-
-    def _collect_section_data(self, section_key: str) -> dict[str, Any]:
-        """
-        Summary:
-            指定セクションの登録パーツ値および生成状態フラグを収集します。
-        Description:
-            基底クラスによる全登録パーツ値収集に加え、onsite_prep セクションでは
-            is_generated および is_led_generated フラグをセクション状態辞書へ含めます。
-        Args:
-            section_key: str - セクション識別キー。
-        Returns:
-            dict[str, Any] - 収集したセクション状態データ辞書。
-        """
-        data: dict[str, Any] = super()._collect_section_data(section_key)
-        if section_key == "onsite_prep":
-            data["is_generated"] = self._is_prep_generated
-            data["is_led_generated"] = self._is_led_generated
-        return data
-
-    def _finalize_section(self, section_key: str) -> None:
-        """
-        Summary:
-            セクションの保存済み状態復元に加え、各種生成後エリアおよび工程ブロック初期状態を同期します。
-        Description:
-            基底クラスの _finalize_section() 実行後、onsite_prep の表示同期および
-            onsite_work の初期1ブロック補完・スキップ状態同期を実行します。
-        Args:
-            section_key: str - セクション識別キー。
-        Returns:
-            None - 戻り値なし。
-        """
-        super()._finalize_section(section_key)
-        if section_key == "onsite_prep":
-            section_state: Any = self._state_data.get(section_key)
-            state_dict: dict[str, Any] = section_state if isinstance(section_state, dict) else {}
-            self._is_prep_generated = bool(state_dict.get("is_generated", False))
-            self._is_led_generated = bool(state_dict.get("is_led_generated", False))
-            if (
-                self._is_prep_generated
-                and self._section_parts[section_key]["need_led"].get_data()
-                and not self.tbl_led_devices.rows
-            ):
-                self.tbl_led_devices.add_row(notify=False)
-            self._sync_prep_visibility()
+        want_visible: bool = bool(self.chk_need_led.get_data())
+        is_visible: bool = self._frm_prep_led_area.winfo_manager() != ""
+        if want_visible != is_visible:
             self._sync_prep_led_visibility()
-            self._sync_led_generated_visibility()
-            fws_util_lib_style.apply_widget_theme(self._section_frames[section_key])
-        elif section_key == "onsite_work":
-            if not self.part_work_blocks.blocks:
-                self.part_work_blocks.add_block({})
-                self._apply_section_skip_states(section_key)
-            fws_util_lib_style.apply_widget_theme(self._section_frames[section_key])
-
-    def _apply_section_skip_states(self, section_key: str) -> None:
-        """
-        Summary:
-            セクション内の登録パーツおよび生成ボタン群のスキップ活性/非活性を同期します。
-        Description:
-            基底クラスの _apply_section_skip_states() を実行した後、
-            onsite_entry・onsite_prep・onsite_work 内の生成ボタン群をスキップ状態に合わせて
-            disabled / normal へ切り替え、作業枝番テキストの活性制御も反映した上でテーマを再適用します。
-        Args:
-            section_key: str - セクション識別キー。
-        Returns:
-            None - 戻り値なし。
-        """
-        super()._apply_section_skip_states(section_key)
-        if section_key == "onsite_entry":
-            is_disabled: bool = bool(self._section_parts[section_key]["is_skip"].get_data())
-            state_val: str = "disabled" if is_disabled else "normal"
-            self._btn_entry_report_generate.configure(state=state_val)
-            fws_util_lib_style.apply_widget_theme(self._section_frames[section_key])
-        elif section_key == "onsite_prep":
-            is_disabled = bool(self._section_parts[section_key]["is_skip"].get_data())
-            state_val = "disabled" if is_disabled else "normal"
-            self._btn_prep_generate.configure(state=state_val)
-            self._btn_prep_report_generate.configure(state=state_val)
-            self._btn_led_generate.configure(state=state_val)
-            self._btn_led_report_generate.configure(state=state_val)
-            fws_util_lib_style.apply_widget_theme(self._section_frames[section_key])
-        elif section_key == "onsite_work":
-            is_disabled = bool(self._section_parts[section_key]["is_skip"].get_data())
-            state_val = "disabled" if is_disabled else "normal"
-            self._btn_add_work_block.configure(state=state_val)
-            fws_util_lib_style.apply_widget_theme(self._section_frames[section_key])
-
-    def _handle_section_change(self, section_key: str) -> None:
-        """
-        Summary:
-            セクション入力変更時に連動UI状態を同期した上で状態変更通知を発火します。
-        Description:
-            onsite_prep の事前LED確認エリア表示切替、および onsite_work の作業枝番テキスト活性切替を
-            状態差分に応じて同期した後に基底通知を実行します。
-        Args:
-            section_key: str - 変更されたセクションの識別キー。
-        Returns:
-            None - 戻り値なし。
-        """
-        if section_key == "onsite_prep":
-            want_visible: bool = bool(
-                self._is_prep_generated
-                and self._section_parts["onsite_prep"]["need_led"].get_data()
-            )
-            is_visible: bool = self._frm_prep_led_area.winfo_manager() != ""
-            if want_visible != is_visible:
-                if want_visible and not self.tbl_led_devices.rows:
-                    self.tbl_led_devices.add_row(notify=False)
-                self._sync_prep_led_visibility()
-                fws_util_lib_style.apply_widget_theme(self._section_frames["onsite_prep"])
-        super()._handle_section_change(section_key)
-
-    def _sync_prep_visibility(self) -> None:
-        """
-        Summary:
-            事前準備生成済みフラグに応じて生成後エリアの表示状態を同期します。
-        Description:
-            _is_prep_generated が True の場合は作業内容生成バーの直下に生成済み機器・予備品エリアを配置表示し、
-            False の場合は非表示にします。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        if self._is_prep_generated:
-            self._frm_prep_generated.pack(
-                fill=tk.X,
-                padx=(15, 0),
-                pady=(2, 4),
-            )
-        else:
-            self._frm_prep_generated.pack_forget()
+            fws_util_lib_style.apply_widget_theme(self)
+        self._notify_change()
 
     def _sync_prep_led_visibility(self) -> None:
         """
         Summary:
-            生成済み状態および事前LED確認要否チェック状態に応じてLED確認エリアの表示を同期します。
+            事前LED確認要否チェック状態に応じてLED確認エリアの表示を同期します。
         Description:
-            _is_prep_generated と need_led がともに True の場合は対象機器情報の報告内容テキストの直下
-            （事前準備報告完了チェックボックスの前）にLED確認エリアを配置表示し、それ以外の場合は非表示にします。
+            chk_need_led が True の場合は対象機器情報報告テキスト直下に _frm_prep_led_area を配置表示し、
+            False の場合は pack_forget() で非表示にします。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        need_led: bool = bool(self._section_parts["onsite_prep"]["need_led"].get_data())
-        if self._is_prep_generated and need_led:
+        if self.chk_need_led.get_data():
             self._frm_prep_led_area.pack(
                 after=self._frm_prep_report,
                 fill=tk.X,
@@ -572,34 +683,13 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
         else:
             self._frm_prep_led_area.pack_forget()
 
-    def _sync_led_generated_visibility(self) -> None:
-        """
-        Summary:
-            LED確認箇所生成済みフラグに応じてLED確認箇所ブロックエリアの表示状態を同期します。
-        Description:
-            _is_led_generated が True の場合はLED確認箇所生成バー直下に配置表示し、False の場合は非表示にします。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        if self._is_led_generated:
-            self._frm_led_generated.pack(
-                after=self._frm_led_generate_bar,
-                fill=tk.X,
-                padx=0,
-                pady=(2, 4),
-            )
-        else:
-            self._frm_led_generated.pack_forget()
-
     def _on_prep_generate_click(self) -> None:
         """
         Summary:
-            事前準備の作業内容生成ボタン押下時の機器・予備品明細ブロック生成・保存処理を行います。
+            事前準備の現行機確認内容生成ボタン押下時の現行機・予備機確認明細ブロック生成・保存処理を行います。
         Description:
-            左ペイン機器情報（device_provider）およびオンサイト報告予備品（onsite_spare_provider）の並び順に従い、
-            現行機確認ブロック群と予備機確認ブロック群を再構築して表示・テーマ反映・即時DBオートセーブを実行します。
+            device_provider および onsite_spare_provider から最新データを取得して常時表示中の現行機・予備機確認リストへ
+            明細ブロックを再構築し、テーマ適用および即時保存通知を実行します。
         Args:
             なし
         Returns:
@@ -636,24 +726,18 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
             if isinstance(spare, dict)
         ]
 
-        self._is_prep_generated = True
         self.part_prep_devices.set_data(prep_devices)
         self.part_prep_spares.set_data(prep_spares)
-        if self._section_parts["onsite_prep"]["need_led"].get_data() and not self.tbl_led_devices.rows:
-            self.tbl_led_devices.add_row(notify=False)
-        self._sync_prep_visibility()
-        self._sync_prep_led_visibility()
-        self._sync_led_generated_visibility()
-        fws_util_lib_style.apply_widget_theme(self._section_frames["onsite_prep"])
-        self._handle_section_change("onsite_prep")
+        fws_util_lib_style.apply_widget_theme(self)
+        self._notify_change()
 
     def _on_prep_report_generate_click(self) -> None:
         """
         Summary:
             報告内容生成:対象機器情報ボタン押下時に現行機・予備機確認結果テキストを上書き生成・保存します。
         Description:
-            part_prep_devices および part_prep_spares の現在入力値から丸数字付きの報告文面を組み立てて
-            part_prep_report_text を上書きし、テーマ反映・即時DBオートセーブを実行します。
+            _build_prep_report_text() で組み立てた文面を part_prep_report_text へ設定し、
+            テーマ適用・即時保存通知を実行します。
         Args:
             なし
         Returns:
@@ -661,46 +745,47 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
         """
         report_text: str = self._build_prep_report_text()
         self.part_prep_report_text.set_data(report_text)
-        self._sync_prep_led_visibility()
-        fws_util_lib_style.apply_widget_theme(self._section_frames["onsite_prep"])
-        self._handle_section_change("onsite_prep")
+        fws_util_lib_style.apply_widget_theme(self)
+        self._notify_change()
 
     def _on_led_generate_click(self) -> None:
         """
         Summary:
-            LED確認箇所生成ボタン押下時にLED確認対象機器テーブルの行ごとにLED確認箇所ブロックを生成・保存します。
+            LED確認箇所生成ボタン押下時に現行機確認ブロック群の順番・内容からLED確認箇所ブロックを生成・保存します。
         Description:
-            tbl_led_devices の各行（ホスト名・機種名）と機種名埋め込み済みチェックシートフォルダパスを用いて
-            part_led_check_devices のブロック群を再構築し、表示・テーマ反映・即時DBオートセーブを実行します。
+            part_prep_devices.get_data() から現行機①、現行機②、… の順にホスト名と機種名を取得し、
+            機種名から解決したチェックシートパスを添えて part_led_check_devices.set_data() で置き換え補完し、
+            テーマ適用および即時保存通知を実行します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        led_devices: list[dict[str, str]] = self.tbl_led_devices.get_data()
-        led_blocks: list[dict[str, Any]] = [
-            {
-                "hostname": str(row.get("hostname", "")).strip(),
-                "model_name": str(row.get("model_name", "")).strip(),
-                "checksheet_path": fws_const_chat_template.resolve_checksheet_folder_path(
-                    str(row.get("model_name", "")).strip()
-                ),
-            }
-            for row in led_devices
-        ]
-        self._is_led_generated = True
+        prep_devices: list[dict[str, Any]] = self.part_prep_devices.get_data()
+        led_blocks: list[dict[str, Any]] = []
+        for device in prep_devices:
+            hostname: str = str(device.get("hostname", "")).strip()
+            model_name: str = str(device.get("model_name", "")).strip()
+            led_blocks.append(
+                {
+                    "hostname": hostname,
+                    "model_name": model_name,
+                    "checksheet_path": fws_const_chat_template.resolve_checksheet_folder_path(
+                        model_name
+                    ),
+                }
+            )
         self.part_led_check_devices.set_data(led_blocks)
-        self._sync_led_generated_visibility()
-        fws_util_lib_style.apply_widget_theme(self._section_frames["onsite_prep"])
-        self._handle_section_change("onsite_prep")
+        fws_util_lib_style.apply_widget_theme(self)
+        self._notify_change()
 
     def _on_led_report_generate_click(self) -> None:
         """
         Summary:
             報告内容生成:LED情報ボタン押下時にLED確認結果テキストを上書き生成・保存します。
         Description:
-            part_led_check_devices の各機器ブロックとLED確認明細行からLED報告文面を組み立てて
-            part_led_report_text を上書きし、テーマ再適用および即時DBオートセーブを実行します。
+            _build_led_report_text() で組み立てた文面を part_led_report_text へ設定し、
+            テーマ適用および即時保存通知を実行します。
         Args:
             なし
         Returns:
@@ -708,30 +793,15 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
         """
         report_text: str = self._build_led_report_text()
         self.part_led_report_text.set_data(report_text)
-        fws_util_lib_style.apply_widget_theme(self._section_frames["onsite_prep"])
-        self._handle_section_change("onsite_prep")
-
-    def _format_circled_index(self, index: int) -> str:
-        """
-        Summary:
-            0始まりの連番を丸数字（①, ②...）表記へ変換します。
-        Description:
-            0〜19（1〜20）は Unicode 丸数字（①〜⑳）を返却し、20以上は "(N)" 形式で返却します。
-        Args:
-            index: int - 0始まり連番インデックス。
-        Returns:
-            str - 丸数字または括弧付き番号文字列。
-        """
-        if 0 <= index < 20:
-            return chr(0x2460 + index)
-        return f"({index + 1})"
+        fws_util_lib_style.apply_widget_theme(self)
+        self._notify_change()
 
     def _format_numbered_values(self, items: list[tuple[str, str]]) -> str:
         """
         Summary:
             (番号記号, 値) ペア列を全角スペースインデント付きの1行へ整形します。
         Description:
-            各要素を "{mark}{value}" 形式で半角スペース連結し、先頭に全角スペースを付与して返却します。
+            各ペアを "{mark}{value}" 形式で半角スペース連結し、先頭に全角スペースを付与して返却します。
         Args:
             items: list[tuple[str, str]] - (丸数字等, 値文字列) のタプルリスト。
         Returns:
@@ -746,15 +816,14 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
         Summary:
             現行機・予備機確認ブロックの現在値から事前準備報告テキストを組み立てます。
         Description:
-            事前LED確認要否チェック状態に応じて先頭の一文を切り替え、
-            ラック・ホスト名・筐体シリアル・パーツ種別ごとのパーツシリアル、および
-            予備品の背番号・シリアルを丸数字付きで整形して返却します。
+            事前LED確認要否チェックに応じた冒頭文と、現行機（ラック・ホスト名・筐体シリアル・
+            パーツ別シリアル）および予備機（背番号・シリアル）を丸数字付きで整形して返却します。
         Args:
             なし
         Returns:
             str - 整形済み事前準備報告テキスト。
         """
-        need_led: bool = bool(self._section_parts["onsite_prep"]["need_led"].get_data())
+        need_led: bool = bool(self.chk_need_led.get_data())
         intro_line: str = (
             "事前準備を報告します。引き続きLEDの確認を実施します。"
             if need_led
@@ -769,7 +838,7 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
         parts_by_name: dict[str, list[tuple[str, str]]] = {}
 
         for idx, device in enumerate(prep_devices):
-            mark: str = self._format_circled_index(idx)
+            mark: str = fws_view_timeline_card_chat_template_parts.format_circled_index(idx)
             racks.append((mark, str(device.get("rack_name", "")).strip()))
             hostnames.append((mark, str(device.get("hostname", "")).strip()))
             serials.append((mark, str(device.get("serial_number", "")).strip()))
@@ -783,7 +852,7 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
         spare_rms: list[tuple[str, str]] = []
         spare_serials: list[tuple[str, str]] = []
         for idx, spare in enumerate(prep_spares):
-            mark = self._format_circled_index(idx)
+            mark = fws_view_timeline_card_chat_template_parts.format_circled_index(idx)
             spare_rms.append((mark, str(spare.get("rm_number", "")).strip()))
             spare_serials.append((mark, str(spare.get("serial_number", "")).strip()))
 
@@ -822,10 +891,8 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
         Summary:
             LED確認箇所ブロック群の現在値からLED情報報告テキストを組み立てます。
         Description:
-            part_led_check_devices の各機器について「ホスト:」「　①{ホスト名}」「LED状態」を出力し、
-            開始Noまたは終了Noのいずれかが入力されている明細行を対象として
-            「　{番号表記} {LED名称}  {状態}」形式で整形して返却します。
-            開始No・終了Noの両方が空の行は除外し、片方でも入力があれば他項目が空欄でも出力します。
+            part_led_check_devices の各機器についてホスト名とLED明細行（開始No〜終了No・名称・状態）を
+            抽出し、番号が空の行を除外して整形済みテキストを返却します。
         Args:
             なし
         Returns:
@@ -836,7 +903,7 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
 
         for idx, device in enumerate(led_devices):
             hostname: str = str(device.get("hostname", "")).strip()
-            mark: str = self._format_circled_index(idx)
+            mark: str = fws_view_timeline_card_chat_template_parts.format_circled_index(idx)
             lines.append("ホスト:")
             lines.append(f"　{mark}{hostname}")
             lines.append("LED状態")
@@ -860,173 +927,371 @@ class FwsViewTimelineCardChatTemplateOnsiteV2(
                 lines.append(f"　{no_part} {led_name}  {led_status}".rstrip())
 
         return "\n".join(lines)
-
-    def _on_entry_report_generate_click(self) -> None:
-        """
-        Summary:
-            報告内容生成:入局連絡ボタン押下時に入局連絡報告テキストを上書き生成・保存します。
-        Description:
-            宿舎前到着・入局チェック状態と左ペイン現在ビル名から入局連絡文面を組み立てて
-            part_entry_report_text を上書きし、テーマ再適用および即時DBオートセーブを実行します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        report_text: str = self._build_entry_report_text()
-        self.part_entry_report_text.set_data(report_text)
-        fws_util_lib_style.apply_widget_theme(self._section_frames["onsite_entry"])
-        self._handle_section_change("onsite_entry")
-
-    def _build_entry_report_text(self) -> str:
-        """
-        Summary:
-            宿舎前到着・入局チェック状態と左ペインビル名から入局連絡報告テキストを組み立てます。
-        Description:
-            宿舎前到着のみ・入局のみ・両方チェックの3パターンに応じて見出しと本文を生成し、
-            両方未チェック時は空文字列を返却します。
-        Args:
-            なし
-        Returns:
-            str - 整形済み入局連絡報告テキスト。
-        """
-        arrived_lodging: bool = bool(self._section_parts["onsite_entry"]["arrived_lodging"].get_data())
-        entered_building: bool = bool(self._section_parts["onsite_entry"]["entered_building"].get_data())
-        building_name: str = self._item_context.providers.building_name_provider().strip()
-
-        if arrived_lodging and entered_building:
-            return f"【宿舎前到着/入局完了】\n{building_name}に入局しました。"
-        if arrived_lodging:
-            return f"【宿舎前到着】\n{building_name}の宿舎前に到着しました。"
-        if entered_building:
-            return f"【入局完了】\n{building_name}に入局しました。"
-        return ""
-
-    def _create_work_block(
-        self,
-        block_data: dict[str, Any],
-        block_index: int,
-    ) -> FwsTimelineOnsiteV2WorkBlock:
-        """
-        Summary:
-            作業工程データ辞書から FwsTimelineOnsiteV2WorkBlock を生成します。
-        Args:
-            block_data: dict[str, Any] - 工程ブロック初期データ辞書。
-            block_index: int - 1始まりブロック連番。
-        Returns:
-            FwsTimelineOnsiteV2WorkBlock - 生成された作業工程ブロックインスタンス。
-        """
-        return FwsTimelineOnsiteV2WorkBlock(
-            self.part_work_blocks.frm_blocks,
-            block_index=block_index,
-            block_data=block_data,
-            on_change=partial(self._handle_section_change, "onsite_work"),
-            item_context=self._item_context,
-            on_delete=self.part_work_blocks.delete_block,
-        )
-
-    def _on_add_work_block_click(self) -> None:
-        """
-        Summary:
-            「次の作業工程を生成する」ボタン押下時に新しい作業工程ブロックを追加・保存します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        self.part_work_blocks.add_block({})
-        fws_util_lib_style.apply_widget_theme(self._section_frames["onsite_work"])
-        self._handle_section_change("onsite_work")
     #endregion
 
 
-class FwsTimelineOnsiteV2WorkBlock(fws_view_timeline_card_chat_template_parts.FwsTimelinePartBase):
+class FwsTimelineOnsiteV2WorkSection(
+    fws_view_timeline_card_chat_template_base.FwsViewTimelineCardChatTemplateSectionBase
+):
     """
     Summary:
-        現地対応_v2（T0013）作業開始セクションの1作業工程ブロッククラス。
+        現地対応_v2（T0013）作業開始セクションクラス。
     Description:
-        FwsTimelinePartBase を継承したボーダー付きフレームとして、作業種別コンボ、
-        1つ目の作業内容生成ボタン、生成後の作業内容入力・枝番要否/入力・各種抜去要否・
-        2つ目の作業内容生成ボタン・作業開始報告テキスト・作業開始報告完了チェック、
-        およびボーダー内最下部の作業完了報告完了チェックを管理します。
+        FwsViewTimelineCardChatTemplateSectionBase を継承し、行追加・削除・D&D並び替え対応の
+        作業工程ブロックリスト（part_work_blocks）、および下端の全行程作業完了報告チェックを管理します。
     """
 
     #region Constructor
     def __init__(
         self,
         master: tk.Widget,
-        block_index: int,
-        block_data: dict[str, Any],
-        on_change: Callable[[], None],
         item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext,
-        on_delete: Callable[[FwsTimelineOnsiteV2WorkBlock], None],
+        on_change: Callable[[], None],
         **kwargs: Any,
     ) -> None:
         """
         Summary:
             コンストラクタ。
         Description:
-            枠付きフレームを初期化し、ブロック番号・初期データ・コンテキスト・削除コールバックを保持します。
+            作業開始セクションの共通定義で基底クラスを初期化し、固有ウィジェット参照属性を宣言します。
         Args:
             master: tk.Widget - 親ウィジェット。
-            block_index: int - 1始まりブロック連番。
+            item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext - 外部プロバイダおよびコールバック束。
+            on_change: Callable[[], None] - セクション変更通知コールバック。
+            **kwargs: Any - 基底クラスへ渡す追加引数。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(
+            master,
+            section_key="onsite_work",
+            title="作業開始",
+            done_part_key="is_all_work_done",
+            done_label="全行程の作業完了を報告した。",
+            done_memo_template="[時刻] 全行程完了",
+            item_context=item_context,
+            on_change=on_change,
+            **kwargs,
+        )
+        self.part_work_blocks: fws_view_timeline_card_chat_template_parts.FwsTimelinePartBlockList
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartBlockList - 作業開始工程ブロックリストパーツ"""
+    #endregion
+
+    #region Public Methods
+    def refresh_dynamic_parts(self) -> None:
+        """
+        Summary:
+            左ペイン予備品情報変更時に各作業ブロックの交換パーツ背番号候補一覧を最新化します。
+        Description:
+            part_work_blocks 配下の各 FwsTimelineOnsiteV2WorkBlock に対して refresh_candidates() を
+            呼び出し、現在テーマを再適用します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        for block in self.part_work_blocks.blocks:
+            if isinstance(block, FwsTimelineOnsiteV2WorkBlock):
+                block.refresh_candidates()
+        fws_util_lib_style.apply_widget_theme(self)
+    #endregion
+
+    #region Private Methods
+    def _build_content(self, frm_content: ttk.Frame) -> None:
+        """
+        Summary:
+            作業開始セクションの中段コンテンツ領域を構築・配置します。
+        Description:
+            作業工程ブロック配列パーツ（part_work_blocks）を frm_content 配下へ配置し、
+            非活性連動と状態保存対象へ登録します。
+        Args:
+            frm_content: ttk.Frame - インデント済み中段コンテンツ配置フレーム。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.part_work_blocks = fws_view_timeline_card_chat_template_parts.FwsTimelinePartBlockList(
+            frm_content,
+            on_change=self._notify_change,
+            on_bind_select=self._item_context.on_bind_select,
+            block_factory=self._create_work_block,
+        )
+        self.part_work_blocks.build_ui()
+        self.part_work_blocks.pack(fill=tk.X, pady=(2, 4))
+        self._register_content_part("work_blocks", self.part_work_blocks)
+
+    def _create_work_block(
+        self,
+        block_data: dict[str, Any],
+    ) -> FwsTimelineOnsiteV2WorkBlock:
+        """
+        Summary:
+            作業工程データ辞書から FwsTimelineOnsiteV2WorkBlock を生成します。
+        Description:
+            part_work_blocks.frm_blocks を親として、初期データおよび part_work_blocks の
+            削除・D&Dコールバックを引き継いだ作業工程ブロックを生成し返却します。
+        Args:
+            block_data: dict[str, Any] - 工程ブロック初期データ辞書。
+        Returns:
+            FwsTimelineOnsiteV2WorkBlock - 生成された作業工程ブロックインスタンス。
+        """
+        return FwsTimelineOnsiteV2WorkBlock(
+            self.part_work_blocks.frm_blocks,
+            block_data=block_data,
+            on_change=self._notify_change,
+            item_context=self._item_context,
+            on_delete=self.part_work_blocks.delete_block,
+            on_drag_press=self.part_work_blocks.on_block_drag_press,
+            on_drag_motion=self.part_work_blocks.on_block_drag_motion,
+            on_drag_release=self.part_work_blocks.on_block_drag_release,
+            on_bind_select=self._item_context.on_bind_select,
+        )
+    #endregion
+
+
+class FwsTimelineOnsiteV2CompleteSection(
+    fws_view_timeline_card_chat_template_base.FwsViewTimelineCardChatTemplateSectionBase
+):
+    """
+    Summary:
+        現地対応_v2（T0013）作業完了セクションクラス。
+    Description:
+        FwsViewTimelineCardChatTemplateSectionBase を継承し、対応結果受領内容テキスト、
+        退局指示報告テキスト、および下端の退局報告完了チェックを管理します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        master: tk.Widget,
+        item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext,
+        on_change: Callable[[], None],
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            作業完了セクションの共通定義で基底クラスを初期化し、固有ウィジェット参照属性を宣言します。
+        Args:
+            master: tk.Widget - 親ウィジェット。
+            item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext - 外部プロバイダおよびコールバック束。
+            on_change: Callable[[], None] - セクション変更通知コールバック。
+            **kwargs: Any - 基底クラスへ渡す追加引数。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(
+            master,
+            section_key="onsite_complete",
+            title="作業完了",
+            done_part_key="is_leaving_report_done",
+            done_label="退局報告を完了した。",
+            done_memo_template="[時刻] 退局完了",
+            item_context=item_context,
+            on_change=on_change,
+            **kwargs,
+        )
+        self.lbl_result_received: fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel - 対応結果受領内容見出しラベル"""
+        self.part_result_received_text: fws_view_timeline_card_chat_template_parts.FwsTimelinePartText
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartText - 対応結果受領内容テキストパーツ"""
+        self.lbl_leaving_report: fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel - 退局指示報告見出しラベル"""
+        self.part_leaving_report_text: fws_view_timeline_card_chat_template_parts.FwsTimelinePartText
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartText - 退局指示報告テキストパーツ"""
+    #endregion
+
+    #region Private Methods
+    def _build_content(self, frm_content: ttk.Frame) -> None:
+        """
+        Summary:
+            作業完了セクションの中段コンテンツ領域を構築・配置します。
+        Description:
+            対応結果受領内容ラベル・テキストおよび退局指示報告ラベル・テキストを
+            frm_content 配下へ配置し、非活性連動と状態保存対象へ登録します。
+        Args:
+            frm_content: ttk.Frame - インデント済み中段コンテンツ配置フレーム。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.lbl_result_received = fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel(
+            frm_content,
+            label="・対応結果受領内容",
+        )
+        self.lbl_result_received.build_ui()
+        self.lbl_result_received.pack(fill=tk.X, pady=(2, 1))
+        self._register_content_part("", self.lbl_result_received)
+
+        self.part_result_received_text = fws_view_timeline_card_chat_template_parts.FwsTimelinePartText(
+            frm_content,
+            on_change=self._notify_change,
+            height=4,
+        )
+        self.part_result_received_text.build_ui()
+        self.part_result_received_text.pack(fill=tk.X, expand=True, pady=(0, 4))
+        self._register_content_part("result_received_text", self.part_result_received_text)
+
+        self.lbl_leaving_report = fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel(
+            frm_content,
+            label="・退局指示報告",
+        )
+        self.lbl_leaving_report.build_ui()
+        self.lbl_leaving_report.pack(fill=tk.X, pady=(2, 1))
+        self._register_content_part("", self.lbl_leaving_report)
+
+        self.part_leaving_report_text = fws_view_timeline_card_chat_template_parts.FwsTimelinePartText(
+            frm_content,
+            on_change=self._notify_change,
+            height=4,
+        )
+        self.part_leaving_report_text.build_ui()
+        self.part_leaving_report_text.set_data("退局しました。")
+        self.part_leaving_report_text.pack(fill=tk.X, expand=True, pady=(0, 4))
+        self._register_content_part("leaving_report_text", self.part_leaving_report_text)
+    #endregion
+
+
+class FwsTimelineOnsiteV2WorkBlock(fws_view_timeline_card_chat_template_parts._FwsTimelineDraggableBlockBase):
+    """
+    Summary:
+        現地対応_v2（T0013）作業開始セクションの1作業工程ブロッククラス。
+    Description:
+        _FwsTimelineDraggableBlockBase を継承したボーダー付きフレームとして、
+        「⠿」D&D・削除ヘッダ（作業 #1〜）、「・作業種類選択」見出しラベルと配下の作業種別コンボ、
+        「・作業内容入力」見出しラベルと配下の作業内容入力・枝番要否・2段インデントの枝番入力・
+        各種抜去要否（ヒューズ／電源ケーブル／通信ケーブル）・パーツ交換要否、
+        1段インデントで工程外作業選択時のみ表示される作業内容確認エリア（「・作業内容確認」見出しラベル・
+        作業内容確認用報告文生成ボタン・作業内容確認報告テキスト・作業内容確認完了チェック）、
+        「・作業開始報告」見出しラベルと配下の作業開始用報告文生成ボタン・作業開始報告テキスト・作業開始報告完了チェック、
+        各種抜去連動の作業開始報告エリア、パーツ交換確認リストエリア、
+        「・作業完了報告」見出しラベルと配下の作業完了用報告文生成ボタン・作業完了報告テキスト・
+        および最下部の作業完了報告完了チェックを管理します。
+    """
+
+    INDENT_PX: int = (
+        fws_view_timeline_card_chat_template_base.FwsViewTimelineCardChatTemplateSectionBase.INDENT_PX
+    )
+    """int - ブロック内インデント幅（px）"""
+    WORK_TYPE_NORMAL: str = "通常作業"
+    """str - 作業種別（通常作業）"""
+    WORK_TYPE_EXTRA: str = "工程外作業"
+    """str - 作業種別（工程外作業）"""
+    WORK_TYPES: tuple[str, ...] = (WORK_TYPE_NORMAL, WORK_TYPE_EXTRA)
+    """tuple[str, ...] - 作業種別コンボボックス選択肢"""
+    REMOVAL_START_SPECS: tuple[tuple[str, str, str, str], ...] = (
+        ("need_fuse", "ヒューズ", "fuse_start_report_text", "is_fuse_start_done"),
+        ("need_power_cable", "電源ケーブル", "power_cable_start_report_text", "is_power_cable_start_done"),
+        ("need_comm_cable", "通信ケーブル", "comm_cable_start_report_text", "is_comm_cable_start_done"),
+    )
+    """tuple[tuple[str, str, str, str], ...] - 各種抜去連動開始報告定義（要否キー, 種別名, 開始報告テキストキー, 開始報告完了キー）"""
+
+    #region Constructor
+    def __init__(
+        self,
+        master: tk.Widget,
+        block_data: dict[str, Any],
+        on_change: Callable[[], None],
+        item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext,
+        on_delete: Callable[[fws_view_timeline_card_chat_template_parts._FwsTimelineDraggableBlockBase], None],
+        on_drag_press: Callable[[fws_view_timeline_card_chat_template_parts._FwsTimelineDraggableBlockBase, Any], None],
+        on_drag_motion: Callable[[fws_view_timeline_card_chat_template_parts._FwsTimelineDraggableBlockBase, Any], None],
+        on_drag_release: Callable[[fws_view_timeline_card_chat_template_parts._FwsTimelineDraggableBlockBase, Any], None],
+        on_bind_select: Callable[[tk.Misc], None],
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            ドラッグヘッダ付き枠付きフレームを初期化し、初期データ・コンテキスト・各UIパーツ参照属性を初期化します。
+        Args:
+            master: tk.Widget - 親ウィジェット。
             block_data: dict[str, Any] - ブロック初期状態辞書。
             on_change: Callable[[], None] - 入力変更通知コールバック。
             item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext - 外部コンテキスト。
-            on_delete: Callable[[FwsTimelineOnsiteV2WorkBlock], None] - ブロック削除時コールバック。
+            on_delete: Callable[[_FwsTimelineDraggableBlockBase], None] - ブロック削除時コールバック。
+            on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ押下時コールバック。
+            on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ移動時コールバック。
+            on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドロップ時コールバック。
+            on_bind_select: Callable[[tk.Misc], None] - 動的ウィジェットへのカード選択バインド関数。
             **kwargs: Any - ttk.Frame へ渡す追加引数。
         Returns:
             None - 戻り値なし。
         """
-        super().__init__(master, on_change=on_change, style="Border.TFrame", padding=6, **kwargs)
-        self._block_index: int = block_index
-        """int - 1始まりブロック連番"""
+        super().__init__(
+            master,
+            title_prefix="作業 #",
+            on_change=on_change,
+            on_delete=on_delete,
+            on_drag_press=on_drag_press,
+            on_drag_motion=on_drag_motion,
+            on_drag_release=on_drag_release,
+            on_bind_select=on_bind_select,
+            **kwargs,
+        )
         self._initial_block_data: dict[str, Any] = dict(block_data)
         """dict[str, Any] - 初期復元用ブロックデータ辞書"""
         self._item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext = item_context
         """fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext - カードアイテムコンテキスト"""
-        self._on_delete: Callable[[FwsTimelineOnsiteV2WorkBlock], None] = on_delete
-        """Callable[[FwsTimelineOnsiteV2WorkBlock], None] - ブロック削除時コールバック"""
-        self._is_disabled: bool = False
-        """bool - 非活性状態フラグ"""
-        self._is_generated: bool = False
-        """bool - 1段階目作業内容生成済みフラグ"""
-        self._is_detail_generated: bool = False
-        """bool - 2段階目作業内容生成済みフラグ"""
-        self.lbl_block_title: ttk.Label
-        """ttk.Label - ブロック見出しラベル"""
-        self.btn_delete: ttk.Button
-        """ttk.Button - ブロック削除ボタン"""
+        self.lbl_work_type: fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel - 作業種類選択見出しラベル"""
         self.part_work_type: fws_view_timeline_card_chat_template_parts.FwsTimelinePartCombo
         """fws_view_timeline_card_chat_template_parts.FwsTimelinePartCombo - 作業種別コンボボックス"""
-        self._frm_work_generate_bar: ttk.Frame
-        """ttk.Frame - 1段階目作業内容生成ボタンバーフレーム"""
-        self.btn_work_generate: ttk.Button
-        """ttk.Button - 1段階目作業内容生成ボタン"""
-        self._frm_work_generated: ttk.Frame
-        """ttk.Frame - 1段階目生成後エリアコンテナフレーム"""
+        self.lbl_work_content_input: fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel - 作業内容入力見出しラベル"""
         self.part_work_content_input: fws_view_timeline_card_chat_template_parts.FwsTimelinePartText
         """fws_view_timeline_card_chat_template_parts.FwsTimelinePartText - 作業内容入力テキスト"""
         self.chk_has_branch_no: fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck
         """fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck - 作業枝番有無チェック"""
         self.part_branch_numbers: fws_view_timeline_card_chat_template_parts.FwsTimelinePartText
         """fws_view_timeline_card_chat_template_parts.FwsTimelinePartText - 作業枝番入力テキスト"""
-        self.chk_need_fuse: fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck
-        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck - ヒューズ抜去要否チェック"""
-        self.chk_need_power_cable: fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck
-        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck - 電源ケーブル抜去要否チェック"""
-        self.chk_need_comm_cable: fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck
-        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck - 通信ケーブル抜去要否チェック"""
-        self._frm_work_detail_generate_bar: ttk.Frame
-        """ttk.Frame - 2段階目作業内容生成ボタンバーフレーム"""
-        self.btn_work_detail_generate: ttk.Button
-        """ttk.Button - 2段階目作業内容生成ボタン"""
-        self._frm_work_detail_generated: ttk.Frame
-        """ttk.Frame - 2段階目生成後エリアコンテナフレーム"""
+        self._removal_widgets: dict[
+            str,
+            tuple[
+                fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck,
+                ttk.Frame,
+                fws_view_timeline_card_chat_template_parts.FwsTimelinePartText,
+                fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck,
+                str,
+            ],
+        ] = {}
+        """dict[str, tuple[FwsTimelinePartCheck, ttk.Frame, FwsTimelinePartText, FwsTimelinePartCheck, str]] - 各種抜去要否・連動開始報告ウィジェット管理辞書"""
+        self.chk_need_parts: fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck - パーツ交換要否チェックボックス"""
+        self._frm_extra_work_confirm_area: ttk.Frame
+        """ttk.Frame - 工程外作業時作業内容確認エリアコンテナフレーム"""
+        self.lbl_work_confirm_report: fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel - 作業内容確認見出しラベル"""
+        self._frm_work_confirm_report_bar: ttk.Frame
+        """ttk.Frame - 作業内容確認用報告文生成ボタンバーフレーム"""
+        self.btn_work_confirm_report_generate: ttk.Button
+        """ttk.Button - 作業内容確認用報告文生成ボタン"""
+        self.part_work_confirm_report_text: fws_view_timeline_card_chat_template_parts.FwsTimelinePartText
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartText - 作業内容確認報告テキスト"""
+        self.chk_work_confirm_done: fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck - 作業内容確認完了チェック"""
+        self.lbl_work_start_report: fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel - 作業開始報告見出しラベル"""
+        self._frm_work_start_report_bar: ttk.Frame
+        """ttk.Frame - 作業開始用報告文生成ボタンバーフレーム"""
+        self.btn_work_start_report_generate: ttk.Button
+        """ttk.Button - 作業開始用報告文生成ボタン"""
         self.part_work_start_report_text: fws_view_timeline_card_chat_template_parts.FwsTimelinePartText
         """fws_view_timeline_card_chat_template_parts.FwsTimelinePartText - 作業開始報告テキスト"""
         self.chk_work_start_done: fws_view_timeline_card_chat_template_parts.FwsTimelinePartMemoCheck
         """fws_view_timeline_card_chat_template_parts.FwsTimelinePartMemoCheck - 作業開始報告完了チェック"""
+        self._frm_parts_replace_area: ttk.Frame
+        """ttk.Frame - パーツ交換確認エリアコンテナフレーム"""
+        self.part_replace_parts: fws_view_timeline_card_chat_template_parts.FwsTimelinePartWorkReplaceList
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartWorkReplaceList - 交換パーツ確認ブロックリスト"""
+        self.lbl_work_end_report: fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel - 作業完了報告見出しラベル"""
+        self._frm_work_end_report_bar: ttk.Frame
+        """ttk.Frame - 作業完了用報告文生成ボタンバーフレーム"""
+        self.btn_work_end_report_generate: ttk.Button
+        """ttk.Button - 作業完了用報告文生成ボタン"""
+        self.part_work_end_report_text: fws_view_timeline_card_chat_template_parts.FwsTimelinePartText
+        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartText - 作業完了報告テキスト"""
         self.chk_work_end_done: fws_view_timeline_card_chat_template_parts.FwsTimelinePartMemoCheck
         """fws_view_timeline_card_chat_template_parts.FwsTimelinePartMemoCheck - 作業完了報告完了チェック"""
     #endregion
@@ -1037,26 +1302,29 @@ class FwsTimelineOnsiteV2WorkBlock(fws_view_timeline_card_chat_template_parts.Fw
         Summary:
             作業工程ブロック内のUIを構築・配置し、初期データを適用します。
         Description:
-            見出し・削除ボタン、作業種別コンボ、1段階目生成ボタン、生成後エリア、
-            およびボーダー内最下部の作業完了報告完了チェックを構築・登録し、初期データを復元します。
+            ドラッグ＆削除ヘッダ直下に「・作業種類選択」見出しラベルを左0px配置し、
+            1段インデントで作業種別コンボを配置します。続いて「・作業内容入力」見出しラベルを左0px配置し、
+            1段インデントで作業内容入力・作業枝番有無チェック（作業枝番入力は2段インデント）・
+            ヒューズ／電源ケーブル／通信ケーブル抜去要否チェック・パーツ交換要否チェックを配置します。
+            続いて1段インデントで工程外作業時の作業内容確認エリア（内包見出し「・作業内容確認」・
+            報告文生成ボタン・確認報告テキスト・確認完了チェック）、
+            「・作業開始報告」見出しラベル・作業開始用報告文生成ボタン・開始報告テキスト・開始報告完了チェック、
+            各種抜去連動の作業開始報告エリア、パーツ交換確認リストエリア、
+            および「・作業完了報告」見出しラベル・作業完了用報告文生成ボタン・完了報告テキスト・
+            完了報告完了チェックを構築・登録し、初期データを復元します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        frm_header: ttk.Frame = ttk.Frame(self)
-        frm_header.pack(fill=tk.X, pady=(0, 4))
+        self._build_drag_header()
 
-        self.lbl_block_title = ttk.Label(frm_header, text=f"作業工程 #{self._block_index}")
-        self.lbl_block_title.pack(side=tk.LEFT)
-
-        self.btn_delete = ttk.Button(
-            frm_header,
-            text="削除",
-            width=6,
-            command=self._on_delete_click,
+        self.lbl_work_type = fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel(
+            self,
+            label="・作業種類選択",
         )
-        self.btn_delete.pack(side=tk.RIGHT)
+        self.lbl_work_type.build_ui()
+        self.lbl_work_type.pack(fill=tk.X, pady=(2, 1))
 
         self.part_work_type = fws_view_timeline_card_chat_template_parts.FwsTimelinePartCombo(
             self,
@@ -1066,98 +1334,169 @@ class FwsTimelineOnsiteV2WorkBlock(fws_view_timeline_card_chat_template_parts.Fw
             is_readonly=True,
         )
         self.part_work_type.build_ui()
-        self.part_work_type.set_values(["通常作業", "工程外作業"])
-        self.part_work_type.pack(fill=tk.X, pady=(0, 2))
+        self.part_work_type.set_values(list(self.WORK_TYPES))
+        self.part_work_type.pack(fill=tk.X, padx=(self.INDENT_PX, 0), pady=(0, 4))
         self._register_part("work_type", self.part_work_type)
 
-        self._frm_work_generate_bar = ttk.Frame(self)
-        self._frm_work_generate_bar.pack(fill=tk.X, pady=(2, 2))
-        self.btn_work_generate = ttk.Button(
-            self._frm_work_generate_bar,
-            text="作業内容生成",
-            command=self._on_work_generate_click,
+        self.lbl_work_content_input = fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel(
+            self,
+            label="・作業内容入力",
         )
-        self.btn_work_generate.pack(side=tk.LEFT)
-
-        self._frm_work_generated = ttk.Frame(self)
+        self.lbl_work_content_input.build_ui()
+        self.lbl_work_content_input.pack(fill=tk.X, pady=(2, 1))
 
         self.part_work_content_input = fws_view_timeline_card_chat_template_parts.FwsTimelinePartText(
-            self._frm_work_generated,
+            self,
             on_change=self.on_change,
             height=4,
-            label="作業内容入力",
         )
         self.part_work_content_input.build_ui()
-        self.part_work_content_input.pack(fill=tk.X, expand=True, pady=(0, 4))
+        self.part_work_content_input.pack(
+            fill=tk.X,
+            expand=True,
+            padx=(self.INDENT_PX, 0),
+            pady=(0, 4),
+        )
         self._register_part("work_content_input", self.part_work_content_input)
 
         self.chk_has_branch_no = fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck(
-            self._frm_work_generated,
+            self,
             text="作業枝番が存在する？",
             on_change=self._on_branch_check_change,
         )
         self.chk_has_branch_no.build_ui()
-        self.chk_has_branch_no.pack(anchor=tk.W, pady=(0, 2))
+        self.chk_has_branch_no.pack(anchor=tk.W, padx=(self.INDENT_PX, 0), pady=(0, 2))
         self._register_part("has_branch_no", self.chk_has_branch_no)
 
         self.part_branch_numbers = fws_view_timeline_card_chat_template_parts.FwsTimelinePartText(
-            self._frm_work_generated,
+            self,
             on_change=self.on_change,
             height=3,
         )
         self.part_branch_numbers.build_ui()
-        self.part_branch_numbers.pack(fill=tk.X, expand=True, padx=(15, 0), pady=(0, 4))
+        self.part_branch_numbers.pack(
+            fill=tk.X,
+            expand=True,
+            padx=(self.INDENT_PX * 2, 0),
+            pady=(0, 4),
+        )
         self._register_part("branch_numbers_text", self.part_branch_numbers)
 
-        self.chk_need_fuse = fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck(
-            self._frm_work_generated,
-            text="ヒューズ抜去が必要？",
+        for need_key, item_label, report_key, done_key in self.REMOVAL_START_SPECS:
+            chk_need = fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck(
+                self,
+                text=f"{item_label}抜去が必要？",
+                on_change=self._on_removal_need_change,
+            )
+            chk_need.build_ui()
+            chk_need.pack(anchor=tk.W, padx=(self.INDENT_PX, 0), pady=(0, 2))
+            self._register_part(need_key, chk_need)
+
+            frm_area = ttk.Frame(self)
+            default_text: str = f"{item_label}の読み合わせ完了\n抜去作業に移ります。"
+            part_report = fws_view_timeline_card_chat_template_parts.FwsTimelinePartText(
+                frm_area,
+                on_change=self.on_change,
+                height=3,
+            )
+            part_report.build_ui()
+            part_report.set_data(default_text)
+            part_report.pack(fill=tk.X, expand=True, pady=(0, 2))
+            self._register_part(report_key, part_report)
+
+            chk_done = fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck(
+                frm_area,
+                text=f"{item_label}抜去作業開始報告を完了した。",
+                on_change=self.on_change,
+            )
+            chk_done.build_ui()
+            chk_done.pack(anchor=tk.W, pady=(0, 2))
+            self._register_part(done_key, chk_done)
+
+            self._removal_widgets[need_key] = (
+                chk_need,
+                frm_area,
+                part_report,
+                chk_done,
+                default_text,
+            )
+
+        self.chk_need_parts = fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck(
+            self,
+            text="パーツ交換が必要？",
+            on_change=self._on_removal_need_change,
+        )
+        self.chk_need_parts.build_ui()
+        self.chk_need_parts.pack(anchor=tk.W, padx=(self.INDENT_PX, 0), pady=(0, 2))
+        self._register_part("need_parts", self.chk_need_parts)
+
+        self._frm_extra_work_confirm_area = ttk.Frame(self)
+        self.lbl_work_confirm_report = fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel(
+            self._frm_extra_work_confirm_area,
+            label="・作業内容確認",
+        )
+        self.lbl_work_confirm_report.build_ui()
+        self.lbl_work_confirm_report.pack(fill=tk.X, pady=(2, 1))
+
+        self._frm_work_confirm_report_bar = ttk.Frame(self._frm_extra_work_confirm_area)
+        self._frm_work_confirm_report_bar.pack(fill=tk.X, pady=(0, 2))
+        self.btn_work_confirm_report_generate = ttk.Button(
+            self._frm_work_confirm_report_bar,
+            text="報告文生成",
+            command=self._on_work_confirm_report_generate_click,
+        )
+        self.btn_work_confirm_report_generate.pack(side=tk.LEFT)
+
+        self.part_work_confirm_report_text = fws_view_timeline_card_chat_template_parts.FwsTimelinePartText(
+            self._frm_extra_work_confirm_area,
+            on_change=self.on_change,
+            height=4,
+        )
+        self.part_work_confirm_report_text.build_ui()
+        self.part_work_confirm_report_text.pack(fill=tk.X, expand=True, pady=(0, 2))
+        self._register_part("work_confirm_report_text", self.part_work_confirm_report_text)
+
+        self.chk_work_confirm_done = fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck(
+            self._frm_extra_work_confirm_area,
+            text="作業内容確認を完了した。",
             on_change=self.on_change,
         )
-        self.chk_need_fuse.build_ui()
-        self.chk_need_fuse.pack(anchor=tk.W, pady=(0, 2))
-        self._register_part("need_fuse", self.chk_need_fuse)
+        self.chk_work_confirm_done.build_ui()
+        self.chk_work_confirm_done.pack(anchor=tk.W, pady=(0, 2))
+        self._register_part("is_work_confirm_done", self.chk_work_confirm_done)
 
-        self.chk_need_power_cable = fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck(
-            self._frm_work_generated,
-            text="電源ケーブル抜去が必要？",
-            on_change=self.on_change,
+        self.lbl_work_start_report = fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel(
+            self,
+            label="・作業開始報告",
         )
-        self.chk_need_power_cable.build_ui()
-        self.chk_need_power_cable.pack(anchor=tk.W, pady=(0, 2))
-        self._register_part("need_power_cable", self.chk_need_power_cable)
+        self.lbl_work_start_report.build_ui()
+        self.lbl_work_start_report.pack(fill=tk.X, padx=(self.INDENT_PX, 0), pady=(2, 1))
 
-        self.chk_need_comm_cable = fws_view_timeline_card_chat_template_parts.FwsTimelinePartCheck(
-            self._frm_work_generated,
-            text="通信ケーブル抜去が必要？",
-            on_change=self.on_change,
+        self._frm_work_start_report_bar = ttk.Frame(self)
+        self._frm_work_start_report_bar.pack(fill=tk.X, padx=(self.INDENT_PX, 0), pady=(2, 2))
+        self.btn_work_start_report_generate = ttk.Button(
+            self._frm_work_start_report_bar,
+            text="報告文生成",
+            command=self._on_work_start_report_generate_click,
         )
-        self.chk_need_comm_cable.build_ui()
-        self.chk_need_comm_cable.pack(anchor=tk.W, pady=(0, 2))
-        self._register_part("need_comm_cable", self.chk_need_comm_cable)
-
-        self._frm_work_detail_generate_bar = ttk.Frame(self._frm_work_generated)
-        self._frm_work_detail_generate_bar.pack(fill=tk.X, pady=(2, 2))
-        self.btn_work_detail_generate = ttk.Button(
-            self._frm_work_detail_generate_bar,
-            text="作業内容生成",
-            command=self._on_work_detail_generate_click,
-        )
-        self.btn_work_detail_generate.pack(side=tk.LEFT)
-
-        self._frm_work_detail_generated = ttk.Frame(self._frm_work_generated)
+        self.btn_work_start_report_generate.pack(side=tk.LEFT)
 
         self.part_work_start_report_text = fws_view_timeline_card_chat_template_parts.FwsTimelinePartText(
-            self._frm_work_detail_generated,
+            self,
             on_change=self.on_change,
             height=4,
         )
         self.part_work_start_report_text.build_ui()
-        self.part_work_start_report_text.pack(fill=tk.X, expand=True, pady=(0, 2))
+        self.part_work_start_report_text.pack(
+            fill=tk.X,
+            expand=True,
+            padx=(self.INDENT_PX, 0),
+            pady=(0, 2),
+        )
         self._register_part("work_start_report_text", self.part_work_start_report_text)
 
         self.chk_work_start_done = fws_view_timeline_card_chat_template_parts.FwsTimelinePartMemoCheck(
-            self._frm_work_detail_generated,
+            self,
             text="作業開始報告を完了した。",
             memo_template="[時刻] {work_content_input}の開始報告実施",
             part_value_getter=self._get_part_value,
@@ -1165,8 +1504,49 @@ class FwsTimelineOnsiteV2WorkBlock(fws_view_timeline_card_chat_template_parts.Fw
             on_change=self.on_change,
         )
         self.chk_work_start_done.build_ui()
-        self.chk_work_start_done.pack(anchor=tk.W, pady=(0, 2))
+        self.chk_work_start_done.pack(anchor=tk.W, padx=(self.INDENT_PX, 0), pady=(0, 2))
         self._register_part("is_work_start_done", self.chk_work_start_done)
+
+        self._frm_parts_replace_area = ttk.Frame(self)
+        self.part_replace_parts = fws_view_timeline_card_chat_template_parts.FwsTimelinePartWorkReplaceList(
+            self._frm_parts_replace_area,
+            onsite_spare_provider=self._item_context.providers.onsite_spare_provider,
+            on_change=self.on_change,
+            on_bind_select=self._on_bind_select,
+        )
+        self.part_replace_parts.build_ui()
+        self.part_replace_parts.pack(fill=tk.X, expand=True)
+        self._register_part("replace_parts", self.part_replace_parts)
+
+        self.lbl_work_end_report = fws_view_timeline_card_chat_template_parts.FwsTimelinePartLabel(
+            self,
+            label="・作業完了報告",
+        )
+        self.lbl_work_end_report.build_ui()
+        self.lbl_work_end_report.pack(fill=tk.X, padx=(self.INDENT_PX, 0), pady=(2, 1))
+
+        self._frm_work_end_report_bar = ttk.Frame(self)
+        self._frm_work_end_report_bar.pack(fill=tk.X, padx=(self.INDENT_PX, 0), pady=(2, 2))
+        self.btn_work_end_report_generate = ttk.Button(
+            self._frm_work_end_report_bar,
+            text="報告文生成",
+            command=self._on_work_end_report_generate_click,
+        )
+        self.btn_work_end_report_generate.pack(side=tk.LEFT)
+
+        self.part_work_end_report_text = fws_view_timeline_card_chat_template_parts.FwsTimelinePartText(
+            self,
+            on_change=self.on_change,
+            height=4,
+        )
+        self.part_work_end_report_text.build_ui()
+        self.part_work_end_report_text.pack(
+            fill=tk.X,
+            expand=True,
+            padx=(self.INDENT_PX, 0),
+            pady=(2, 2),
+        )
+        self._register_part("work_end_report_text", self.part_work_end_report_text)
 
         self.chk_work_end_done = fws_view_timeline_card_chat_template_parts.FwsTimelinePartMemoCheck(
             self,
@@ -1177,61 +1557,95 @@ class FwsTimelineOnsiteV2WorkBlock(fws_view_timeline_card_chat_template_parts.Fw
             on_change=self.on_change,
         )
         self.chk_work_end_done.build_ui()
-        self.chk_work_end_done.pack(anchor=tk.W, pady=(2, 0))
+        self.chk_work_end_done.pack(anchor=tk.W, padx=(self.INDENT_PX, 0), pady=(2, 0))
         self._register_part("is_work_end_done", self.chk_work_end_done)
 
         self.set_data(self._initial_block_data)
 
-    def set_block_index(self, block_index: int) -> None:
+    def refresh_candidates(self) -> None:
         """
         Summary:
-            作業工程ブロックの見出し番号を更新します。
+            交換パーツ確認ブロックリストの背番号候補一覧を最新状態へ更新します。
+        Description:
+            part_replace_parts の refresh_candidates() を呼び出します。
         Args:
-            block_index: int - 更新後の1始まりブロック番号。
+            なし
         Returns:
             None - 戻り値なし。
         """
-        self._block_index = block_index
-        self.lbl_block_title.configure(text=f"作業工程 #{block_index}")
+        self.part_replace_parts.refresh_candidates()
 
     def get_data(self) -> dict[str, Any]:
         """
         Summary:
-            工程ブロック内の全入力値および生成状態フラグを辞書形式で取得します。
+            工程ブロック内の全入力値を辞書形式で取得します。
+        Description:
+            基底クラスの get_data() の結果をそのまま返却します。
         Args:
             なし
         Returns:
             dict[str, Any] - 工程ブロック状態辞書。
         """
-        data: dict[str, Any] = super().get_data()
-        data["is_generated"] = self._is_generated
-        data["is_detail_generated"] = self._is_detail_generated
-        return data
+        return super().get_data()
 
     def set_data(self, data: Any) -> None:
         """
         Summary:
-            保存済み辞書データから工程ブロック内の全入力値・表示状態・活性状態を復元します。
+            保存済み辞書データから工程ブロック内の全入力値および表示・活性状態を復元します。
+        Description:
+            基底クラスの set_data() で各登録パーツへ値を反映した後、
+            工程外作業時作業内容確認エリア・各種抜去作業開始報告エリア・パーツ交換確認エリアの
+            表示状態と作業枝番テキストの活性状態を同期します。
         Args:
             data: Any - 工程ブロック状態辞書。
         Returns:
             None - 戻り値なし。
         """
         super().set_data(data)
-        if isinstance(data, dict):
-            self._is_generated = bool(data.get("is_generated", False))
-            self._is_detail_generated = bool(data.get("is_detail_generated", False))
-        else:
-            self._is_generated = False
-            self._is_detail_generated = False
-        self._sync_generated_visibility()
-        self._sync_detail_generated_visibility()
+        self._sync_conditional_areas()
+        self._sync_branch_state()
+
+    def clear_values(self) -> None:
+        """
+        Summary:
+            工程ブロック内の全登録パーツを初期値へクリアします。
+        Description:
+            最後の1件削除時に呼び出され、各入力項目を初期値（各種抜去作業開始報告は定型文、
+            交換パーツリストは空の1件）へ戻した上で条件付き表示エリアと作業枝番テキストの活性状態を同期します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.part_work_type.set_data("")
+        self.part_work_content_input.set_data("")
+        self.chk_has_branch_no.set_data(False)
+        self.part_branch_numbers.set_data("")
+        for chk_need, _, part_report, chk_done, default_text in self._removal_widgets.values():
+            chk_need.set_data(False)
+            part_report.set_data(default_text)
+            chk_done.set_data(False)
+        self.chk_need_parts.set_data(False)
+        self.part_replace_parts.set_data([])
+        self.part_work_confirm_report_text.set_data("")
+        self.chk_work_confirm_done.set_data(False)
+        self.part_work_start_report_text.set_data("")
+        self.chk_work_start_done.set_data(False)
+        self.part_work_end_report_text.set_data("")
+        self.chk_work_end_done.set_data(False)
+        self._sync_conditional_areas()
         self._sync_branch_state()
 
     def set_disabled(self, is_disabled: bool) -> None:
         """
         Summary:
-            工程ブロック内の全パーツ・ボタンおよび作業枝番テキストの活性/非活性を切り替えます。
+            工程ブロック内の全パーツ・見出しラベル・操作ボタン・ヘッダおよび作業枝番テキストの活性/非活性を切り替えます。
+        Description:
+            基底クラスの set_disabled() によるパーツ切替後、未登録見出しラベル
+            （lbl_work_type / lbl_work_content_input / lbl_work_confirm_report /
+            lbl_work_start_report / lbl_work_end_report）の
+            非活性連動とヘッダ状態同期を行い、_sync_branch_state() により枝番チェックに応じた
+            作業枝番テキストの活性状態を維持した上でテーマを適用します。
         Args:
             is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
         Returns:
@@ -1239,19 +1653,36 @@ class FwsTimelineOnsiteV2WorkBlock(fws_view_timeline_card_chat_template_parts.Fw
         """
         self._is_disabled = bool(is_disabled)
         super().set_disabled(is_disabled)
-        state_val: str = "disabled" if self._is_disabled else "normal"
-        self.btn_delete.configure(state=state_val)
-        self.btn_work_generate.configure(state=state_val)
-        self.btn_work_detail_generate.configure(state=state_val)
+        self.lbl_work_type.set_disabled(is_disabled)
+        self.lbl_work_content_input.set_disabled(is_disabled)
+        self.lbl_work_confirm_report.set_disabled(is_disabled)
+        self.lbl_work_start_report.set_disabled(is_disabled)
+        self.lbl_work_end_report.set_disabled(is_disabled)
+        self._set_header_disabled(self._is_disabled)
         self._sync_branch_state()
         fws_util_lib_style.apply_widget_theme(self)
     #endregion
 
     #region Private Methods
+    def _format_block_title(self, index: int) -> str:
+        """
+        Summary:
+            0始まり連番に対応する作業ブロック見出し文字列（作業 #1〜）を整形します。
+        Description:
+            "作業 #" と 1始まり番号を連結した文字列を返却します。
+        Args:
+            index: int - 0始まりブロック連番。
+        Returns:
+            str - 整形済み作業ブロック見出し文字列。
+        """
+        return f"{self._title_prefix}{index + 1}"
+
     def _get_part_value(self, part_key: str) -> str:
         """
         Summary:
             メモテンプレート展開用のブロック内パーツ現在値を取得します。
+        Description:
+            _parts 辞書から part_key に対応するパーツを取得し、get_data() の文字列化結果を返却します。
         Args:
             part_key: str - 参照対象パーツキー名。
         Returns:
@@ -1267,127 +1698,247 @@ class FwsTimelineOnsiteV2WorkBlock(fws_view_timeline_card_chat_template_parts.Fw
         """
         Summary:
             作業種別コンボボックス展開前に選択肢を再設定します。
+        Description:
+            作業種別の固定選択肢（WORK_TYPES）を part_work_type へ設定します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        self.part_work_type.set_values(["通常作業", "工程外作業"])
+        self.part_work_type.set_values(list(self.WORK_TYPES))
 
     def _on_work_type_selected(self, _event: Any = None) -> None:
         """
         Summary:
-            作業種別選択確定時に変更通知を発火します。
+            作業種別選択確定時に作業内容確認エリアの表示を同期し変更通知を発火します。
+        Description:
+            作業種別が工程外作業か否かの状態と _frm_extra_work_confirm_area の表示状態を比較し、
+            変化がある場合は _sync_conditional_areas() とテーマ再適用を実行した上で on_change() を呼び出します。
         Args:
             _event: Any - Tkinterイベントオブジェクト（任意）。
         Returns:
             None - 戻り値なし。
         """
+        want_visible: bool = self.part_work_type.get_data() == self.WORK_TYPE_EXTRA
+        is_visible: bool = self._frm_extra_work_confirm_area.winfo_manager() != ""
+        if want_visible != is_visible:
+            self._sync_conditional_areas()
+            fws_util_lib_style.apply_widget_theme(self)
         self.on_change()
 
     def _on_branch_check_change(self) -> None:
         """
         Summary:
             「作業枝番が存在する？」チェック状態変更時に枝番テキストの活性を切り替え変更通知します。
+        Description:
+            _sync_branch_state() で枝番テキストの活性状態を更新してテーマを適用し、on_change() を発火します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
         self._sync_branch_state()
-        fws_util_lib_style.apply_widget_theme(self._frm_work_generated)
+        fws_util_lib_style.apply_widget_theme(self)
         self.on_change()
 
-    def _on_work_generate_click(self) -> None:
+    def _on_removal_need_change(self) -> None:
         """
         Summary:
-            1段階目の作業内容生成ボタン押下時に基本入力エリアを展開・保存します。
+            各種抜去要否およびパーツ交換要否チェック変更時に条件付き表示エリアを同期し変更通知を発火します。
+        Description:
+            _removal_widgets および chk_need_parts の各チェック状態と実際の表示状態を比較し、
+            表示要否に変化がある場合は _sync_conditional_areas() とテーマ再適用を実行した上で on_change() を呼び出します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        self._is_generated = True
-        self._sync_generated_visibility()
-        self._sync_detail_generated_visibility()
-        self._sync_branch_state()
-        fws_util_lib_style.apply_widget_theme(self)
+        has_visibility_change: bool = any(
+            bool(chk_need.get_data()) != (frm_area.winfo_manager() != "")
+            for chk_need, frm_area, _, _, _ in self._removal_widgets.values()
+        ) or (
+            bool(self.chk_need_parts.get_data())
+            != (self._frm_parts_replace_area.winfo_manager() != "")
+        )
+        if has_visibility_change:
+            self._sync_conditional_areas()
+            fws_util_lib_style.apply_widget_theme(self)
         self.on_change()
 
-    def _on_work_detail_generate_click(self) -> None:
+    def _on_work_confirm_report_generate_click(self) -> None:
         """
         Summary:
-            2段階目の作業内容生成ボタン押下時に作業開始報告テキストを上書き生成し展開・保存します。
+            作業内容確認用報告文生成ボタン押下時に作業内容確認報告テキストのみを上書き生成・保存します。
+        Description:
+            _build_work_report_text() で作業内容確認文面を組み立てて part_work_confirm_report_text のみへ設定し、
+            テーマを適用して on_change() を通知します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        self._is_detail_generated = True
-        report_text: str = self._build_work_start_report_text()
-        self.part_work_start_report_text.set_data(report_text)
-        self._sync_detail_generated_visibility()
+        confirm_report_text: str = self._build_work_report_text(
+            header="【作業内容確認】",
+            first_suffix="を開始します。",
+            branch_header="以下枝番作業を順次実施していきます。",
+        )
+        self.part_work_confirm_report_text.set_data(confirm_report_text)
         fws_util_lib_style.apply_widget_theme(self)
         self.on_change()
 
-    def _build_work_start_report_text(self) -> str:
+    def _on_work_start_report_generate_click(self) -> None:
         """
         Summary:
-            作業内容入力および作業枝番チェック・入力値から作業開始報告テキストを組み立てます。
+            作業開始用報告文生成ボタン押下時に作業開始報告テキストのみを上書き生成・保存します。
+        Description:
+            _build_work_report_text() で開始報告文面を組み立てて part_work_start_report_text のみへ設定し、
+            テーマを適用して on_change() を通知します（part_work_end_report_text には触れません）。
         Args:
             なし
         Returns:
-            str - 整形済み作業開始報告テキスト。
+            None - 戻り値なし。
+        """
+        start_report_text: str = self._build_work_report_text(
+            header="【作業開始報告】",
+            first_suffix="を開始します。",
+            branch_header="以下枝番作業を順次実施していきます。",
+        )
+        self.part_work_start_report_text.set_data(start_report_text)
+        fws_util_lib_style.apply_widget_theme(self)
+        self.on_change()
+
+    def _on_work_end_report_generate_click(self) -> None:
+        """
+        Summary:
+            作業完了用報告文生成ボタン押下時に作業完了報告テキストのみを上書き生成・保存します。
+        Description:
+            _build_work_end_report_text() で完了報告文面（パーツ交換あり時は交換パーツ情報付き）を
+            組み立てて part_work_end_report_text のみへ設定し、テーマを適用して on_change() を通知します
+            （part_work_start_report_text には触れません）。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        end_report_text: str = self._build_work_end_report_text()
+        self.part_work_end_report_text.set_data(end_report_text)
+        fws_util_lib_style.apply_widget_theme(self)
+        self.on_change()
+
+    def _build_work_end_report_text(self) -> str:
+        """
+        Summary:
+            作業内容・枝番およびパーツ交換確認内容から作業完了報告テキストを組み立てます。
+        Description:
+            基本完了文を先頭に配置し、chk_need_parts が True の場合は「以下、交換したパーツ情報の報告です。」と
+            part_replace_parts の各パーツ明細を空行1行区切りで連結して返却します。
+        Args:
+            なし
+        Returns:
+            str - 整形済み作業完了報告テキスト。
+        """
+        base_report_text: str = self._build_work_report_text(
+            header="【作業完了報告】",
+            first_suffix="を完了しました。",
+            branch_header="以下枝番作業を順次実施しました。",
+        )
+        if not self.chk_need_parts.get_data():
+            return base_report_text
+
+        sections: list[str] = [base_report_text, "以下、交換したパーツ情報の報告です。"]
+        for item in self.part_replace_parts.get_data():
+            spare_rm: str = str(item.get("spare_rm_number", "")).strip()
+            spare_model: str = str(item.get("spare_model_name", "")).strip()
+            spare_serial: str = str(item.get("spare_serial_number", "")).strip()
+            removed_model: str = str(item.get("removed_model_name", "")).strip()
+            removed_serial: str = str(item.get("removed_serial_number", "")).strip()
+            assumed_rm: str = str(item.get("assumed_rm_number", "")).strip()
+            sections.append(
+                f"・予備品:{spare_rm}:{spare_model}:{spare_serial}(現在搭載品)\n"
+                f"・抜去品:不明:{removed_model}:{removed_serial}(現在搭載品)\n"
+                "\n"
+                f"抜去品の型番または品名:{removed_model}なので、{assumed_rm}かと想定します。ご確認をお願いします。"
+            )
+        return "\n\n".join(sections)
+
+    def _build_work_report_text(self, header: str, first_suffix: str, branch_header: str) -> str:
+        """
+        Summary:
+            見出し、作業内容入力および作業枝番チェック・入力値から報告テキストを組み立てます。
+        Description:
+            1行目に header、2行目に作業内容入力文と first_suffix を連結した文字列を設定し、
+            枝番有無チェックが ON の場合は branch_header および非空の枝番入力テキストを改行連結して返却します。
+        Args:
+            header: str - 1行目に出力する報告種別見出し文字列。
+            first_suffix: str - 作業内容末尾へ連結する文言。
+            branch_header: str - 枝番有無チェック ON 時に付与する案内文。
+        Returns:
+            str - 整形済み報告テキスト。
         """
         work_content: str = self.part_work_content_input.get_data()
-        lines: list[str] = [f"{work_content}を開始します。"]
+        lines: list[str] = [header, f"{work_content}{first_suffix}"]
         if self.chk_has_branch_no.get_data():
-            lines.append("以下枝番作業を順次実施していきます。")
+            lines.append(branch_header)
             branch_text: str = self.part_branch_numbers.get_data()
             if branch_text:
                 lines.append(branch_text)
         return "\n".join(lines)
 
-    def _sync_generated_visibility(self) -> None:
+    def _sync_conditional_areas(self) -> None:
         """
         Summary:
-            1段階目生成済みフラグに応じて基本入力エリアの表示状態を同期します。
+            作業種別・各種抜去要否およびパーツ交換要否に応じて条件付き表示エリアの表示順および表示状態を同期します。
+        Description:
+            作業種別が工程外作業の場合のみ chk_need_parts 直下（lbl_work_start_report 直前）に
+            作業内容確認エリアを配置表示し、それ以外の場合は非表示にします。続いて chk_work_start_done 直下から
+            REMOVAL_START_SPECS の定義順（ヒューズ ➔ 電源ケーブル ➔ 通信ケーブル）で連動開始報告エリアを配置し、
+            その直後にパーツ交換確認エリア（_frm_parts_replace_area）を左インデント付きで配置表示または非表示にします。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        if self._is_generated:
-            self._frm_work_generated.pack(
-                after=self._frm_work_generate_bar,
+        if self.part_work_type.get_data() == self.WORK_TYPE_EXTRA:
+            self._frm_extra_work_confirm_area.pack(
+                after=self.chk_need_parts,
                 fill=tk.X,
-                pady=(2, 4),
-            )
-        else:
-            self._frm_work_generated.pack_forget()
-
-    def _sync_detail_generated_visibility(self) -> None:
-        """
-        Summary:
-            2段階目生成済みフラグに応じて作業開始報告エリアの表示状態を同期します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        if self._is_detail_generated:
-            self._frm_work_detail_generated.pack(
-                after=self._frm_work_detail_generate_bar,
-                fill=tk.X,
+                padx=(self.INDENT_PX, 0),
                 pady=(2, 2),
             )
         else:
-            self._frm_work_detail_generated.pack_forget()
+            self._frm_extra_work_confirm_area.pack_forget()
+
+        after_widget: tk.Widget = self.chk_work_start_done
+        for need_key, _, _, _ in self.REMOVAL_START_SPECS:
+            chk_need, frm_area, _, _, _ = self._removal_widgets[need_key]
+            if chk_need.get_data():
+                frm_area.pack(
+                    after=after_widget,
+                    fill=tk.X,
+                    padx=(self.INDENT_PX, 0),
+                    pady=(2, 2),
+                )
+                after_widget = frm_area
+            else:
+                frm_area.pack_forget()
+
+        if self.chk_need_parts.get_data():
+            self._frm_parts_replace_area.pack(
+                after=after_widget,
+                fill=tk.X,
+                padx=(self.INDENT_PX, 0),
+                pady=(2, 2),
+            )
+        else:
+            self._frm_parts_replace_area.pack_forget()
 
     def _sync_branch_state(self) -> None:
         """
         Summary:
             ブロック非活性状態および作業枝番有無チェックに応じて枝番入力テキストの活性状態を同期します。
+        Description:
+            ブロック全体が非活性または枝番チェックが OFF の場合は part_branch_numbers を非活性にし、
+            それ以外の場合は活性化します。
         Args:
             なし
         Returns:
@@ -1395,16 +1946,5 @@ class FwsTimelineOnsiteV2WorkBlock(fws_view_timeline_card_chat_template_parts.Fw
         """
         has_branch: bool = self.chk_has_branch_no.get_data()
         self.part_branch_numbers.set_disabled(self._is_disabled or not has_branch)
-
-    def _on_delete_click(self) -> None:
-        """
-        Summary:
-            削除ボタン押下時に親リストの削除コールバックを呼び出します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        self._on_delete(self)
     #endregion
 #endregion
