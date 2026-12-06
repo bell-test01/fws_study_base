@@ -5,6 +5,8 @@ Description:
     マウスドラッグ操作により対象ウィジェットの高さを動的に伸縮させるリサイズグリップフレームを提供します。
 Attachment:
     なし
+Version:
+    Implemented
 """
 #region imports
 import tkinter as tk

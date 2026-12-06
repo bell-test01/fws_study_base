@@ -6,6 +6,8 @@ Description:
     主要なテキスト操作メソッドを委譲する複合テキストコンポーネントを提供します。
 Attachment:
     なし
+Version:
+    Implemented
 """
 #region imports
 import tkinter as tk

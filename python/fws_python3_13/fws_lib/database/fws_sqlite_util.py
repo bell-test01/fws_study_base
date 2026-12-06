@@ -3,6 +3,8 @@ Summary:
     SQLite データベース操作モジュール。
 Description:
     SQLite の接続管理、基本CRUD処理を行います。
+Version:
+    Implemented
 """
 #region Imports
 from pathlib import Path

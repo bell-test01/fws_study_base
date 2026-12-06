@@ -5,7 +5,10 @@ Description:
     ファイルやディレクトリの操作に関する便利なラッパー関数を提供します。
 Attachment:
     なし
+Version:
+    1.17.0.0
 """
+from collections.abc import Sequence
 import fnmatch
 import shutil
 import os
@@ -306,6 +309,50 @@ def search_dirs_by_keyword(
         current_dirs = next_dirs
 
     return sorted(matched_dirs)
+
+
+def find_first_dir_by_path_segments(
+    root_dir: str | Path,
+    segment_keywords: Sequence[str],
+) -> Path | None:
+    """
+    Summary:
+        階層ごとのキーワード配列に従い、各階層で最初に一致したディレクトリを辿って最終パスを返却します。
+    Description:
+        segment_keywords の各要素を前後空白除去・小文字化して階層パターンとし、
+        root_dir を起点に os.scandir で各階層を先頭から走査して最初に一致した1ディレクトリへ降下します。
+        ソートや他候補へのバックトラックは行わず、途中の階層で一致なしまたはアクセス失敗（OSError）となった場合、
+        もしくは segment_keywords が空または空文字セグメントを含む場合は即座に None を返却します。
+    Args:
+        root_dir: str | Path - 探索の起点ディレクトリパス。
+        segment_keywords: Sequence[str] - 上位階層から順に指定するディレクトリ名検索パターン列。
+    Returns:
+        Path | None - 最終階層で一致したディレクトリの Path。見つからない場合は None。
+    """
+    patterns: list[str] = [part.strip().lower() for part in segment_keywords]
+    if not patterns or any(not pattern for pattern in patterns):
+        return None
+
+    current_dir: Path = Path(root_dir)
+    for pattern in patterns:
+        matched_dir: Path | None = None
+        try:
+            with os.scandir(current_dir) as entries:
+                for entry in entries:
+                    if (
+                        entry.is_dir(follow_symlinks=False)
+                        and _matches_dir_segment(entry.name.lower(), pattern)
+                    ):
+                        matched_dir = Path(entry.path)
+                        break
+        except OSError:
+            return None
+
+        if matched_dir is None:
+            return None
+        current_dir = matched_dir
+
+    return current_dir
 
 #endregion PablicMethod
 

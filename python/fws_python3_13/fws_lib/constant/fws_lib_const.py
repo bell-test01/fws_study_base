@@ -6,10 +6,12 @@ Description:
     共通の定数値（もしあれば）を一元管理します。
 Attachment:
     なし
+Version:
+    1.17.0.0
 """
 
 #region constants
-APP_VERSION: str = "1.16.0.0"
+APP_VERSION: str = "1.17.0.0"
 """str - アプリケーション/ライブラリバージョン"""
 
 LIB_VERSION: str = APP_VERSION

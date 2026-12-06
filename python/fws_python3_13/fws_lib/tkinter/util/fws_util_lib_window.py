@@ -6,6 +6,8 @@ Description:
     Tkinterのウィンドウ(TkまたはToplevel)に対する共通操作を提供します。
 Attachment:
     なし
+Version:
+    Implemented
 """
 
 import tkinter as tk

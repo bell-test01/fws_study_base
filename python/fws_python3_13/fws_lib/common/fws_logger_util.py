@@ -7,6 +7,8 @@ Description:
     およびCLI・スレッド・Tkinter未捕捉例外グローバルハンドラ（setup_global_exception_handler）を提供します。
 Attachment:
     なし
+Version:
+    Implemented
 """
 #region imports
 from enum import StrEnum

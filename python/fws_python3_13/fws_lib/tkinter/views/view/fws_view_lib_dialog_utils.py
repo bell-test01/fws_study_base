@@ -5,6 +5,8 @@ Description:
     tkinter.messagebox や filedialog のよく使う処理をラップして提供します。
 Attachment:
     なし
+Version:
+    Implemented
 """
 from pathlib import Path
 import tkinter as tk

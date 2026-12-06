@@ -7,6 +7,8 @@ Description:
     およびwebbrowserによる既定WebブラウザでのURL起動機能を提供します。
 Attachment:
     なし
+Version:
+    Implemented
 """
 #region imports
 import os

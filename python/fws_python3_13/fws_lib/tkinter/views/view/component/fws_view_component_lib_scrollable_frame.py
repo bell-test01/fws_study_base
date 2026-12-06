@@ -6,6 +6,8 @@ Description:
     スクロール領域を自動追従するスクロール可能フレームを提供します。
 Attachment:
     なし
+Version:
+    Implemented
 """
 #region imports
 import tkinter as tk

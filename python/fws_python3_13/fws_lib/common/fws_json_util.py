@@ -5,6 +5,8 @@ Description:
     JSON 形式のファイル読み込み、書き出し、部分更新、デフォルト補完等の操作を提供します。
 Attachment:
     なし
+Version:
+    Implemented
 """
 import json
 from pathlib import Path

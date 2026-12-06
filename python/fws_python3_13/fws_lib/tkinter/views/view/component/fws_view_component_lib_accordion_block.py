@@ -6,6 +6,8 @@ Description:
     アコーディオンブロックフレームを提供します。
 Attachment:
     なし
+Version:
+    Implemented
 """
 #region imports
 import tkinter as tk

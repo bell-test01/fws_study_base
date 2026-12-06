@@ -8,6 +8,8 @@ Description:
     シンプルな汎用ウィジェットを提供します。
 Attachment:
     なし
+Version:
+    Implemented
 """
 #region imports
 from __future__ import annotations

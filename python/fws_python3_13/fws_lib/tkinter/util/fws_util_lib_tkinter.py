@@ -5,6 +5,8 @@ Description:
     ウィンドウジオメトリの保存・復元、Treeview構築などの共通処理を提供します。
 Attachment:
     なし
+Version:
+    Implemented
 """
 import tkinter as tk
 from tkinter import ttk

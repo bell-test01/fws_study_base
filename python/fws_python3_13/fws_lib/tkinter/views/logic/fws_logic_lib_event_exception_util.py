@@ -7,6 +7,8 @@ Description:
     およびエラーダイアログ（fws_view_lib_dialog_utils.show_error）表示を共通化するデコレータクラスを提供します。
 Attachment:
     なし
+Version:
+    Implemented
 """
 #region imports
 import functools

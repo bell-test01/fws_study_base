@@ -5,6 +5,8 @@ Description:
     文字列の検証、日付・タイムスタンプ文字列の生成などの汎用処理を提供します。
 Attachment:
     なし
+Version:
+    Implemented
 """
 from typing import Optional
 from datetime import datetime

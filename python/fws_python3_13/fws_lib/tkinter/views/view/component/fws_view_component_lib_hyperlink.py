@@ -6,6 +6,8 @@ Description:
     文字列の選択・コピーおよびクリック時の遷移先起動を両立する汎用ハイパーリンクウィジェットを提供します。
 Attachment:
     なし
+Version:
+    Implemented
 """
 #region imports
 from collections.abc import Callable
