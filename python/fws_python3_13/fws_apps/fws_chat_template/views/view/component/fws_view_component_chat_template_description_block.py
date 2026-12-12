@@ -7,7 +7,7 @@ Description:
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    Implemented
+    0.56.0.0
 """
 #region imports
 import tkinter as tk
@@ -123,14 +123,14 @@ class FwsViewComponentChatTemplateDescriptionBlock(ttk.Frame):
         Summary:
             テキスト内容を取得します。
         Description:
-            テキストエリアの全文字列を取得して末尾の改行コードを除去した上で、
+            テキストエリアの全文字列（末尾の改行・空白を保持）を取得した上で、
             バックスラッシュおよび実改行を可逆エスケープ表現へ変換して返却します。
         Args:
             なし
         Returns:
             str - 可逆エスケープ済みのテキスト文字列。
         """
-        raw_text: str = str(self.txt_description.get("1.0", tk.END)).rstrip("\r\n")
+        raw_text: str = str(self.txt_description.get("1.0", "end-1c"))
         return fws_string_util.escape_newlines(raw_text)
 
     def set_text(self, text: str) -> None:

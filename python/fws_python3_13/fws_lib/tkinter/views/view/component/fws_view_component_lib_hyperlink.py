@@ -131,7 +131,7 @@ class FwsViewComponentLibHyperlink(ttk.Frame):
         Returns:
             None - 戻り値なし。
         """
-        trimmed_url: str = url.strip()
+        trimmed_url: str = url
         self._url = trimmed_url
 
         self._txt_link.configure(state="normal")

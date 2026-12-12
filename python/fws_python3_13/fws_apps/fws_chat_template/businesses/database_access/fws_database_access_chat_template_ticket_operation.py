@@ -6,7 +6,7 @@ Description:
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.46.0.0
+    0.57.0.0
 """
 #region imports
 from pathlib import Path
@@ -32,6 +32,7 @@ _LEFT_PANE_TARGET_TABLES: tuple[str, ...] = (
     "ticket_planned_parts",
     "ticket_r_spares",
     "ticket_onsite_spares",
+    "ticket_onsite_dates",
     "ticket_onsite_contacts",
     "ticket_onsite_affiliations",
     "ticket_onsite_affiliation_members",
@@ -44,7 +45,7 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
     Summary:
         チケット操作データアクセスクラス。
     Description:
-        tickets および左ペイン8子テーブルの取得、単一トランザクション一括保存、および一括論理削除を担当します。
+        tickets および左ペイン9子テーブルの取得、単一トランザクション一括保存、および一括論理削除を担当します。
     """
 
     #region Constructor
@@ -203,6 +204,7 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
             "   ,item_number"
             "   ,rm_number"
             "   ,model_name"
+            "   ,item_name"
             "   ,is_deleted"
             "   ,created_at"
             "   ,updated_at "
@@ -319,8 +321,8 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
         Summary:
             指定された複合キーおよびリビジョンに属するオンサイト報告保守員情報を取得します。
         Description:
-            単一の FwsSqliteUtil コネクション内で ticket_onsite_contacts、ticket_onsite_affiliations、
-            および ticket_onsite_affiliation_members テーブルから有効（is_deleted = 0）なレコードを取得し、
+            単一の FwsSqliteUtil コネクション内で ticket_onsite_dates、ticket_onsite_contacts、
+            ticket_onsite_affiliations、および ticket_onsite_affiliation_members テーブルから有効（is_deleted = 0）なレコードを取得し、
             FwsEntityChatTemplateTicketOnsiteEngineer に集約して返却します。
         Args:
             ticket_number: str - チケット管理番号。
@@ -330,6 +332,12 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
         Returns:
             fws_entity_chat_template_ticket_onsite_engineer.FwsEntityChatTemplateTicketOnsiteEngineer - オンサイト報告保守員情報エンティティ。
         """
+        date_sql: str = (
+            "SELECT scheduled_arrival_at, pre_departure_at "
+            "FROM ticket_onsite_dates "
+            "WHERE ticket_number = ? AND prefecture = ? AND building_name = ? AND revision = ? AND is_deleted = 0 "
+            "LIMIT 1"
+        )
         contact_sql: str = (
             "SELECT phone_number "
             "FROM ticket_onsite_contacts "
@@ -350,9 +358,13 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
         )
         params: tuple[Any, ...] = (ticket_number, prefecture, building_name, revision)
         with fws_sqlite_util.FwsSqliteUtil(self._db_path, self._attache_db_paths) as fws_sqlite_util_obj:
+            date_rows: list[Any] = fws_sqlite_util_obj.execute_fetch_all(date_sql, params)
             contact_rows: list[Any] = fws_sqlite_util_obj.execute_fetch_all(contact_sql, params)
             affiliation_rows: list[Any] = fws_sqlite_util_obj.execute_fetch_all(affiliation_sql, params)
             member_rows: list[Any] = fws_sqlite_util_obj.execute_fetch_all(member_sql, params)
+
+        scheduled_arrival_at: str = str(date_rows[0]["scheduled_arrival_at"]) if date_rows else ""
+        pre_departure_at: str = str(date_rows[0]["pre_departure_at"]) if date_rows else ""
 
         members_by_aff: dict[int, list[dict[str, str]]] = {}
         for member_row in member_rows:
@@ -377,6 +389,8 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
             prefecture=prefecture,
             building_name=building_name,
             revision=revision,
+            scheduled_arrival_at=scheduled_arrival_at,
+            pre_departure_at=pre_departure_at,
             phone_numbers=phone_numbers,
             affiliations=affiliations,
         )
@@ -482,6 +496,7 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
                     spare_idx,
                     spare.rm_number.strip(),
                     spare.model_name.strip(),
+                    spare.item_name.strip(),
                     0,
                 )
                 for device in ticket_entity.devices
@@ -501,6 +516,7 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
                     "item_number",
                     "rm_number",
                     "model_name",
+                    "item_name",
                     "is_deleted",
                 ),
                 r_spare_rows,
@@ -529,6 +545,34 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
             )
             engineer.revision = new_rev
             engineer.is_deleted = 0
+
+            scheduled_arrival_at: str = engineer.scheduled_arrival_at.strip()
+            pre_departure_at: str = engineer.pre_departure_at.strip()
+            if scheduled_arrival_at or pre_departure_at:
+                self._insert_rows_in_tx(
+                    fws_sqlite_util_obj,
+                    "ticket_onsite_dates",
+                    (
+                        "ticket_number",
+                        "prefecture",
+                        "building_name",
+                        "revision",
+                        "scheduled_arrival_at",
+                        "pre_departure_at",
+                        "is_deleted",
+                    ),
+                    [
+                        (
+                            ticket_number,
+                            prefecture,
+                            building_name,
+                            new_rev,
+                            scheduled_arrival_at,
+                            pre_departure_at,
+                            0,
+                        )
+                    ],
+                )
 
             contact_rows: list[tuple[Any, ...]] = [
                 (
@@ -617,9 +661,9 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
     ) -> None:
         """
         Summary:
-            指定された複合キーのチケット基本情報および左ペイン8子テーブルを一括論理削除します。
+            指定された複合キーのチケット基本情報および左ペイン9子テーブルを一括論理削除します。
         Description:
-            単一の FwsSqliteUtil トランザクション内で、tickets および左ペイン8子テーブルの全リビジョンの
+            単一の FwsSqliteUtil トランザクション内で、tickets および左ペイン9子テーブルの全リビジョンの
             is_deleted を 1 に、updated_at を現在日時に一括更新します。
         Args:
             ticket_number: str - チケット管理番号。
@@ -897,6 +941,7 @@ class FwsDatabaseAccessChatTemplateTicketOperation:
             item_number=int(row["item_number"]),
             rm_number=str(row["rm_number"]),
             model_name=str(row["model_name"]),
+            item_name=str(row["item_name"]),
             is_deleted=int(row["is_deleted"]),
             created_at=str(row["created_at"]),
             updated_at=str(row["updated_at"]),

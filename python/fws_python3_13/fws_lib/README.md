@@ -15,3 +15,11 @@
 ## 開発規約
 * `fws_lib` 内のモジュールは、外部アプリからインポートして利用されることを前提としているため、**他アプリへの依存を持たせない**ようにしてください。
 * FWSの基本コーディング規約（`python3_13_general.md`）に準拠し、引数・戻り値の型ヒント付与、Docstringの記述を徹底しています。
+
+
+
+
+1.17.1.0
+python\fws_python3_13\fws_lib\constant\fws_lib_const.py
+python\fws_python3_13\fws_lib\tkinter\views\view\component\fws_view_component_lib_hyperlink.py
+python\fws_python3_13\fws_lib\tkinter\views\view\component\fws_view_component_lib_scrollable_frame.py

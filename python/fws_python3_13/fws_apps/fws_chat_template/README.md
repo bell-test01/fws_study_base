@@ -28,6 +28,248 @@ python fws_chat_template.pyw
 
 バージョン `0.43.0.0` 以降で新規作成・更新したファイルをバージョンごとに記録します（今後のバージョンアップ時は新しいバージョン見出しを追記してください）。
 
+### 0.66.0.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `data/init_db_data.sql`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_structure.txt`
+- `views/event/fws_event_chat_template.py`
+- `views/view/component/fws_view_component_chat_template_timeline_block.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_engineer_report.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_onsite_work.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_parts.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_registry.py`
+
+### 0.65.0.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `data/init_db_data.sql`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_structure.txt`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_tehai_start.py`
+
+### 0.64.2.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_structure.txt`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_onsite_work.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_parts.py`
+
+### 0.64.1.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_structure.txt`
+- `views/view/component/fws_view_component_chat_template_grid_base.py`
+- `views/view/component/fws_view_component_chat_template_timeline_block.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_onsite_work.py`
+
+### 0.64.0.0
+
+- `../../DB/fws_chat_template.db`
+- `../../DB/fws_mst_common.db`
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `data/init_db_data.sql`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_structure.txt`
+- `views/event/fws_event_chat_template.py`
+- `views/view/component/fws_view_component_chat_template_timeline_block.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_base.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_onsite_prep.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_onsite_work.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_parts.py`
+
+### 0.63.0.0
+
+- `../../DB/fws_chat_template.db`
+- `../../DB/fws_mst_r.db`
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `data/init_db_data.sql`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `docs_fws_chat_template/implementation_plan.md`
+- `git_structure.txt`
+- `views/view/component/fws_view_component_chat_template_grid_base.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_base.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_onsite.py`（削除）
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_onsite_prep.py`（新規作成）
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_onsite_work.py`（新規作成）
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_parts.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_registry.py`
+
+### 0.57.0.0
+
+- `README.md`
+- `businesses/business/fws_business_chat_template.py`
+- `businesses/database_access/fws_database_access_chat_template_ticket_operation.py`
+- `businesses/entity/fws_entity_chat_template_ticket_onsite_engineer.py`
+- `constant/fws_const_chat_template.py`
+- `data/init_db.sql`
+- `data/init_db_data.sql`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_structure.txt`
+- `views/logic/fws_logic_chat_template.py`
+- `views/view/component/fws_view_component_chat_template_grid_base.py`
+- `views/view/component/fws_view_component_chat_template_onsite_engineer_table.py`
+
+### 0.56.0.0
+
+- `../../DB/fws_chat_template.db`
+- `../../DB/fws_mst_common.db`
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `data/init_db_data.sql`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/implementation_plan.md`
+- `git_structure.txt`
+- `views/view/component/fws_view_component_chat_template_description_block.py`
+- `views/view/component/fws_view_component_chat_template_grid_base.py`
+- `views/view/component/fws_view_component_chat_template_timeline_block.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_base.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_onsite_briefing.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_parts.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_tehai_start.py`
+
+### 0.55.1.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `data/init_db_data.sql`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_structure.txt`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_onsite.py`（`fws_view_timeline_card_chat_template_onsite_v2.py` からリネーム）
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_registry.py`
+
+### 0.55.0.0
+
+- `constant/fws_const_chat_template.py`
+- `data/init_db_data.sql`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_base.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_onsite_briefing.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_onsite_v2.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_parts.py`
+
+### 0.54.0.0
+
+- `businesses/database_access/fws_database_access_chat_template_common_reference.py`
+- `constant/fws_const_chat_template.py`
+- `data/init_db.sql`
+- `data/init_db_data.sql`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_registry.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_tehai_start.py`
+
+### 0.53.0.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_structure.txt`
+- `views/view/component/fws_view_component_chat_template_grid_base.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_onsite_v2.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_parts.py`
+
+### 0.52.0.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_structure.txt`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_onsite_v2.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_parts.py`
+
+### 0.51.0.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_structure.txt`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_onsite_briefing.py`
+
+### 0.50.1.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_structure.txt`
+- `views/event/fws_event_chat_template.py`
+- `views/view/component/fws_view_component_chat_template_grid_base.py`
+- `views/view/component/fws_view_component_chat_template_onsite_engineer_table.py`
+- `views/view/component/fws_view_component_chat_template_target_device_grid.py`
+- `views/view/component/fws_view_component_chat_template_timeline_block.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_base.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_parts.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_tehai_start.py`
+
+### 0.50.0.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_structure.txt`
+- `views/event/fws_event_chat_template.py`
+- `views/view/component/fws_view_component_chat_template_grid_base.py`
+- `views/view/component/fws_view_component_chat_template_timeline_block.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_base.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_parts.py`
+- `views/view/component/timeline_card/fws_view_timeline_card_chat_template_tehai_start.py`
+
+### 0.49.0.0
+
+- `README.md`
+- `businesses/business/fws_business_chat_template.py`
+- `businesses/database_access/fws_database_access_chat_template_common_reference.py`
+- `businesses/database_access/fws_database_access_chat_template_ticket_operation.py`
+- `businesses/entity/fws_entity_chat_template_r_spare_master.py`
+- `businesses/entity/fws_entity_chat_template_ticket_r_spare.py`
+- `constant/fws_const_chat_template.py`
+- `data/init_db.sql`
+- `data/init_db_data.sql`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_structure.txt`
+- `views/event/fws_event_chat_template.py`
+- `views/logic/fws_logic_chat_template.py`
+- `views/view/component/fws_view_component_chat_template_grid_base.py`
+- `views/view/component/fws_view_component_chat_template_onsite_engineer_table.py`
+- `views/view/component/fws_view_component_chat_template_onsite_spare_table.py`
+- `views/view/component/fws_view_component_chat_template_target_device_grid.py`
+- `views/view/fws_view_chat_template.py`
+
 ### 0.48.0.0
 
 - `README.md`

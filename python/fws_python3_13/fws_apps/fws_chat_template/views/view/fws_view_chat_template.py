@@ -6,7 +6,7 @@ Description:
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.46.0.0
+    0.49.0.0
 """
 #region imports
 import tkinter as tk
@@ -23,9 +23,9 @@ from fws_lib.tkinter.views.view.component import (
 from fws_apps.tkinter.fws_chat_template.constant import fws_const_chat_template
 from fws_apps.tkinter.fws_chat_template.views.view.component import (
     fws_view_component_chat_template_description_block,
-    fws_view_component_chat_template_device_table,
     fws_view_component_chat_template_onsite_engineer_table,
     fws_view_component_chat_template_onsite_spare_table,
+    fws_view_component_chat_template_target_device_grid,
     fws_view_component_chat_template_timeline_block,
 )
 #endregion
@@ -105,8 +105,8 @@ class FwsViewChatTemplate(tk.Tk):
         """fws_view_component_lib_scrollable_frame.FwsViewComponentLibScrollableFrame - 機器情報〜オンサイト報告保守員情報エリア用スクロール可能フレーム"""
         self.blk_device: fws_view_component_lib_accordion_block.FwsViewComponentLibAccordionBlock
         """fws_view_component_lib_accordion_block.FwsViewComponentLibAccordionBlock - 機器情報アコーディオンブロック"""
-        self.tbl_device: fws_view_component_chat_template_device_table.FwsViewComponentChatTemplateDeviceTable
-        """fws_view_component_chat_template_device_table.FwsViewComponentChatTemplateDeviceTable - 機器情報テーブルコンポーネント"""
+        self.tbl_target_device: fws_view_component_chat_template_target_device_grid.FwsViewComponentChatTemplateTargetDeviceGrid
+        """fws_view_component_chat_template_target_device_grid.FwsViewComponentChatTemplateTargetDeviceGrid - 作業対象機器登録グリッドコンポーネント"""
         self.blk_onsite_spare: fws_view_component_lib_accordion_block.FwsViewComponentLibAccordionBlock
         """fws_view_component_lib_accordion_block.FwsViewComponentLibAccordionBlock - オンサイト報告予備品管理アコーディオンブロック"""
         self.tbl_onsite_spare: fws_view_component_chat_template_onsite_spare_table.FwsViewComponentChatTemplateOnsiteSpareTable
@@ -436,10 +436,14 @@ class FwsViewChatTemplate(tk.Tk):
         )
         self.blk_device.pack(side=tk.TOP, fill=tk.X, padx=5, pady=(5, 5))
 
-        # 機器情報テーブルコンポーネント（配置するだけ！）
-        self.tbl_device = fws_view_component_chat_template_device_table.FwsViewComponentChatTemplateDeviceTable(self.blk_device.container)
-        self.tbl_device.build_ui()
-        self.tbl_device.pack(side=tk.TOP, fill=tk.X, padx=2, pady=2)
+        # 作業対象機器登録グリッドコンポーネント
+        self.tbl_target_device = (
+            fws_view_component_chat_template_target_device_grid.FwsViewComponentChatTemplateTargetDeviceGrid(
+                self.blk_device.container
+            )
+        )
+        self.tbl_target_device.build_ui()
+        self.tbl_target_device.pack(side=tk.TOP, fill=tk.X, padx=2, pady=2)
 
         # オンサイト報告予備品管理アコーディオンブロック
         self.blk_onsite_spare = fws_view_component_lib_accordion_block.FwsViewComponentLibAccordionBlock(

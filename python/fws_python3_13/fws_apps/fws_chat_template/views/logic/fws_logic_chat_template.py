@@ -6,7 +6,7 @@ Description:
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.47.0.0
+    0.57.0.0
 """
 #region imports
 from typing import Any
@@ -106,27 +106,30 @@ class FwsLogicChatTemplate:
         """
         return self._fws_business_chat_template_obj.get_part_names()
 
-    def get_r_spare_masters(self) -> dict[str, dict[str, str]]:
+    def get_r_spare_master_records(self) -> list[dict[str, str]]:
         """
         Summary:
-            R指定予備品マスタ辞書を取得します。
+            R指定予備品マスタの全レコードリストを取得します。
         Description:
-            Business層経由でR指定予備品マスタ一覧を取得し、背番号をキーとした辞書へ変換して返却します。
+            Business層経由でR指定予備品マスタ一覧を取得し、複合PK (rm_number, model_name) 単位の全件を
+            辞書リストとして返却します。
         Args:
             なし
         Returns:
-            dict[str, dict[str, str]] - {rm_number: {"model_name": ..., "description": ...}} 形式のマスタ辞書。
+            list[dict[str, str]] - rm_number, model_name, item_name, description を含む辞書リスト。
         """
         masters: list[
             fws_entity_chat_template_r_spare_master.FwsEntityChatTemplateRSpareMaster
         ] = self._fws_business_chat_template_obj.get_r_spare_masters()
-        return {
-            m.rm_number: {
+        return [
+            {
+                "rm_number": m.rm_number,
                 "model_name": m.model_name,
+                "item_name": m.item_name,
                 "description": m.description,
             }
             for m in masters
-        }
+        ]
 
     def get_work_categories(self) -> list[str]:
         """
@@ -272,6 +275,7 @@ class FwsLogicChatTemplate:
                             {
                                 "rm_number": s.rm_number,
                                 "model_name": s.model_name,
+                                "item_name": s.item_name,
                             }
                             for s in p.r_spares
                         ],
@@ -328,7 +332,7 @@ class FwsLogicChatTemplate:
     ) -> dict[str, Any]:
         """
         Summary:
-            指定された複合キーおよびリビジョンのオンサイト報告保守員情報（連絡先・所属・保守員）を取得します。
+            指定された複合キーおよびリビジョンのオンサイト報告保守員情報（日付・連絡先・所属・保守員）を取得します。
         Description:
             Business層経由でオンサイト報告保守員情報 Entity を取得し、UI表示用辞書へ変換して返却します。
         Args:
@@ -337,7 +341,7 @@ class FwsLogicChatTemplate:
             building_name: str - 物件名。
             revision: int - リビジョン番号。
         Returns:
-            dict[str, Any] - オンサイト報告保守員情報辞書（phone_numbers, affiliations）。
+            dict[str, Any] - オンサイト報告保守員情報辞書（scheduled_arrival_at, pre_departure_at, phone_numbers, affiliations）。
         """
         engineer: (
             fws_entity_chat_template_ticket_onsite_engineer.FwsEntityChatTemplateTicketOnsiteEngineer
@@ -348,6 +352,8 @@ class FwsLogicChatTemplate:
             revision,
         )
         return {
+            "scheduled_arrival_at": engineer.scheduled_arrival_at,
+            "pre_departure_at": engineer.pre_departure_at,
             "phone_numbers": engineer.phone_numbers,
             "affiliations": engineer.affiliations,
         }
@@ -733,7 +739,7 @@ class FwsLogicChatTemplate:
         Summary:
             指定された複合キーのチケット情報を論理削除します。
         Description:
-            Business層経由でチケット基本情報、詳細テキスト、機器明細、交換予定パーツ、R指定予備品、オンサイト報告予備品、オンサイト報告連絡先・所属・保守員および時系列タスクを論理削除します。
+            Business層経由でチケット基本情報、詳細テキスト、機器明細、交換予定パーツ、R指定予備品、オンサイト報告予備品、オンサイト報告日付・連絡先・所属・保守員および時系列タスクを論理削除します。
             必須項目（チケット番号、県域、ビル名）が未入力の場合は ValueError を送出します。
         Args:
             ticket_number: str - チケット管理番号。

@@ -37,10 +37,21 @@ CREATE TABLE IF NOT EXISTS fws_mst_r.mst_parts (
 
 -- R指定予備品マスタテーブル
 CREATE TABLE IF NOT EXISTS fws_mst_r.mst_r_spares (
-    rm_number TEXT PRIMARY KEY,
+    rm_number TEXT NOT NULL,
     model_name TEXT NOT NULL DEFAULT '',
+    item_name TEXT NOT NULL DEFAULT '',
     description TEXT NOT NULL DEFAULT '',
     sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
+    updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
+    PRIMARY KEY (rm_number, model_name)
+);
+
+-- 画面定数・表示文言マスタテーブル
+CREATE TABLE IF NOT EXISTS code_const (
+    code TEXT PRIMARY KEY,
+    const TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
     updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime'))
 );
@@ -167,6 +178,7 @@ CREATE TABLE IF NOT EXISTS ticket_r_spares (
     item_number INTEGER NOT NULL DEFAULT 0,
     rm_number TEXT NOT NULL DEFAULT '',
     model_name TEXT NOT NULL DEFAULT '',
+    item_name TEXT NOT NULL DEFAULT '',
     is_deleted INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
     updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
@@ -187,6 +199,20 @@ CREATE TABLE IF NOT EXISTS ticket_onsite_spares (
     created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
     updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
     PRIMARY KEY (ticket_number, prefecture, building_name, revision, item_number)
+);
+
+-- チケットオンサイト報告日付情報テーブル（世代管理・複合PK）
+CREATE TABLE IF NOT EXISTS ticket_onsite_dates (
+    ticket_number TEXT NOT NULL,
+    prefecture TEXT NOT NULL,
+    building_name TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1,
+    scheduled_arrival_at TEXT NOT NULL DEFAULT '',
+    pre_departure_at TEXT NOT NULL DEFAULT '',
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
+    updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
+    PRIMARY KEY (ticket_number, prefecture, building_name, revision)
 );
 
 -- チケットオンサイト報告連絡先（電話番号）情報テーブル（世代管理・リスト順序インデックスPK）

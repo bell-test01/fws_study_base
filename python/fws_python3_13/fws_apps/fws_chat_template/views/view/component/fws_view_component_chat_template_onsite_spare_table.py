@@ -1,15 +1,15 @@
 """
 Summary:
-    オンサイト報告予備品リストコンポーネントモジュール。
+    オンサイト報告予備品管理グリッドコンポーネントモジュール。
 Description:
-    枠付きブロック・直下追加ボタン・「⠿」限定ドラッグ＆ドロップ並び替えを提供する
-    FwsViewComponentChatTemplateBlockList および FwsViewComponentChatTemplateDraggableBlockBase を基盤とし、
-    親コンテナ FwsViewComponentChatTemplateOnsiteSpareTable、および予備品明細ブロック
-    FwsViewComponentChatTemplateOnsiteSpareRow をトップダウン順で定義します。
+    共通グリッド基盤（FwsViewComponentChatTemplateGridBase / RowBase）を継承し、
+    アコーディオン直下配置用（見出しなし・インデント0・初期0行 allow_empty=True）の
+    オンサイト報告予備品グリッド（FwsViewComponentChatTemplateOnsiteSpareTable）および
+    明細行（FwsViewComponentChatTemplateOnsiteSpareRow）をトップダウン順で定義します。
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.46.0.0
+    0.49.0.0
 """
 #region imports
 from __future__ import annotations
@@ -20,21 +20,47 @@ from tkinter import ttk
 from typing import Any
 
 from fws_apps.tkinter.fws_chat_template.views.view.component import (
-    fws_view_component_chat_template_block_list,
+    fws_view_component_chat_template_grid_base,
 )
 #endregion
 
 
 #region classes
-class FwsViewComponentChatTemplateOnsiteSpareTable(ttk.Frame):
+class FwsViewComponentChatTemplateOnsiteSpareTable(
+    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateGridBase
+):
     """
     Summary:
-        オンサイト報告予備品リストコンポーネントクラス。
+        オンサイト報告予備品管理グリッドコンポーネントクラス。
     Description:
-        ttk.Frame を継承し、初期0件表示（0件時専用「予備品追加」ボタン）・直下「予備品追加」ボタンによる直後挿入・
-        「⠿」限定ドラッグ＆ドロップ並び替え・0件までの削除を備えたブロックリストコンテナと、
-        チケット内指定予備品優先の背番号候補・マスタ統合型番候補の解決機能を提供します。
+        FwsViewComponentChatTemplateGridBase を継承し、全6列（ハンドル・No・背番号・型番・シリアル・削除）の
+        グリッドを構築します（title_text=""・add_button_text="予備品追加"・allow_empty=True）。
+        チケット指定予備品優先の背番号候補、R指定予備品マスタレコードに基づく型番絞り込み・自動補完、
+        および機器機種マスタ統合型番候補の解決を提供します。
     """
+
+    COL_HANDLE: int = 0
+    """int - 並び替えハンドル列インデックス"""
+    COL_NO: int = 1
+    """int - No列インデックス"""
+    COL_RM: int = 2
+    """int - 背番号列インデックス"""
+    COL_MODEL: int = 3
+    """int - 型番列インデックス"""
+    COL_SERIAL: int = 4
+    """int - シリアル列インデックス"""
+    COL_DELETE: int = 5
+    """int - 削除ボタン列インデックス"""
+    INITIAL_COL_WIDTHS: tuple[int, ...] = (26, 30, 68, 80, 80, 46)
+    """tuple[int, ...] - 各列の初期幅（ピクセル）"""
+    MIN_COL_WIDTHS: tuple[int, ...] = (24, 26, 30, 30, 30, 44)
+    """tuple[int, ...] - 各列の最小幅クランプ値（ピクセル）"""
+    COL_WEIGHTS: tuple[int, ...] = (0, 0, 2, 3, 3, 0)
+    """tuple[int, ...] - 各列の初期伸縮比率（weight）"""
+    HEADER_TITLES: tuple[str, ...] = ("", "No", "背番号", "型番", "シリアル", "")
+    """tuple[str, ...] - 各列のヘッダ表示文字列"""
+    CENTER_HEADER_COLS: frozenset[int] = frozenset({COL_NO})
+    """frozenset[int] - ヘッダ文字を中央揃えにする列インデックス集合"""
 
     #region Constructor
     def __init__(
@@ -46,70 +72,49 @@ class FwsViewComponentChatTemplateOnsiteSpareTable(ttk.Frame):
         Summary:
             コンストラクタ。
         Description:
-            基底フレームおよび内部状態変数を初期化します。
-            ウィジェットの生成・配置は build_ui() で行います。
+            基底グリッドを title_text="", add_button_text="予備品追加", allow_empty=True で初期化し、
+            候補リスト・R指定予備品マスタレコードリスト・チケット指定予備品プロバイダ型宣言を初期化します。
         Args:
             parent: Any - 親ウィジェット。
-            **kwargs: Any - ttk.Frame に渡す追加オプション。
+            **kwargs: Any - ttk.Frame へ渡す追加オプション。
         Returns:
             None - 戻り値なし。
         """
-        super().__init__(parent, **kwargs)
-        self.blk_spares: fws_view_component_chat_template_block_list.FwsViewComponentChatTemplateBlockList
-        """fws_view_component_chat_template_block_list.FwsViewComponentChatTemplateBlockList - 予備品ブロックリスト"""
+        super().__init__(
+            parent,
+            title_text="",
+            add_button_text="予備品追加",
+            allow_empty=True,
+            **kwargs,
+        )
         self.model_candidates: list[str] = []
         """list[str] - 機器機種マスタ候補リスト"""
+        self.r_spare_records: list[dict[str, str]] = []
+        """list[dict[str, str]] - R指定予備品マスタレコードリスト"""
         self.spare_model_candidates: list[str] = []
         """list[str] - 機器機種マスタとR指定予備品マスタを統合した型番候補リスト"""
-        self.master_map: dict[str, dict[str, str]] = {}
-        """dict[str, dict[str, str]] - R指定予備品マスタ辞書（{rm_number: {"model_name": ..., "description": ...}}）"""
-        self.master_rm_numbers: list[str] = []
-        """list[str] - R指定予備品マスタ背番号一覧"""
-        self._ticket_rm_provider: Callable[[], list[dict[str, str]]] = self._default_ticket_rm_provider
+        self._ticket_rm_provider: Callable[[], list[dict[str, str]]]
         """Callable[[], list[dict[str, str]]] - チケット内指定予備品リスト取得プロバイダ関数"""
     #endregion
 
     #region Public Methods
-    def build_ui(self) -> None:
-        """
-        Summary:
-            コンポーネントのUIを構築・配置します。
-        Description:
-            FwsViewComponentChatTemplateBlockList(allow_empty=True) を生成して build_ui() を実行し、
-            初期0ブロック＋0件時専用「予備品追加」ボタン構成を縦余白なしで配置します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        self.blk_spares = fws_view_component_chat_template_block_list.FwsViewComponentChatTemplateBlockList(
-            self,
-            block_factory=self._create_spare_block,
-            add_button_text="予備品追加",
-            allow_empty=True,
-        )
-        self.blk_spares.build_ui()
-        self.blk_spares.pack(fill=tk.X, pady=0)
-
     def set_callbacks(
         self,
         ticket_rm_provider: Callable[[], list[dict[str, str]]],
     ) -> None:
         """
         Summary:
-            各種イベントコールバックおよびプロバイダを設定します。
+            チケット内指定予備品取得プロバイダコールバックを設定します。
         Description:
-            当該チケットの指定予備品リスト取得プロバイダ関数を登録し、
-            表示中の全ブロックの選択肢を更新します。
+            必須プロバイダ関数を登録し、表示中の全行の候補一覧を更新します。
         Args:
-            ticket_rm_provider: Callable[[], list[dict[str, str]]] - チケット内指定予備品データ取得プロバイダ関数（[{"rm_number": ..., "model_name": ...}, ...]）。
+            ticket_rm_provider: Callable[[], list[dict[str, str]]] - チケット内指定予備品データ取得プロバイダ関数。
         Returns:
             None - 戻り値なし。
         """
         self._ticket_rm_provider = ticket_rm_provider
-        for row in self.blk_spares.blocks:
-            if isinstance(row, FwsViewComponentChatTemplateOnsiteSpareRow):
-                row.refresh_candidates()
+        for row in self.rows:
+            row.refresh_candidates()
 
     def set_model_candidates(self, candidates: list[str]) -> None:
         """
@@ -117,7 +122,7 @@ class FwsViewComponentChatTemplateOnsiteSpareTable(ttk.Frame):
             機器機種マスタ候補リストを設定・更新します。
         Description:
             内部の model_candidates を更新して spare_model_candidates を再構築し、
-            表示中の全ブロックの候補リストへ反映します。
+            表示中の全行の候補リストへ反映します。
         Args:
             candidates: list[str] - 設定する機種名文字列のリスト。
         Returns:
@@ -125,125 +130,97 @@ class FwsViewComponentChatTemplateOnsiteSpareTable(ttk.Frame):
         """
         self.model_candidates = list(candidates)
         self._rebuild_spare_model_candidates()
-        for row in self.blk_spares.blocks:
-            if isinstance(row, FwsViewComponentChatTemplateOnsiteSpareRow):
-                row.refresh_candidates()
+        for row in self.rows:
+            row.refresh_candidates()
 
-    def set_master_map(self, master_map: dict[str, dict[str, str]]) -> None:
+    def set_r_spare_records(self, records: list[dict[str, str]]) -> None:
         """
         Summary:
-            R指定予備品マスタ辞書を設定・更新します。
+            R指定予備品マスタレコードリストを設定・更新します。
         Description:
-            内部の master_map および master_rm_numbers を更新して spare_model_candidates を再構築し、
-            表示中の全ブロックの背番号・型番候補リストへ反映します。
+            内部の r_spare_records を更新して spare_model_candidates を再構築し、
+            表示中の全行の背番号・型番候補リストへ反映します。
         Args:
-            master_map: dict[str, dict[str, str]] - R指定予備品マスタ辞書。
+            records: list[dict[str, str]] - R指定予備品マスタレコード辞書リスト。
         Returns:
             None - 戻り値なし。
         """
-        self.master_map = dict(master_map)
-        self.master_rm_numbers = list(master_map.keys())
+        self.r_spare_records = [dict(record) for record in records]
         self._rebuild_spare_model_candidates()
-        for row in self.blk_spares.blocks:
-            if isinstance(row, FwsViewComponentChatTemplateOnsiteSpareRow):
-                row.refresh_candidates()
+        for row in self.rows:
+            row.refresh_candidates()
 
     def get_rm_candidates(self) -> list[str]:
         """
         Summary:
-            チケット登録済みRM優先＋マスタ全件の背番号候補リストを構築して取得します。
+            チケット登録済みRM優先＋マスタ全件の背番号候補リストを取得します。
         Description:
-            ticket_rm_provider() から取得した当該チケットの指定予備品登録済み rm_number
-            （空文字除外・出現順維持・重複除去）を先頭に配置し、
-            続けて mst_r_spares マスタ全件の rm_number（重複除去）を並べたリストを返却します。
+            ticket_rm_provider() の rm_number（非空・重複除去・出現順）を先頭に、
+            続けて r_spare_records の rm_number（非空・重複除去）を並べたリストを返却します。
         Args:
             なし
         Returns:
             list[str] - 優先順で重複除去された背番号候補リスト。
         """
-        candidates: list[str] = []
-        seen: set[str] = set()
+        ticket_rms: list[str] = [
+            str(record.get("rm_number", ""))
+            for record in self._ticket_rm_provider()
+        ]
+        master_rms: list[str] = [
+            str(record.get("rm_number", ""))
+            for record in self.r_spare_records
+        ]
+        return fws_view_component_chat_template_grid_base.rebuild_unique_candidates(
+            ticket_rms,
+            master_rms,
+        )
 
-        for record in self._ticket_rm_provider():
-            rm_val: str = str(record.get("rm_number", "")).strip()
-            if rm_val and rm_val not in seen:
-                seen.add(rm_val)
-                candidates.append(rm_val)
-
-        for master_rm in self.master_rm_numbers:
-            if master_rm and master_rm not in seen:
-                seen.add(master_rm)
-                candidates.append(master_rm)
-
-        return candidates
-
-    def resolve_model_name(self, rm_number: str) -> str:
+    def get_matched_models_by_rm(self, rm_number: str) -> list[str]:
         """
         Summary:
-            指定された背番号に対応する型番をマスタから解決します。
+            指定背番号に一致するマスタレコードから重複除去済み型番リストを抽出します。
         Description:
-            mst_r_spares マスタ（master_map）に該当RMが存在し、model_name が空でなければその値を返却します。
-            見つからない場合は空文字を返却します。
+            r_spare_records から rm_number が完全一致するレコードの model_name を出現順・重複除去で抽出します。
+            空入力または未一致時は空リストを返却します。
         Args:
-            rm_number: str - 解決対象の背番号。
+            rm_number: str - 検索対象の背番号文字列。
         Returns:
-            str - 解決された型番文字列（該当なし時は空文字）。
+            list[str] - 一致した型番文字列の重複除去リスト。
         """
-        master_info: dict[str, str] | None = self.master_map.get(rm_number)
-        if master_info is not None:
-            return str(master_info.get("model_name", "")).strip()
+        rm_key: str = rm_number.strip()
+        if not rm_key:
+            return []
+        return fws_view_component_chat_template_grid_base.rebuild_unique_candidates(
+            [
+                str(record.get("model_name", ""))
+                for record in self.r_spare_records
+                if str(record.get("rm_number", "")).strip() == rm_key
+            ]
+        )
 
-        return ""
-
-    def clear_rows(self) -> None:
+    def get_model_candidates_for_rm(self, rm_number: str = "") -> list[str]:
         """
         Summary:
-            予備品ブロックリストを0件状態へリセットします。
+            指定背番号に応じた型番コンボボックス候補リストを取得します。
         Description:
-            ブロックリストへ空リストを設定し、初期の0件状態（0件時専用「予備品追加」ボタン表示）を再構築します。
+            r_spare_records に該当背番号の model_name が存在する場合はその絞り込みリストを返却し、
+            未一致または空時は spare_model_candidates 全件を返却します。
         Args:
-            なし
+            rm_number: str - 現在の背番号文字列（デフォルト ""）。
         Returns:
-            None - 戻り値なし。
+            list[str] - 型番候補文字列リスト。
         """
-        self.blk_spares.set_data([])
-
-    def get_data(self) -> list[dict[str, str]]:
-        """
-        Summary:
-            全予備品ブロックの入力データを取得します。
-        Description:
-            現在表示されている各ブロックの get_data() を呼び出し、
-            背番号、型番、シリアルの辞書リストとして返却します。
-        Args:
-            なし
-        Returns:
-            list[dict[str, str]] - 予備品ブロックデータ辞書リスト。
-        """
-        return self.blk_spares.get_data()
-
-    def set_data(self, data_list: list[dict[str, str]]) -> None:
-        """
-        Summary:
-            予備品ブロックデータを一括設定します。
-        Description:
-            渡されたデータリストを基にブロックリストを再構築します。
-            空リストの場合は0件状態となり、0件時専用「予備品追加」ボタンが表示されます。
-        Args:
-            data_list: list[dict[str, str]] - 設定する予備品データの辞書リスト。
-        Returns:
-            None - 戻り値なし。
-        """
-        self.blk_spares.set_data(data_list)
+        matched_models: list[str] = self.get_matched_models_by_rm(rm_number)
+        return matched_models if matched_models else list(self.spare_model_candidates)
     #endregion
 
     #region Private Methods
     def _rebuild_spare_model_candidates(self) -> None:
         """
         Summary:
-            オンサイト報告予備品の型番候補リストを再構築します。
+            オンサイト報告予備品の統合型番候補リストを再構築します。
         Description:
-            model_candidates および master_map 内の model_name を出現順・空文字除外・重複除去で
+            model_candidates および r_spare_records 内の model_name を出現順・空文字除外・重複除去で
             結合し、spare_model_candidates を更新します。
         Args:
             なし
@@ -251,113 +228,81 @@ class FwsViewComponentChatTemplateOnsiteSpareTable(ttk.Frame):
             None - 戻り値なし。
         """
         master_models: list[str] = [
-            str(master_info.get("model_name", ""))
-            for master_info in self.master_map.values()
+            str(record.get("model_name", ""))
+            for record in self.r_spare_records
         ]
         self.spare_model_candidates = (
-            fws_view_component_chat_template_block_list.rebuild_unique_candidates(
+            fws_view_component_chat_template_grid_base.rebuild_unique_candidates(
                 self.model_candidates,
                 master_models,
             )
         )
 
-    def _create_spare_block(
+    def _create_row_instance(
         self,
-        master: ttk.Frame,
-        block_list: fws_view_component_chat_template_block_list.FwsViewComponentChatTemplateBlockList,
-        item_data: Any,
+        item_data: dict[str, Any] | None = None,
     ) -> FwsViewComponentChatTemplateOnsiteSpareRow:
         """
         Summary:
-            予備品ブロックリスト用の子ブロック生成ファクトリです。
+            オンサイト報告予備品用の明細行インスタンスを生成します。
         Description:
-            item_data から背番号・型番・シリアル番号を取り出し、
-            FwsViewComponentChatTemplateOnsiteSpareRow インスタンスを生成して返却します。
+            FwsViewComponentChatTemplateOnsiteSpareRow を生成して返却します。
         Args:
-            master: ttk.Frame - ブロック配置先の親フレーム。
-            block_list: fws_view_component_chat_template_block_list.FwsViewComponentChatTemplateBlockList - 予備品ブロックリスト。
-            item_data: Any - 初期データ辞書または None。
+            item_data: dict[str, Any] | None - 初期予備品データ辞書（デフォルト None）。
         Returns:
-            FwsViewComponentChatTemplateOnsiteSpareRow - 生成された予備品ブロック。
+            FwsViewComponentChatTemplateOnsiteSpareRow - 生成された予備品明細行。
         """
-        data: dict[str, Any] = item_data or {}
         return FwsViewComponentChatTemplateOnsiteSpareRow(
-            master=master,
-            block_list=block_list,
+            grid_parent=self._frm_grid,
             table=self,
-            rm_number=str(data.get("rm_number", "")),
-            model_name=str(data.get("model_name", "")),
-            serial_number=str(data.get("serial_number", "")),
+            initial_data=item_data,
         )
-
-    def _default_ticket_rm_provider(self) -> list[dict[str, str]]:
-        """
-        Summary:
-            コールバック未設定時の初期チケット指定予備品プロバイダです。
-        Description:
-            set_callbacks() 呼び出し前の初期UI構築時に空リストを返却します。
-        Args:
-            なし
-        Returns:
-            list[dict[str, str]] - 空のリスト。
-        """
-        return []
     #endregion
 
 
 class FwsViewComponentChatTemplateOnsiteSpareRow(
-    fws_view_component_chat_template_block_list.FwsViewComponentChatTemplateDraggableBlockBase
+    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateGridRowBase
 ):
     """
     Summary:
-        オンサイト報告予備品ブロッククラス。
+        オンサイト報告予備品グリッドの1行分明細管理クラス。
     Description:
-        ドラッグ並び替え・削除ヘッダおよび縦積み2行構成（1段3列均等幅：背番号・型番・シリアル）の入力欄を管理し、
-        入力クリア・データ取得・候補の曖昧検索・背番号選択時の型番自動補完を行います。
+        FwsViewComponentChatTemplateGridRowBase を継承し、全6列分のセル（ハンドル・No・背番号・型番・シリアル・削除）を
+        構築・制御し、背番号確定時の型番絞り込みおよび単一候補時自動補完を行います。
     """
 
     #region Constructor
     def __init__(
         self,
-        master: tk.Widget,
-        block_list: fws_view_component_chat_template_block_list.FwsViewComponentChatTemplateBlockList,
+        grid_parent: ttk.Frame,
         table: FwsViewComponentChatTemplateOnsiteSpareTable,
-        rm_number: str = "",
-        model_name: str = "",
-        serial_number: str = "",
-        **kwargs: Any,
+        initial_data: dict[str, Any] | None = None,
     ) -> None:
         """
         Summary:
             コンストラクタ。
         Description:
-            親ブロックリスト、親テーブル、および初期表示値を保持します。
-            ウィジェットの生成・配置は build_ui() で行います。
+            親グリッドテーブル参照、初期データ辞書、および入力ウィジェット属性を初期化します。
+            ウィジェット生成は build_ui() で行います。
         Args:
-            master: tk.Widget - 親ウィジェット。
-            block_list: fws_view_component_chat_template_block_list.FwsViewComponentChatTemplateBlockList - 予備品を管理する親ブロックリスト。
+            grid_parent: ttk.Frame - セルを grid 配置するグリッド本体フレーム。
             table: FwsViewComponentChatTemplateOnsiteSpareTable - 親テーブルコンポーネント。
-            rm_number: str - 初期表示背番号（デフォルト ""）。
-            model_name: str - 初期表示型番（デフォルト ""）。
-            serial_number: str - 初期表示シリアル番号（デフォルト ""）。
-            **kwargs: Any - 基底フレームへ渡す追加オプション。
+            initial_data: dict[str, Any] | None - 初期設定する予備品データ辞書（デフォルト None）。
         Returns:
             None - 戻り値なし。
         """
-        super().__init__(master, block_list=block_list, title_prefix="予備品 #", **kwargs)
-        self.table: FwsViewComponentChatTemplateOnsiteSpareTable = table
+        super().__init__(
+            grid_parent=grid_parent,
+            grid_component=table,
+            initial_data=initial_data,
+        )
+        self._table: FwsViewComponentChatTemplateOnsiteSpareTable = table
         """FwsViewComponentChatTemplateOnsiteSpareTable - 親テーブルコンポーネント"""
-        self._rm_number: str = rm_number
-        """str - 初期表示背番号"""
-        self._model_name: str = model_name
-        """str - 初期表示型番"""
-        self._serial_number: str = serial_number
-        """str - 初期表示シリアル番号"""
-        self.cmb_rm_number: ttk.Combobox
+        self._cmb_rm: ttk.Combobox
         """ttk.Combobox - R指定背番号選択コンボボックス"""
-        self.cmb_model_name: ttk.Combobox
+        self._cmb_model: ttk.Combobox
         """ttk.Combobox - 型番選択コンボボックス"""
-        self.ent_serial: ttk.Entry
+        self._ent_serial: ttk.Entry
         """ttk.Entry - シリアル番号入力テキストボックス"""
     #endregion
 
@@ -365,130 +310,131 @@ class FwsViewComponentChatTemplateOnsiteSpareRow(
     def build_ui(self) -> None:
         """
         Summary:
-            予備品ブロックのUIを構築・配置します。
+            1行分の全6列セルを構築し、初期値設定および曖昧検索・背番号連動イベントをバインドします。
         Description:
-            ドラッグヘッダおよび縦積み2行構成（1段3列均等伸縮）の背番号Combobox・型番Combobox・
-            シリアルEntryを構築・配置し、曖昧検索・展開前候補更新・背番号選択時型番自動補完イベントをバインドします。
+            背番号・型番の両 Combobox へ bind_combobox_search() を適用し、背番号確定時に型番候補絞り込み・
+            単一候補自動補完を実行するイベントを接続した上で、初期データの保存値を復元します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        self._build_drag_header()
+        self.cell_frames.clear()
 
-        frm_fields: ttk.Frame = self._create_fields_grid("spare_fields", (1, 1, 1))
-        self.cmb_rm_number = self._add_grid_labeled_field(
-            frm_fields,
-            0,
-            "背番号:",
-            ttk.Combobox,
-        )
-        self.cmb_model_name = self._add_grid_labeled_field(
-            frm_fields,
-            1,
-            "型番:",
-            ttk.Combobox,
-        )
-        self.ent_serial = self._add_grid_labeled_field(
-            frm_fields,
-            2,
-            "シリアル:",
-            ttk.Entry,
-            is_last=True,
-        )
+        for col_idx in range(len(self._table.INITIAL_COL_WIDTHS)):
+            frm_cell: ttk.Frame = self._create_cell_frame()
 
-        self.cmb_rm_number.set(self._rm_number)
-        self.cmb_model_name.set(self._model_name)
-        self.ent_serial.insert(0, self._serial_number)
+            if col_idx == self._table.COL_HANDLE:
+                self._create_handle_cell(frm_cell)
+            elif col_idx == self._table.COL_NO:
+                self._create_no_cell(frm_cell)
+            elif col_idx == self._table.COL_RM:
+                self._cmb_rm = self._create_combobox_cell(
+                    frm_cell,
+                    self._table.get_rm_candidates,
+                    on_selected=self._on_rm_confirmed,
+                )
+                self._cmb_rm.bind("<FocusOut>", self._on_rm_confirmed, add="+")
+                self._cmb_rm.bind("<Return>", self._on_rm_confirmed, add="+")
+            elif col_idx == self._table.COL_MODEL:
+                self._cmb_model = self._create_combobox_cell(
+                    frm_cell,
+                    self._get_current_model_candidates,
+                )
+            elif col_idx == self._table.COL_SERIAL:
+                self._ent_serial = self._create_entry_cell(frm_cell)
+            elif col_idx == self._table.COL_DELETE:
+                self._create_delete_cell(frm_cell)
 
-        fws_view_component_chat_template_block_list.bind_combobox_search(
-            self.cmb_rm_number,
-            self.table.get_rm_candidates,
-            on_selected=self._on_rm_selected_complement,
-        )
-        fws_view_component_chat_template_block_list.bind_combobox_search(
-            self.cmb_model_name,
-            self._get_spare_model_candidates,
-        )
-
-    def clear_values(self) -> None:
-        """
-        Summary:
-            最後の1ブロック削除時に背番号・型番・シリアルを初期状態へクリアします。
-        Description:
-            背番号コンボボックス・型番コンボボックス・シリアル入力欄を空にし、
-            両コンボボックスの候補一覧を最新化します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        self.cmb_rm_number.set("")
-        self.cmb_model_name.set("")
-        self.ent_serial.delete(0, tk.END)
-        self.refresh_candidates()
-
-    def get_data(self) -> dict[str, str]:
-        """
-        Summary:
-            予備品ブロックの入力データを取得します。
-        Description:
-            背番号・型番・シリアルの各入力値の前後の空白を除去して辞書形式で返却します。
-        Args:
-            なし
-        Returns:
-            dict[str, str] - 予備品ブロックデータ辞書（rm_number, model_name, serial_number）。
-        """
-        return {
-            "rm_number": str(self.cmb_rm_number.get()).strip(),
-            "model_name": str(self.cmb_model_name.get()).strip(),
-            "serial_number": str(self.ent_serial.get()).strip(),
-        }
+        rm_number: str = str(self._initial_data.get("rm_number", "")).strip()
+        model_name: str = str(self._initial_data.get("model_name", "")).strip()
+        serial_number: str = str(self._initial_data.get("serial_number", "")).strip()
+        self._cmb_rm.set(rm_number)
+        self._cmb_model.configure(values=self._table.get_model_candidates_for_rm(rm_number))
+        self._cmb_model.set(model_name)
+        self._ent_serial.insert(0, serial_number)
 
     def refresh_candidates(self) -> None:
         """
         Summary:
-            背番号コンボボックスおよび型番コンボボックスの候補一覧を最新化します。
+            背番号・型番コンボボックスの候補一覧を最新化します。
         Description:
-            親テーブルから最新の背番号候補リストおよび統合型番候補リストを取得し、
-            両コンボボックスの選択肢を更新します。
+            現在の背番号入力状態に応じて、背番号・型番コンボボックスの選択肢を更新します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        self.cmb_rm_number.configure(values=self.table.get_rm_candidates())
-        self.cmb_model_name.configure(values=self.table.spare_model_candidates)
+        self._cmb_rm.configure(values=self._table.get_rm_candidates())
+        self._cmb_model.configure(values=self._get_current_model_candidates())
+
+    def get_data(self) -> dict[str, str]:
+        """
+        Summary:
+            予備品行の入力データを取得します。
+        Description:
+            背番号・型番・シリアルの各入力値の前後空白を除去して辞書形式で返却します。
+        Args:
+            なし
+        Returns:
+            dict[str, str] - 予備品データ辞書（rm_number, model_name, serial_number）。
+        """
+        return {
+            "rm_number": str(self._cmb_rm.get()).strip(),
+            "model_name": str(self._cmb_model.get()).strip(),
+            "serial_number": str(self._ent_serial.get()).strip(),
+        }
+
+    def clear_values(self) -> None:
+        """
+        Summary:
+            予備品行の全入力欄をクリアし候補一覧を復元します。
+        Description:
+            背番号・型番コンボボックスおよびシリアル入力欄を空にし、全候補リストへ復元します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._cmb_rm.set("")
+        self._cmb_model.set("")
+        self._ent_serial.delete(0, tk.END)
+        self.refresh_candidates()
     #endregion
 
     #region Private Methods
-    def _get_spare_model_candidates(self) -> list[str]:
+    def _get_current_model_candidates(self) -> list[str]:
         """
         Summary:
-            型番コンボボックス用の最新統合候補リストを取得します。
+            現在の背番号入力値に応じた型番候補リストを取得します。
         Description:
-            親テーブルが保持している spare_model_candidates を返却します。
+            _cmb_rm の現在値を基に、絞り込み済み（未一致時は全統合候補）の型番リストを返却します。
         Args:
             なし
         Returns:
-            list[str] - 統合型番候補文字列リスト。
+            list[str] - 型番候補文字列リスト。
         """
-        return self.table.spare_model_candidates
+        return self._table.get_model_candidates_for_rm(str(self._cmb_rm.get()))
 
-    def _on_rm_selected_complement(self) -> None:
+    def _on_rm_confirmed(self, _event: Any = None) -> None:
         """
         Summary:
-            背番号コンボボックスの候補選択後に型番を自動補完します。
+            背番号確定時に型番候補を絞り込み、単一候補であれば自動補完します。
         Description:
-            選択された背番号に対応する型番をマスタから解決し、空でなければ型番コンボボックスへ自動セットします。
+            r_spare_records から該当背番号の model_name を抽出し、1件以上一致する場合は
+            _cmb_model の候補を絞り込んだ上で1件のみなら値を自動補完します。
+            未一致・空時は全統合候補 spare_model_candidates を設定します。
         Args:
-            なし
+            _event: Any - Tkinterイベントオブジェクト（未使用）。
         Returns:
             None - 戻り値なし。
         """
-        selected_rm: str = str(self.cmb_rm_number.get()).strip()
-        resolved_model: str = self.table.resolve_model_name(selected_rm)
-        if resolved_model:
-            self.cmb_model_name.set(resolved_model)
+        matched_models: list[str] = self._table.get_matched_models_by_rm(str(self._cmb_rm.get()))
+        if matched_models:
+            self._cmb_model.configure(values=matched_models)
+            if len(matched_models) == 1:
+                self._cmb_model.set(matched_models[0])
+        else:
+            self._cmb_model.configure(values=list(self._table.spare_model_candidates))
     #endregion
 #endregion

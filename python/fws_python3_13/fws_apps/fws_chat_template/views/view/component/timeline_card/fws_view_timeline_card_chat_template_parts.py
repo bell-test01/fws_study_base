@@ -6,30 +6,37 @@ Description:
     パーツ共通基底 FwsTimelinePartBase、基本UIパーツ群
     （FwsTimelinePartHeaderSkip, FwsTimelinePartLabel, FwsTimelinePartText, FwsTimelinePartEntry,
     FwsTimelinePartCombo, FwsTimelinePartCheck, FwsTimelinePartMemoCheck,
-    _FwsTimelineDraggableBlockBase, FwsTimelinePartBlockList）、
-    および事前準備・LED確認・交換パーツブロックリスト／明細ブロック群を提供します。
+    _FwsTimelineDraggableBlockBase, FwsTimelinePartBlockList, FwsTimelinePartGrid）、
+    および現行機確認2階層グリッド群、予備機確認グリッド、LED確認箇所2階層グリッド群、
+    ならびに交換パーツ2階層グリッド群を提供します。
     生成連鎖: TimelineBlock.add_card ➔ TimelineCard.build_ui ➔ create_timeline_card_body ➔ 各カード.build_ui
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.47.0.0
+    0.66.0.0
 """
 #region imports
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 import re
 import tkinter as tk
 from tkinter import ttk
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any
 
 from fws_lib.tkinter.util import fws_util_lib_style
 from fws_lib.tkinter.views.view.component import (
     fws_view_component_lib_folder_file_list,
     fws_view_component_lib_hyperlink,
     fws_view_component_lib_resize_grip,
+)
+
+from fws_apps.tkinter.fws_chat_template.constant import fws_const_chat_template
+from fws_apps.tkinter.fws_chat_template.views.view.component import (
+    fws_view_component_chat_template_grid_base,
 )
 #endregion
 
@@ -49,12 +56,16 @@ class FwsTimelinePartProviders:
     """Callable[[], list[dict[str, Any]]] - 機器情報プロバイダ関数"""
     onsite_spare_provider: Callable[[], list[dict[str, str]]]
     """Callable[[], list[dict[str, str]]] - オンサイト報告予備品情報プロバイダ関数"""
+    onsite_engineer_provider: Callable[[], dict[str, Any]]
+    """Callable[[], dict[str, Any]] - オンサイト報告保守員情報プロバイダ関数"""
     on_folder_click: Callable[[list[str], str, str], None]
     """Callable[[list[str], str, str], None] - フォルダリンククリック時コールバック関数"""
     on_file_double_click: Callable[[str], None]
     """Callable[[str], None] - チェックシートファイルダブルクリック時コールバック関数"""
     building_name_provider: Callable[[], str]
     """Callable[[], str] - 左ペイン現在ビル名取得プロバイダ関数"""
+    ticket_keys_provider: Callable[[], tuple[str, str, str]]
+    """Callable[[], tuple[str, str, str]] - 左ペイン現在チケット複合キー取得プロバイダ関数"""
     checksheet_path_resolver: Callable[[str], str]
     """Callable[[str], str] - 機種名からチェックシートフォルダパスを解決する関数"""
     device_note_images_provider: Callable[[str], list[dict[str, str]]]
@@ -77,6 +88,8 @@ class FwsTimelineItemContext:
     """Callable[[dict[str, Any]], None] - カード状態辞書変更通知コールバック"""
     on_memo_append: Callable[[str], None]
     """Callable[[str], None] - 親カードメモ追記＋DBオートセーブコールバック"""
+    on_memo_prepend: Callable[[str], None]
+    """Callable[[str], None] - 親カードメモ先頭挿入＋DBオートセーブコールバック"""
     on_bind_select: Callable[[tk.Misc], None]
     """Callable[[tk.Misc], None] - 動的生成ウィジェット用カード選択イベント再帰バインドコールバック"""
 #endregion
@@ -159,6 +172,57 @@ def filter_valid_prep_spares(raw_spares: Any) -> list[dict[str, str]]:
                 }
             )
     return valid_spares
+
+
+def _replace_memo_placeholder(
+    part_value_getter: Callable[[str], str],
+    match: re.Match[str],
+) -> str:
+    """
+    Summary:
+        メモテンプレート内の {part_key} プレースホルダーを対応する値へ置換します。
+    Description:
+        正規表現マッチから抽出したキー名を part_value_getter へ渡して現在値を返却します。
+    Args:
+        part_value_getter: Callable[[str], str] - キーに対応する現在値取得関数。
+        match: re.Match[str] - プレースホルダー正規表現マッチオブジェクト。
+    Returns:
+        str - 対応する現在値文字列。
+    """
+    return part_value_getter(match.group(1))
+
+
+def apply_resolved_memo(
+    memo_template: str,
+    part_value_getter: Callable[[str], str],
+    on_memo_apply: Callable[[str], None],
+) -> None:
+    """
+    Summary:
+        メモ転記テンプレート内のプレースホルダーおよび時刻を展開し、メモ適用コールバックを呼び出します。
+    Description:
+        {key} プレースホルダーを part_value_getter で解決し、[時刻] を現在時刻（[HH:MM]）へ置換した上で、
+        CRLF を LF へ正規化・末尾改行除去し、非空であれば on_memo_apply を呼び出します。
+    Args:
+        memo_template: str - メモ転記フォーマット文字列。
+        part_value_getter: Callable[[str], str] - キーに対応する現在値取得関数。
+        on_memo_apply: Callable[[str], None] - 展開済み文字列を適用するコールバック関数。
+    Returns:
+        None - 戻り値なし。
+    """
+    if not memo_template:
+        return
+    resolved_text: str = re.sub(
+        r"\{([a-zA-Z0-9_]+)\}",
+        partial(_replace_memo_placeholder, part_value_getter),
+        memo_template,
+    )
+    if "[時刻]" in resolved_text:
+        now_time_str: str = datetime.now().strftime("%H:%M")
+        resolved_text = resolved_text.replace("[時刻]", f"[{now_time_str}]")
+    resolved_line: str = resolved_text.replace("\r\n", "\n").rstrip("\n")
+    if resolved_line:
+        on_memo_apply(resolved_line)
 #endregion
 
 
@@ -262,6 +326,20 @@ class FwsTimelinePartBase(ttk.Frame):
         for part in self._parts.values():
             part.set_disabled(is_disabled)
         fws_util_lib_style.apply_widget_theme(self)
+
+    def refresh_theme(self, sync_layout: bool = False) -> None:
+        """
+        Summary:
+            登録済み子パーツへテーマ再適用を伝播します。
+        Description:
+            _parts に登録された全子パーツの refresh_theme(sync_layout=sync_layout) を順次呼び出します。
+        Args:
+            sync_layout: bool - フォント変更等に伴いレイアウト・ジオメトリの再同期を行う場合は True（デフォルト False）。
+        Returns:
+            None - 戻り値なし。
+        """
+        for part in self._parts.values():
+            part.refresh_theme(sync_layout=sync_layout)
     #endregion
 
     #region Private Methods
@@ -422,7 +500,9 @@ class FwsTimelinePartHeaderSkip(FwsTimelinePartBase):
 
         self.chk_skip = ttk.Checkbutton(
             self,
-            text="スキップする。",
+            text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_C0000_SKIP_CHECK_LABEL
+            ),
             variable=self.var_skip,
             command=self._on_toggle,
         )
@@ -529,10 +609,10 @@ class FwsTimelinePartLabel(FwsTimelinePartBase):
 class FwsTimelinePartText(FwsTimelinePartBase):
     """
     Summary:
-        リサイズグリップ付き複数行テキストパーツクラス。
+        垂直スクロールバー・リサイズグリップ付き複数行テキストパーツクラス。
     Description:
-        FwsTimelinePartBase を継承し、undo=True の複数行 tk.Text と
-        FwsViewComponentLibResizeGrip を一体化して提供します。
+        FwsTimelinePartBase を継承し、undo=True の複数行 tk.Text、垂直 ttk.Scrollbar、
+        および FwsViewComponentLibResizeGrip を一体化して提供します。
     """
 
     #region Constructor
@@ -548,7 +628,7 @@ class FwsTimelinePartText(FwsTimelinePartBase):
         Summary:
             コンストラクタ。
         Description:
-            複数行テキストの初期表示行数・見出し表示文言を保持します。
+            複数行テキストの初期表示行数・見出し表示文言を保持し、ウィジェット属性を宣言します。
             ウィジェットの生成・配置は build_ui() で行います。
         Args:
             master: tk.Widget - 親ウィジェット。
@@ -568,6 +648,8 @@ class FwsTimelinePartText(FwsTimelinePartBase):
         """ttk.Label | None - 上部見出しラベルウィジェット"""
         self.txt_input: tk.Text
         """tk.Text - 複数行テキスト入力ウィジェット"""
+        self.scb_v: ttk.Scrollbar
+        """ttk.Scrollbar - テキスト入力欄用垂直スクロールバー"""
         self.grp_input: fws_view_component_lib_resize_grip.FwsViewComponentLibResizeGrip
         """fws_view_component_lib_resize_grip.FwsViewComponentLibResizeGrip - テキスト入力欄用リサイズグリップ"""
     #endregion
@@ -576,10 +658,11 @@ class FwsTimelinePartText(FwsTimelinePartBase):
     def build_ui(self) -> None:
         """
         Summary:
-            見出しラベル（任意）・テキストおよびリサイズグリップウィジェットを生成・配置します。
+            見出しラベル（任意）・垂直スクロールバー付きテキストおよびリサイズグリップウィジェットを生成・配置します。
         Description:
-            label が非空の場合は txt_input の上に見出しラベルを配置し、
-            width=1, wrap=tk.NONE, undo=True で tk.Text を配置した上で直下にリサイズグリップを配置します。
+            label が非空の場合は上部に見出しラベルを配置し、内包フレーム（frm_text_wrap）へ
+            width=1, wrap=tk.NONE, undo=True の tk.Text と垂直 ttk.Scrollbar を grid 交差配置して双方向接続した上で、
+            直下にリサイズグリップを配置します。
         Args:
             なし
         Returns:
@@ -588,9 +671,28 @@ class FwsTimelinePartText(FwsTimelinePartBase):
         if self._label:
             self.lbl_title = ttk.Label(self, text=self._label, anchor=tk.W)
             self.lbl_title.pack(fill=tk.X, anchor=tk.W, pady=(0, 2))
-        self.txt_input = tk.Text(self, height=self._height, width=1, wrap=tk.NONE, undo=True)
-        self.txt_input.pack(fill=tk.X, expand=True, pady=1)
+        frm_text_wrap: ttk.Frame = ttk.Frame(self)
+        frm_text_wrap.pack(fill=tk.X, expand=True, pady=1)
+        frm_text_wrap.rowconfigure(0, weight=1)
+        frm_text_wrap.columnconfigure(0, weight=1)
+
+        self.txt_input = tk.Text(
+            frm_text_wrap,
+            height=self._height,
+            width=1,
+            wrap=tk.NONE,
+            undo=True,
+        )
+        self.txt_input.grid(row=0, column=0, sticky=tk.NSEW)
+        self.scb_v = ttk.Scrollbar(
+            frm_text_wrap,
+            orient=tk.VERTICAL,
+            command=self.txt_input.yview,
+        )
+        self.scb_v.grid(row=0, column=1, sticky=tk.NS)
+        self.txt_input.configure(yscrollcommand=self.scb_v.set)
         self.txt_input.bind("<FocusOut>", self._notify_change)
+
         self.grp_input = fws_view_component_lib_resize_grip.FwsViewComponentLibResizeGrip(
             self,
             target_widget=self.txt_input,
@@ -602,13 +704,13 @@ class FwsTimelinePartText(FwsTimelinePartBase):
         Summary:
             テキスト入力値を文字列として取得します。
         Description:
-            末尾の改行を除去した入力テキスト全文を返却します。
+            入力テキスト全文（末尾の改行・空白を保持）を返却します。
         Args:
             なし
         Returns:
             str - 入力テキスト文字列。
         """
-        return self.txt_input.get("1.0", "end-1c").rstrip("\r\n")
+        return self.txt_input.get("1.0", "end-1c")
 
     def set_data(self, val: Any) -> None:
         """
@@ -985,9 +1087,9 @@ class FwsTimelinePartMemoCheck(FwsTimelinePartBase):
     Summary:
         メモ転記連携付きチェックボックスパーツクラス。
     Description:
-        FwsTimelinePartBase を継承し、チェックON時に memo_template 内の
-        {part_key} プレースホルダーおよび [時刻] を現在値・現在時刻（[HH:MM]）へ展開し、
-        親カードメモ欄へ自動追記した上で変更通知を発火します。
+        FwsTimelinePartBase を継承し、チェックON時に prepend_memo_template および memo_template 内の
+        {part_key} プレースホルダー・[時刻] を現在値・現在時刻（[HH:MM]）へ展開し、
+        親カードメモ欄へ先頭挿入・末尾追記した上で変更通知を発火します。
     """
 
     #region Constructor
@@ -998,22 +1100,26 @@ class FwsTimelinePartMemoCheck(FwsTimelinePartBase):
         memo_template: str,
         part_value_getter: Callable[[str], str],
         on_memo_append: Callable[[str], None],
+        on_memo_prepend: Callable[[str], None],
         on_change: Callable[[], None],
+        prepend_memo_template: str = "",
         **kwargs: Any,
     ) -> None:
         """
         Summary:
             コンストラクタ。
         Description:
-            表示文言・メモ転記テンプレート・他パーツ値取得関数・メモ追記コールバックを保持します。
-            ウィジェットの生成・配置は build_ui() で行います。
+            表示文言・メモ転記テンプレート（末尾追記／先頭挿入）・他パーツ値取得関数・
+            メモ追記/先頭挿入コールバックを保持します。ウィジェットの生成・配置は build_ui() で行います。
         Args:
             master: tk.Widget - 親ウィジェット。
             text: str - チェックボックス表示文言。
-            memo_template: str - メモ転記フォーマット文字列。
+            memo_template: str - メモ末尾追記フォーマット文字列。
             part_value_getter: Callable[[str], str] - 同一項目内の他パーツ現在値取得関数。
-            on_memo_append: Callable[[str], None] - 親カードメモ追記＋DBオートセーブコールバック関数。
+            on_memo_append: Callable[[str], None] - 親カードメモ末尾追記＋DBオートセーブコールバック関数。
+            on_memo_prepend: Callable[[str], None] - 親カードメモ先頭挿入＋DBオートセーブコールバック関数。
             on_change: Callable[[], None] - 入力変更通知コールバック。
+            prepend_memo_template: str - メモ先頭挿入フォーマット文字列（デフォルト空文字）。
             **kwargs: Any - ttk.Frame へ渡す追加引数。
         Returns:
             None - 戻り値なし。
@@ -1022,11 +1128,15 @@ class FwsTimelinePartMemoCheck(FwsTimelinePartBase):
         self._text: str = text
         """str - チェックボックス表示文言"""
         self._memo_template: str = memo_template
-        """str - メモ転記フォーマット文字列"""
+        """str - メモ末尾追記フォーマット文字列"""
+        self._prepend_memo_template: str = prepend_memo_template
+        """str - メモ先頭挿入フォーマット文字列"""
         self._part_value_getter: Callable[[str], str] = part_value_getter
         """Callable[[str], str] - 同一項目内の他パーツ現在値取得関数"""
         self._on_memo_append: Callable[[str], None] = on_memo_append
         """Callable[[str], None] - 親カードメモ追記コールバック関数"""
+        self._on_memo_prepend: Callable[[str], None] = on_memo_prepend
+        """Callable[[str], None] - 親カードメモ先頭挿入コールバック関数"""
         self.var_check: tk.BooleanVar
         """tk.BooleanVar - チェック状態変数"""
         self.chk_input: ttk.Checkbutton
@@ -1082,43 +1192,29 @@ class FwsTimelinePartMemoCheck(FwsTimelinePartBase):
     #endregion
 
     #region Private Methods
-    def _replace_part_placeholder(self, match: re.Match[str]) -> str:
-        """
-        Summary:
-            テンプレート内の {part_key} プレースホルダーを対応するパーツ値へ置換します。
-        Description:
-            正規表現マッチから抽出したキー名を part_value_getter へ渡して現在値を返却します。
-        Args:
-            match: re.Match[str] - プレースホルダー正規表現マッチオブジェクト。
-        Returns:
-            str - 対応するパーツ現在値文字列。
-        """
-        return self._part_value_getter(match.group(1))
-
     def _on_toggle(self) -> None:
         """
         Summary:
             チェックボックストグル時のメモ転記および変更通知処理を行います。
         Description:
-            チェックONかつ memo_template が非空の場合、{part_key} 展開および [時刻] の [HH:MM] 置換を行い、
-            末尾の余分な改行を整形した上で非空であれば on_memo_append へ渡し、最後に _notify_change() を発火します。
+            チェックON時に apply_resolved_memo() により先頭挿入テンプレートおよび末尾追記テンプレートを
+            順に展開して親カードメモへ反映し、最後に _notify_change() を発火します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        if self.var_check.get() and self._memo_template:
-            resolved_text: str = re.sub(
-                r"\{([a-zA-Z0-9_]+)\}",
-                self._replace_part_placeholder,
-                self._memo_template,
+        if self.var_check.get():
+            apply_resolved_memo(
+                memo_template=self._prepend_memo_template,
+                part_value_getter=self._part_value_getter,
+                on_memo_apply=self._on_memo_prepend,
             )
-            if "[時刻]" in resolved_text:
-                now_time_str: str = datetime.now().strftime("%H:%M")
-                resolved_text = resolved_text.replace("[時刻]", f"[{now_time_str}]")
-            append_line: str = resolved_text.replace("\r\n", "\n").rstrip("\n")
-            if append_line:
-                self._on_memo_append(append_line)
+            apply_resolved_memo(
+                memo_template=self._memo_template,
+                part_value_getter=self._part_value_getter,
+                on_memo_apply=self._on_memo_append,
+            )
         self._notify_change()
     #endregion
 
@@ -1154,7 +1250,7 @@ class _FwsTimelineDraggableBlockBase(FwsTimelinePartBase):
             ヘッダ管理属性を初期化します。
         Args:
             master: tk.Widget - 親ウィジェット。
-            title_prefix: str - ヘッダタイトル接頭辞（例: "現行機", "予備機", "LED対象機器", "作業 #"）。
+            title_prefix: str - ヘッダタイトル接頭辞（例: "交換パーツ #", "作業 #"）。
             on_change: Callable[[], None] - 入力変更通知コールバック。
             on_delete: Callable[[_FwsTimelineDraggableBlockBase], None] - 削除ボタン押下時コールバック。
             on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ押下時コールバック。
@@ -1327,6 +1423,7 @@ class FwsTimelinePartBlockList(FwsTimelinePartBase):
         on_bind_select: Callable[[tk.Misc], None],
         block_factory: Callable[[dict[str, Any]], _FwsTimelineDraggableBlockBase] | None = None,
         allow_empty: bool = False,
+        add_button_text: str = "行追加",
         **kwargs: Any,
     ) -> None:
         """
@@ -1341,6 +1438,7 @@ class FwsTimelinePartBlockList(FwsTimelinePartBase):
             on_bind_select: Callable[[tk.Misc], None] - 追加ブロックへのカード選択イベント再帰バインド関数。
             block_factory: Callable[[dict[str, Any]], _FwsTimelineDraggableBlockBase] | None - 子ブロック生成ファクトリ（省略時はサブクラスで _create_block を実装）。
             allow_empty: bool - 0件表示および最後の1件削除を許容する場合は True。デフォルトは False。
+            add_button_text: str - 追加ボタンの表示文言。デフォルトは "行追加"。
             **kwargs: Any - ttk.Frame へ渡す追加引数。
         Returns:
             None - 戻り値なし。
@@ -1352,6 +1450,8 @@ class FwsTimelinePartBlockList(FwsTimelinePartBase):
         """Callable[[dict[str, Any]], _FwsTimelineDraggableBlockBase] | None - 子ブロック生成ファクトリ"""
         self._allow_empty: bool = allow_empty
         """bool - 0件表示および最後の1件削除を許容するフラグ"""
+        self._add_button_text: str = add_button_text
+        """str - 追加ボタンの表示文言"""
         self.frm_blocks: ttk.Frame
         """ttk.Frame - 子ブロック配置コンテナフレーム"""
         self._frm_empty_add_bar: ttk.Frame
@@ -1401,7 +1501,7 @@ class FwsTimelinePartBlockList(FwsTimelinePartBase):
         self._frm_empty_add_bar = ttk.Frame(self.frm_blocks)
         self._btn_empty_add = ttk.Button(
             self._frm_empty_add_bar,
-            text="行追加",
+            text=self._add_button_text,
             command=self._on_add_empty_click,
         )
         self._btn_empty_add.pack(side=tk.LEFT)
@@ -1492,20 +1592,21 @@ class FwsTimelinePartBlockList(FwsTimelinePartBase):
                 btn_add.configure(state=btn_state)
         fws_util_lib_style.apply_widget_theme(self)
 
-    def refresh_candidates(self) -> None:
+    def refresh_theme(self, sync_layout: bool = False) -> None:
         """
         Summary:
-            配下の事前準備・LED確認ブロックのコンボボックスドロップダウン候補一覧を最新化します。
+            ドロップインジケータ色および配下ブロックのテーマを再適用します。
         Description:
-            _FwsTimelinePrepBlockBase サブクラスの各ブロックに対して refresh_candidates() を呼び出します。
+            _frm_drop_indicator の背景色を現在テーマのアクセント色へ更新し、
+            保持している全ブロックの refresh_theme(sync_layout=sync_layout) を呼び出します。
         Args:
-            なし
+            sync_layout: bool - フォント変更等に伴いレイアウト・ジオメトリの再同期を行う場合は True（デフォルト False）。
         Returns:
             None - 戻り値なし。
         """
+        self._frm_drop_indicator.configure(background=self._get_accent_color())
         for block in self.blocks:
-            if isinstance(block, _FwsTimelinePrepBlockBase):
-                block.refresh_candidates()
+            block.refresh_theme(sync_layout=sync_layout)
 
     def delete_block(self, target_block: _FwsTimelineDraggableBlockBase) -> None:
         """
@@ -1655,7 +1756,7 @@ class FwsTimelinePartBlockList(FwsTimelinePartBase):
         frm_bar: ttk.Frame = ttk.Frame(self.frm_blocks)
         btn_add: ttk.Button = ttk.Button(
             frm_bar,
-            text="行追加",
+            text=self._add_button_text,
             command=partial(self._on_add_after_click, block),
         )
         btn_add.pack(side=tk.LEFT)
@@ -1828,24 +1929,26 @@ class FwsTimelinePartBlockList(FwsTimelinePartBase):
                     frm_bar, _ = self._block_add_bars[block]
                     frm_bar.pack(fill=tk.X, pady=(0, 4))
         self._refresh_block_indices()
-        self.update_idletasks()
     #endregion
 
 
-class FwsTimelinePartPrepDeviceList(FwsTimelinePartBlockList):
+class FwsTimelinePartGrid[
+    TGrid: fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateGridBase
+](FwsTimelinePartBase):
     """
     Summary:
-        事前準備現行機確認ブロックリストパーツクラス。
+        共通グリッド（FwsViewComponentChatTemplateGridBase）ラップパーツクラス。
     Description:
-        FwsTimelinePartBlockList を継承し、左ペイン機器プロバイダ連携を備えた
-        FwsTimelinePrepDeviceBlock の生成・管理を担当します。
+        FwsTimelinePartBase を継承し、指定されたグリッドファクトリから生成した
+        FwsViewComponentChatTemplateGridBase サブクラスインスタンスを保持・構築し、
+        データ取得・復元・非活性制御およびテーマ更新を内包グリッドへ直接委譲します。
     """
 
     #region Constructor
     def __init__(
         self,
         master: tk.Widget,
-        device_provider: Callable[[], list[dict[str, Any]]],
+        grid_factory: Callable[..., TGrid],
         on_change: Callable[[], None],
         on_bind_select: Callable[[tk.Misc], None],
         **kwargs: Any,
@@ -1854,1053 +1957,804 @@ class FwsTimelinePartPrepDeviceList(FwsTimelinePartBlockList):
         Summary:
             コンストラクタ。
         Description:
-            機器情報プロバイダを保持し、基底クラスの初期化および初期空1ブロック準備を行います。
+            グリッド生成ファクトリ・入力変更通知コールバック・カード選択バインドコールバックを
+            必須引数として受け取り、内包グリッド属性を宣言します。ウィジェット構築は build_ui() で行います。
         Args:
             master: tk.Widget - 親ウィジェット。
-            device_provider: Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数。
+            grid_factory: Callable[..., TGrid] - 内包グリッド生成ファクトリ。
             on_change: Callable[[], None] - 入力変更通知コールバック。
-            on_bind_select: Callable[[tk.Misc], None] - 追加ブロックへのカード選択イベント再帰バインド関数。
+            on_bind_select: Callable[[tk.Misc], None] - 動的生成ウィジェット用カード選択イベント再帰バインド関数。
             **kwargs: Any - ttk.Frame へ渡す追加引数。
         Returns:
             None - 戻り値なし。
         """
-        self._device_provider: Callable[[], list[dict[str, Any]]] = device_provider
-        """Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数"""
-        super().__init__(master, on_change=on_change, on_bind_select=on_bind_select, **kwargs)
-    #endregion
-
-    #region Private Methods
-    def _create_block(self, item_data: dict[str, Any]) -> FwsTimelinePrepDeviceBlock:
-        """
-        Summary:
-            機器データ辞書から FwsTimelinePrepDeviceBlock を生成します。
-        Description:
-            device_provider、削除コールバック、D&Dコールバック群、および選択バインド関数を引き継いで
-            FwsTimelinePrepDeviceBlock を生成します。
-        Args:
-            item_data: dict[str, Any] - 機器情報および交換予定パーツ情報を含む辞書。
-        Returns:
-            FwsTimelinePrepDeviceBlock - 生成された機器ブロック。
-        """
-        return FwsTimelinePrepDeviceBlock(
-            self.frm_blocks,
-            device_data=item_data,
-            device_provider=self._device_provider,
-            on_change=self.on_change,
-            on_delete=self.delete_block,
-            on_drag_press=self.on_block_drag_press,
-            on_drag_motion=self.on_block_drag_motion,
-            on_drag_release=self.on_block_drag_release,
-            on_bind_select=self._on_bind_select,
-        )
-    #endregion
-
-
-class FwsTimelinePartPrepSpareList(FwsTimelinePartBlockList):
-    """
-    Summary:
-        事前準備予備機確認ブロックリストパーツクラス。
-    Description:
-        FwsTimelinePartBlockList を継承し、左ペイン予備品プロバイダ連携を備えた
-        FwsTimelinePrepSpareBlock の生成・管理を担当します。
-    """
-
-    #region Constructor
-    def __init__(
-        self,
-        master: tk.Widget,
-        onsite_spare_provider: Callable[[], list[dict[str, str]]],
-        on_change: Callable[[], None],
-        on_bind_select: Callable[[tk.Misc], None],
-        **kwargs: Any,
-    ) -> None:
-        """
-        Summary:
-            コンストラクタ。
-        Description:
-            オンサイト報告予備品情報プロバイダを保持し、基底クラスの初期化を行います。
-        Args:
-            master: tk.Widget - 親ウィジェット。
-            onsite_spare_provider: Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数。
-            on_change: Callable[[], None] - 入力変更通知コールバック。
-            on_bind_select: Callable[[tk.Misc], None] - 追加ブロックへのカード選択イベント再帰バインド関数。
-            **kwargs: Any - ttk.Frame へ渡す追加引数。
-        Returns:
-            None - 戻り値なし。
-        """
-        self._onsite_spare_provider: Callable[[], list[dict[str, str]]] = onsite_spare_provider
-        """Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数"""
-        super().__init__(
-            master,
-            on_change=on_change,
-            on_bind_select=on_bind_select,
-            allow_empty=True,
-            **kwargs,
-        )
-    #endregion
-
-    #region Private Methods
-    def _create_block(self, item_data: dict[str, Any]) -> FwsTimelinePrepSpareBlock:
-        """
-        Summary:
-            予備品データ辞書から FwsTimelinePrepSpareBlock を生成します。
-        Description:
-            onsite_spare_provider、削除コールバック、D&Dコールバック群、および選択バインド関数を引き継いで
-            FwsTimelinePrepSpareBlock を生成します。
-        Args:
-            item_data: dict[str, Any] - 予備品情報（rm_number, model_name, serial_number）を含む辞書。
-        Returns:
-            FwsTimelinePrepSpareBlock - 生成された予備品ブロック。
-        """
-        return FwsTimelinePrepSpareBlock(
-            self.frm_blocks,
-            spare_data=item_data,
-            onsite_spare_provider=self._onsite_spare_provider,
-            on_change=self.on_change,
-            on_delete=self.delete_block,
-            on_drag_press=self.on_block_drag_press,
-            on_drag_motion=self.on_block_drag_motion,
-            on_drag_release=self.on_block_drag_release,
-            on_bind_select=self._on_bind_select,
-        )
-    #endregion
-
-
-class _FwsTimelinePrepBlockBase(_FwsTimelineDraggableBlockBase):
-    """
-    Summary:
-        事前準備・LED確認明細ブロック共通基底クラス。
-    Description:
-        _FwsTimelineDraggableBlockBase を継承し、ラベル密着型エントリーおよび
-        部分一致フィルタ付きコンボボックスの生成・候補更新・非破壊確定制御、
-        およびブロック全体の活性/非活性同期の共通処理を提供します。
-    """
-
-    #region Constructor
-    def __init__(
-        self,
-        master: tk.Widget,
-        title_prefix: str,
-        on_change: Callable[[], None],
-        on_delete: Callable[[_FwsTimelineDraggableBlockBase], None],
-        on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
-        on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
-        on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
-        on_bind_select: Callable[[tk.Misc], None],
-        **kwargs: Any,
-    ) -> None:
-        """
-        Summary:
-            コンストラクタ。
-        Description:
-            ドラッグヘッダ付き基底フレームを初期化し、エントリー・コンボボックス管理属性を初期化します。
-        Args:
-            master: tk.Widget - 親ウィジェット。
-            title_prefix: str - ヘッダタイトル接頭辞（例: "現行機", "予備機", "LED対象機器"）。
-            on_change: Callable[[], None] - 入力変更通知コールバック。
-            on_delete: Callable[[_FwsTimelineDraggableBlockBase], None] - 削除ボタン押下時コールバック。
-            on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ押下時コールバック。
-            on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ移動時コールバック。
-            on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドロップ時コールバック。
-            on_bind_select: Callable[[tk.Misc], None] - 動的ウィジェットへのカード選択バインド関数。
-            **kwargs: Any - ttk.Frame へ渡す追加引数。
-        Returns:
-            None - 戻り値なし。
-        """
-        super().__init__(
-            master,
-            title_prefix=title_prefix,
-            on_change=on_change,
-            on_delete=on_delete,
-            on_drag_press=on_drag_press,
-            on_drag_motion=on_drag_motion,
-            on_drag_release=on_drag_release,
-            on_bind_select=on_bind_select,
-            **kwargs,
-        )
-        self._entries: list[FwsTimelinePartEntry] = []
-        """list[FwsTimelinePartEntry] - ブロック内エントリーパーツ一覧"""
-        self._comboboxes: list[tuple[ttk.Combobox, ttk.Label, Callable[[], list[str]]]] = []
-        """list[tuple[ttk.Combobox, ttk.Label, Callable[[], list[str]]]] - コンボボックス・見出しラベル・候補取得関数タプル一覧"""
-        self._last_committed_key: str = ""
-        """str - 前回確定・補完済みのキー値"""
-        self._spare_provider: Callable[[], list[dict[str, str]]] | None = None
-        """Callable[[], list[dict[str, str]]] | None - 予備品情報プロバイダ関数"""
-        self._spare_model_entry: FwsTimelinePartEntry | None = None
-        """FwsTimelinePartEntry | None - 予備品自動補完先型番エントリー"""
-        self._spare_serial_entry: FwsTimelinePartEntry | None = None
-        """FwsTimelinePartEntry | None - 予備品自動補完先シリアルエントリー"""
-    #endregion
-
-    #region Public Methods
-    def set_disabled(self, is_disabled: bool) -> None:
-        """
-        Summary:
-            ブロック内全エントリー・コンボボックス・ヘッダ操作の活性/非活性を切り替えます。
-        Description:
-            全子エントリー、コンボボックス、およびヘッダ操作（削除ボタン・連番タイトル・ドラッグハンドル）の
-            状態を切り替え、テーマを適用します。
-        Args:
-            is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
-        Returns:
-            None - 戻り値なし。
-        """
-        self._is_disabled = bool(is_disabled)
-        for entry_part in self._entries:
-            entry_part.set_disabled(is_disabled)
-        state_val: str = "disabled" if self._is_disabled else "normal"
-        for cmb, lbl_title, _ in self._comboboxes:
-            cmb.configure(state=state_val)
-            lbl_title.configure(state=state_val)
-        self._set_header_disabled(self._is_disabled)
-        fws_util_lib_style.apply_widget_theme(self)
-
-    def refresh_candidates(self) -> None:
-        """
-        Summary:
-            ブロック内コンボボックスのドロップダウン候補一覧を最新状態へ更新します。
-        Description:
-            保持している全コンボボックスに対して候補取得関数を呼び出して values を更新します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        for cmb, _, candidates_getter in self._comboboxes:
-            cmb.configure(values=candidates_getter())
-    #endregion
-
-    #region Private Methods
-
-    def _create_entry(
-        self,
-        label: str,
-        value: str,
-        indent_px: int,
-        container: tk.Widget | None = None,
-        on_change: Callable[[], None] | None = None,
-    ) -> FwsTimelinePartEntry:
-        """
-        Summary:
-            指定ラベル・初期値で1行エントリーパーツを生成・配置します。
-        Description:
-            FwsTimelinePartEntry を生成して初期値を設定し、自動見出し幅（ラベルとエントリーを密着配置）と
-            指定インデント付きで縦積み配置します。
-        Args:
-            label: str - 左側見出し表示文言。
-            value: str - 初期表示文字列。
-            indent_px: int - 左側インデント幅（ピクセル）。
-            container: tk.Widget | None - 配置先親コンテナ（省略時は self）。
-            on_change: Callable[[], None] | None - 変更通知コールバック（省略時は self.on_change）。
-        Returns:
-            FwsTimelinePartEntry - 生成されたエントリーパーツ。
-        """
-        parent_widget: tk.Widget = container if container is not None else self
-        change_callback: Callable[[], None] = on_change if on_change is not None else self.on_change
-        part: FwsTimelinePartEntry = FwsTimelinePartEntry(
-            parent_widget,
-            on_change=change_callback,
-            label=label,
-            label_width=0,
-            label_padx=(0, 2),
-        )
-        part.build_ui()
-        if value:
-            part.set_data(value)
-        part.pack(fill=tk.X, expand=True, padx=(indent_px, 0), pady=(0, 2))
-        self._entries.append(part)
-        return part
-
-    def _get_unique_provider_values(
-        self,
-        provider: Callable[[], Sequence[Mapping[str, Any]]],
-        key: str,
-    ) -> list[str]:
-        """
-        Summary:
-            プロバイダが返す辞書リストから指定キーの重複除去済み文字列一覧を取得します。
-        Description:
-            provider() の各レコードを走査し、key に対応する非空文字列を出現順・重複除去で返却します。
-        Args:
-            provider: Callable[[], Sequence[Mapping[str, Any]]] - レコード一覧取得関数。
-            key: str - 抽出対象の辞書キー名。
-        Returns:
-            list[str] - 重複除去済みの文字列候補リスト。
-        """
-        candidates: list[str] = []
-        seen: set[str] = set()
-        for record in provider():
-            if not isinstance(record, Mapping):
-                continue
-            val: str = str(record.get(key, "")).strip()
-            if val and val not in seen:
-                seen.add(val)
-                candidates.append(val)
-        return candidates
-
-    def _find_provider_record(
-        self,
-        provider: Callable[[], Sequence[Mapping[str, Any]]],
-        key: str,
-        target: str,
-    ) -> Mapping[str, Any] | None:
-        """
-        Summary:
-            プロバイダが返す辞書リストから指定キー値が一致する最初のレコードを検索します。
-        Description:
-            target が非空の場合に provider() を走査し、key の値が一致する最初のレコードを返却します。
-        Args:
-            provider: Callable[[], Sequence[Mapping[str, Any]]] - レコード一覧取得関数。
-            key: str - 検索対象の辞書キー名。
-            target: str - 一致判定する文字列値。
-        Returns:
-            Mapping[str, Any] | None - 一致したレコード（該当なし時は None）。
-        """
-        if not target:
-            return None
-        for record in provider():
-            if isinstance(record, Mapping) and str(record.get(key, "")).strip() == target:
-                return record
-        return None
-
-    def _create_combo(
-        self,
-        label: str,
-        value: str,
-        candidates_getter: Callable[[], list[str]],
-        on_commit: Callable[[str, bool], None],
-        indent_px: int = 0,
-    ) -> ttk.Combobox:
-        """
-        Summary:
-            見出し付き1行コンボボックスを生成・配置し、絞り込みおよび確定イベントをバインドします。
-        Description:
-            ラベル密着レイアウトの ttk.Combobox(state="normal") を生成して初期値を設定し、
-            postcommand・KeyRelease・ComboboxSelected・Return・FocusOut をバインドして返却します。
-        Args:
-            label: str - 左側見出し表示文言。
-            value: str - 初期表示文字列。
-            candidates_getter: Callable[[], list[str]] - 最新候補リスト取得関数。
-            on_commit: Callable[[str, bool], None] - 値確定時コールバック（確定値, 強制補完フラグ）。
-            indent_px: int - 左側インデント幅（ピクセル、デフォルト: 0）。
-        Returns:
-            ttk.Combobox - 生成されたコンボボックスウィジェット。
-        """
-        frm_row: ttk.Frame = ttk.Frame(self)
-        frm_row.pack(fill=tk.X, expand=True, padx=(indent_px, 0), pady=(0, 2))
-        lbl_title: ttk.Label = ttk.Label(frm_row, text=label, anchor=tk.W)
-        lbl_title.pack(side=tk.LEFT, padx=(0, 2))
-
-        cmb: ttk.Combobox = ttk.Combobox(
-            frm_row,
-            width=1,
-            state="normal",
-            values=candidates_getter(),
-        )
-        cmb.configure(postcommand=partial(self._on_combo_postcommand, cmb, candidates_getter))
-        cmb.set(value)
-        cmb.pack(side=tk.LEFT, fill=tk.X, expand=True)
-
-        cmb.bind("<KeyRelease>", partial(self._on_combo_key_release, cmb, candidates_getter))
-        cmb.bind("<<ComboboxSelected>>", partial(self._on_combo_selected, cmb, on_commit))
-        cmb.bind("<Return>", partial(self._on_combo_commit, cmb, on_commit))
-        cmb.bind("<FocusOut>", partial(self._on_combo_commit, cmb, on_commit))
-
-        self._comboboxes.append((cmb, lbl_title, candidates_getter))
-        return cmb
-
-    def _filter_combobox_values(self, combobox: ttk.Combobox, candidates: list[str]) -> None:
-        """
-        Summary:
-            指定コンボボックスの選択肢を現在の入力文字列で部分一致絞り込みします。
-        Description:
-            前後空白除去・小文字化したキーワードで大文字小文字を無視した部分一致フィルタを適用します。
-        Args:
-            combobox: ttk.Combobox - 絞り込み対象のコンボボックス。
-            candidates: list[str] - 全候補文字列リスト。
-        Returns:
-            None - 戻り値なし。
-        """
-        norm_key: str = str(combobox.get()).strip().lower()
-        filtered: list[str] = [item for item in candidates if norm_key in item.lower()]
-        combobox.configure(values=filtered)
-
-    def _refresh_dropdown_values(self, combobox: ttk.Combobox, candidates: list[str]) -> None:
-        """
-        Summary:
-            指定コンボボックスのドロップダウン選択肢を最新候補で更新します。
-        Description:
-            入力値が候補と完全一致する場合は全候補を、それ以外は部分一致絞り込み候補を設定します。
-        Args:
-            combobox: ttk.Combobox - 更新対象のコンボボックス。
-            candidates: list[str] - 最新の全候補文字列リスト。
-        Returns:
-            None - 戻り値なし。
-        """
-        current_text: str = str(combobox.get()).strip()
-        if current_text in candidates:
-            combobox.configure(values=candidates)
-        else:
-            self._filter_combobox_values(combobox, candidates)
-
-    def _on_combo_postcommand(
-        self,
-        combobox: ttk.Combobox,
-        candidates_getter: Callable[[], list[str]],
-    ) -> None:
-        """
-        Summary:
-            コンボボックス展開前コールバックで候補一覧を最新化します。
-        Description:
-            candidates_getter() の最新候補を取得して _refresh_dropdown_values() を実行します。
-        Args:
-            combobox: ttk.Combobox - 対象のコンボボックス。
-            candidates_getter: Callable[[], list[str]] - 最新候補リスト取得関数。
-        Returns:
-            None - 戻り値なし。
-        """
-        self._refresh_dropdown_values(combobox, candidates_getter())
-
-    def _on_combo_key_release(
-        self,
-        combobox: ttk.Combobox,
-        candidates_getter: Callable[[], list[str]],
-        _event: Any = None,
-    ) -> None:
-        """
-        Summary:
-            コンボボックスのキー入力時に候補を曖昧一致で絞り込みます。
-        Description:
-            candidates_getter() の最新候補を取得して _filter_combobox_values() を実行します。
-        Args:
-            combobox: ttk.Combobox - 対象のコンボボックス。
-            candidates_getter: Callable[[], list[str]] - 最新候補リスト取得関数。
-            _event: Any - Tkinterイベントオブジェクト（任意）。
-        Returns:
-            None - 戻り値なし。
-        """
-        self._filter_combobox_values(combobox, candidates_getter())
-
-    def _on_combo_selected(
-        self,
-        combobox: ttk.Combobox,
-        on_commit: Callable[[str, bool], None],
-        _event: Any = None,
-    ) -> None:
-        """
-        Summary:
-            コンボボックス選択確定時に強制補完フラグ付きで確定コールバックを呼び出します。
-        Description:
-            同一値の再選択時でも自動補完が実行されるよう force_autocomplete=True で on_commit を呼び出します。
-        Args:
-            combobox: ttk.Combobox - 対象のコンボボックス。
-            on_commit: Callable[[str, bool], None] - 値確定時コールバック。
-            _event: Any - Tkinterイベントオブジェクト（任意）。
-        Returns:
-            None - 戻り値なし。
-        """
-        on_commit(str(combobox.get()).strip(), True)
-
-    def _on_combo_commit(
-        self,
-        combobox: ttk.Combobox,
-        on_commit: Callable[[str, bool], None],
-        _event: Any = None,
-    ) -> None:
-        """
-        Summary:
-            コンボボックス Enter / FocusOut 時に確定コールバックを呼び出します。
-        Description:
-            未変更時の意図しない上書きを防ぐため force_autocomplete=False で on_commit を呼び出します。
-        Args:
-            combobox: ttk.Combobox - 対象のコンボボックス。
-            on_commit: Callable[[str, bool], None] - 値確定時コールバック。
-            _event: Any - Tkinterイベントオブジェクト（任意）。
-        Returns:
-            None - 戻り値なし。
-        """
-        on_commit(str(combobox.get()).strip(), False)
-
-    def _build_spare_fields(
-        self,
-        onsite_spare_provider: Callable[[], list[dict[str, str]]],
-        rm_number: str,
-        model_name: str,
-        serial_number: str,
-        rm_indent_px: int = 0,
-        model_indent_px: int = 0,
-        serial_indent_px: int = 15,
-        serial_label: str = "シリアル:",
-    ) -> tuple[ttk.Combobox, FwsTimelinePartEntry, FwsTimelinePartEntry]:
-        """
-        Summary:
-            予備品連動の背番号コンボボックス・型番エントリー・シリアル/S/Nエントリーを構築します。
-        Description:
-            onsite_spare_provider からの背番号候補取得・部分一致フィルタ・確定時自動補完を備えた
-            背番号コンボボックスと、連動補完対象となる型番・シリアルエントリーを生成配置し返却します。
-        Args:
-            onsite_spare_provider: Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数。
-            rm_number: str - 背番号初期値。
-            model_name: str - 型番初期値。
-            serial_number: str - シリアル/S/N初期値。
-            rm_indent_px: int - 背番号行の左インデント幅（デフォルト: 0）。
-            model_indent_px: int - 型番行の左インデント幅（デフォルト: 0）。
-            serial_indent_px: int - シリアル/S/N行の左インデント幅（デフォルト: 15）。
-            serial_label: str - シリアル入力欄の見出し文言（デフォルト: "シリアル:"）。
-        Returns:
-            tuple[ttk.Combobox, FwsTimelinePartEntry, FwsTimelinePartEntry] - (背番号コンボ, 型番エントリー, シリアルエントリー)。
-        """
-        self._spare_provider = onsite_spare_provider
-        self._last_committed_key = rm_number
-        cmb_rm_number: ttk.Combobox = self._create_combo(
-            label="背番号:",
-            value=rm_number,
-            candidates_getter=self._get_spare_rm_candidates,
-            on_commit=self._handle_spare_rm_commit,
-            indent_px=rm_indent_px,
-        )
-        ent_model_name: FwsTimelinePartEntry = self._create_entry(
-            label="型番:",
-            value=model_name,
-            indent_px=model_indent_px,
-        )
-        ent_serial_number: FwsTimelinePartEntry = self._create_entry(
-            label=serial_label,
-            value=serial_number,
-            indent_px=serial_indent_px,
-        )
-        self._spare_model_entry = ent_model_name
-        self._spare_serial_entry = ent_serial_number
-        return cmb_rm_number, ent_model_name, ent_serial_number
-
-    def _get_spare_rm_candidates(self) -> list[str]:
-        """
-        Summary:
-            左ペイン予備品情報から重複除去済みの背番号候補一覧を取得します。
-        Description:
-            _spare_provider() から取得した予備品リストを走査し、非空の rm_number を
-            出現順・重複除去で返却します。
-        Args:
-            なし
-        Returns:
-            list[str] - 背番号候補文字列リスト。
-        """
-        if self._spare_provider is None:
-            return []
-        return self._get_unique_provider_values(self._spare_provider, "rm_number")
-
-    def _handle_spare_rm_commit(self, rm_number: str, force_autocomplete: bool) -> None:
-        """
-        Summary:
-            背番号確定時の予備品情報自動補完および変更通知を行います。
-        Description:
-            force_autocomplete が False かつ前回確定済み背番号と同一の場合は何もしません。
-            左ペイン予備品に一致レコードが存在する場合は型番・シリアルを自動補完し、
-            一致しない任意手入力の場合は既存入力値を維持したまま変更通知を発火します。
-        Args:
-            rm_number: str - 確定された背番号文字列。
-            force_autocomplete: bool - 同一値再選択時にも補完を実行する場合は True。
-        Returns:
-            None - 戻り値なし。
-        """
-        if not force_autocomplete and rm_number == self._last_committed_key:
-            return
-        self._last_committed_key = rm_number
-
-        if self._spare_provider is not None:
-            matched_spare: Mapping[str, Any] | None = self._find_provider_record(
-                self._spare_provider,
-                "rm_number",
-                rm_number,
-            )
-            if matched_spare is not None:
-                if self._spare_model_entry is not None:
-                    self._spare_model_entry.set_data(str(matched_spare.get("model_name", "")).strip())
-                if self._spare_serial_entry is not None:
-                    self._spare_serial_entry.set_data(
-                        str(matched_spare.get("serial_number", "")).strip()
-                    )
-        self.on_change()
-    #endregion
-
-
-class FwsTimelinePrepDeviceBlock(_FwsTimelinePrepBlockBase):
-    """
-    Summary:
-        事前準備現行機1台分の明細ブロックパーツクラス。
-    Description:
-        _FwsTimelinePrepBlockBase を継承し、D&D・削除ヘッダ、ホスト名Combobox（自動補完・任意入力対応）、
-        機種名（活性）、ラック名（活性）、筐体シリアル（活性）、および動的差し替え可能な
-        交換予定パーツシリアル行群を管理します。
-    """
-
-    #region Constructor
-    def __init__(
-        self,
-        master: tk.Widget,
-        device_data: dict[str, Any],
-        device_provider: Callable[[], list[dict[str, Any]]],
-        on_change: Callable[[], None],
-        on_delete: Callable[[_FwsTimelineDraggableBlockBase], None],
-        on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
-        on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
-        on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
-        on_bind_select: Callable[[tk.Misc], None],
-        **kwargs: Any,
-    ) -> None:
-        """
-        Summary:
-            コンストラクタ。
-        Description:
-            枠付きフレームを初期化し、対象機器の初期データ辞書・機器プロバイダ・各種コールバックを保持します。
-            ウィジェットの生成・配置は build_ui() で行います。
-        Args:
-            master: tk.Widget - 親ウィジェット。
-            device_data: dict[str, Any] - 機器情報および交換予定パーツ情報を含む辞書。
-            device_provider: Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数。
-            on_change: Callable[[], None] - 入力変更通知コールバック。
-            on_delete: Callable[[_FwsTimelineDraggableBlockBase], None] - 削除ボタン押下時コールバック。
-            on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ押下時コールバック。
-            on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ移動時コールバック。
-            on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドロップ時コールバック。
-            on_bind_select: Callable[[tk.Misc], None] - 動的ウィジェットへのカード選択バインド関数。
-            **kwargs: Any - ttk.Frame へ渡す追加引数。
-        Returns:
-            None - 戻り値なし。
-        """
-        super().__init__(
-            master,
-            title_prefix="現行機",
-            on_change=on_change,
-            on_delete=on_delete,
-            on_drag_press=on_drag_press,
-            on_drag_motion=on_drag_motion,
-            on_drag_release=on_drag_release,
-            on_bind_select=on_bind_select,
-            **kwargs,
-        )
-        self._device_data: dict[str, Any] = dict(device_data)
-        """dict[str, Any] - 機器別初期データ辞書"""
-        self._device_provider: Callable[[], list[dict[str, Any]]] = device_provider
-        """Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数"""
-        self.cmb_hostname: ttk.Combobox
-        """ttk.Combobox - ホスト名選択・入力コンボボックス"""
-        self.ent_model_name: FwsTimelinePartEntry
-        """FwsTimelinePartEntry - 機種名入力パーツ"""
-        self.ent_rack_name: FwsTimelinePartEntry
-        """FwsTimelinePartEntry - ラック名入力パーツ"""
-        self.ent_serial_number: FwsTimelinePartEntry
-        """FwsTimelinePartEntry - 筐体シリアル入力パーツ"""
-        self._frm_parts_container: ttk.Frame
-        """ttk.Frame - 交換予定パーツシリアル行配置コンテナフレーム"""
-        self.part_serial_rows: list[tuple[str, FwsTimelinePartEntry]] = []
-        """list[tuple[str, FwsTimelinePartEntry]] - (交換パーツ名, シリアル入力パーツ) の保持リスト"""
+        super().__init__(master, on_change=on_change, **kwargs)
+        self._grid_factory: Callable[..., TGrid] = grid_factory
+        """Callable[..., TGrid] - 内包グリッド生成ファクトリ"""
+        self._on_bind_select: Callable[[tk.Misc], None] = on_bind_select
+        """Callable[[tk.Misc], None] - 動的生成ウィジェット用カード選択イベント再帰バインド関数"""
+        self.grid: TGrid
+        """TGrid - 内包する共通グリッドインスタンス"""
     #endregion
 
     #region Public Methods
     def build_ui(self) -> None:
         """
         Summary:
-            機器1台分の表示・入力項目を指定順で構築・配置します。
+            内包グリッドを生成・構築し全幅配置します。
         Description:
-            ドラッグ＆削除ヘッダ、ホスト名コンボボックス、機種名（活性）、ラック名（活性）、
-            筐体シリアル（活性）、および交換予定パーツごとの「{パーツ名}シリアル」（活性）を順に配置します。
+            grid_factory へ親ウィジェット・変更通知・選択バインドコールバックを渡して
+            グリッドインスタンスを生成し、build_ui() 実行後に fill=tk.X, expand=True で配置します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        self._entries.clear()
-        self._comboboxes.clear()
-
-        self._build_drag_header()
-
-        initial_hostname: str = str(self._device_data.get("hostname", "")).strip()
-        self._last_committed_key = initial_hostname
-        self.cmb_hostname = self._create_combo(
-            label="ホスト名:",
-            value=initial_hostname,
-            candidates_getter=self._get_hostname_candidates,
-            on_commit=self._on_hostname_committed,
-            indent_px=0,
+        self.grid = self._grid_factory(
+            self,
+            on_change=self._notify_change,
+            on_bind_select=self._on_bind_select,
         )
-        self.ent_model_name = self._create_entry(
-            label="機種名:",
-            value=str(self._device_data.get("model_name", "")).strip(),
-            indent_px=0,
-        )
-        self.ent_rack_name = self._create_entry(
-            label="ラック名:",
-            value=str(self._device_data.get("rack_name", "")).strip(),
-            indent_px=15,
-        )
-        self.ent_serial_number = self._create_entry(
-            label="筐体シリアル:",
-            value=str(self._device_data.get("serial_number", "")).strip(),
-            indent_px=15,
-        )
+        self.grid.build_ui()
+        self.grid.pack(fill=tk.X, expand=True)
 
-        self._frm_parts_container = ttk.Frame(self)
-        self._frm_parts_container.pack(fill=tk.X, expand=True)
-
-        planned_parts: list[dict[str, str]] = filter_valid_planned_parts(
-            self._device_data.get("planned_parts", []),
-        )
-        self._rebuild_part_rows(planned_parts)
-
-    def clear_values(self) -> None:
+    def get_data(self) -> list[dict[str, Any]]:
         """
         Summary:
-            機器ブロック内の全入力値（交換予定パーツ行含む）を空へクリアします。
+            内包グリッドの全明細行データを取得します。
         Description:
-            ホスト名コンボ・機種名・ラック名・筐体シリアルを空文字にし、交換予定パーツ行を0件へ再構築します。
+            self.grid.get_data() の返却結果をそのまま返却します。
         Args:
             なし
+        Returns:
+            list[dict[str, Any]] - グリッド明細行データ辞書リスト。
+        """
+        return self.grid.get_data()
+
+    def set_data(self, data: Any) -> None:
+        """
+        Summary:
+            明細行データリストを内包グリッドへ設定します。
+        Description:
+            data が list の場合に self.grid.set_data(data) を呼び出します。
+        Args:
+            data: Any - 設定対象の明細行データリスト。
         Returns:
             None - 戻り値なし。
         """
-        self._last_committed_key = ""
-        self.cmb_hostname.set("")
-        self.ent_model_name.set_data("")
-        self.ent_rack_name.set_data("")
-        self.ent_serial_number.set_data("")
-        self._rebuild_part_rows([])
+        if isinstance(data, list):
+            self.grid.set_data(data)
 
-    def get_data(self) -> dict[str, Any]:
+    def set_disabled(self, is_disabled: bool) -> None:
         """
         Summary:
-            機器1台分の表示・入力データを辞書形式で取得します。
+            内包グリッドの活性/非活性状態を切り替えます。
         Description:
-            ホスト名、機種名、ラック名、筐体シリアル、および交換予定パーツごとの
-            パーツ名・シリアル番号を辞書化して返却します。
+            基底の汎用ウィジェット再帰切替は行わず、self.grid.set_disabled() へ直接委譲して
+            ヘッダ・読み取り専用入力・tk.Text 配色の整合を維持します。
         Args:
-            なし
+            is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
         Returns:
-            dict[str, Any] - 機器1台分のデータ辞書。
+            None - 戻り値なし。
         """
-        return {
-            "hostname": str(self.cmb_hostname.get()).strip(),
-            "model_name": self.ent_model_name.get_data(),
-            "rack_name": self.ent_rack_name.get_data(),
-            "serial_number": self.ent_serial_number.get_data(),
-            "planned_parts": [
-                {
-                    "part_name": part_name,
-                    "serial_number": ent_part_serial.get_data(),
-                }
-                for part_name, ent_part_serial in self.part_serial_rows
-            ],
-        }
+        self.grid.set_disabled(is_disabled)
+
+    def refresh_theme(self, sync_layout: bool = False) -> None:
+        """
+        Summary:
+            内包グリッドのテーマ配色およびジオメトリを再適用します。
+        Description:
+            self.grid.refresh_theme(sync_layout=sync_layout) へ直接委譲します。
+        Args:
+            sync_layout: bool - フォント変更等に伴いレイアウト・ジオメトリの再同期を行う場合は True（デフォルト False）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.grid.refresh_theme(sync_layout=sync_layout)
     #endregion
 
-    #region Private Methods
-    def _get_hostname_candidates(self) -> list[str]:
+
+class _FwsTimelineDeviceGridBase(
+    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateGridBase
+):
+    """
+    Summary:
+        機器選択グリッド共通中間基底クラス。
+    Description:
+        FwsViewComponentChatTemplateGridBase を継承し、左ペイン機器情報プロバイダ（device_provider）の保持、
+        ホスト名候補一覧取得（get_hostname_candidates）、およびホスト名による機器レコード検索
+        （find_device_record）を共通提供します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: Any,
+        device_provider: Callable[[], list[dict[str, Any]]],
+        on_change: Callable[[], None],
+        on_bind_select: Callable[[tk.Misc], None],
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            見出しなし・行追加ボタン表示・0件不可設定で基底グリッドを初期化し、
+            左ペイン機器情報プロバイダを保持します。
+        Args:
+            parent: Any - 親ウィジェット。
+            device_provider: Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数。
+            on_change: Callable[[], None] - 入力変更通知コールバック。
+            on_bind_select: Callable[[tk.Misc], None] - 選択イベント再帰バインド関数。
+            **kwargs: Any - 基底クラスへ渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(
+            parent,
+            title_text="",
+            add_button_text="行追加",
+            allow_empty=False,
+            show_add_button=True,
+            on_change=on_change,
+            on_bind_select=on_bind_select,
+            **kwargs,
+        )
+        self._device_provider: Callable[[], list[dict[str, Any]]] = device_provider
+        """Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数"""
+    #endregion
+
+    #region Public Methods
+    def get_hostname_candidates(self) -> list[str]:
         """
         Summary:
             左ペイン機器情報から重複除去済みのホスト名候補一覧を取得します。
         Description:
-            device_provider() から取得した機器リストを走査し、非空の hostname を出現順・重複除去で返却します。
+            device_provider() の返却リストから hostname を抽出し、
+            出現順維持・空文字除外・重複除去済みリストを返却します。
         Args:
             なし
         Returns:
-            list[str] - ホスト名候補文字列リスト。
+            list[str] - 重複除去済みのホスト名候補文字列リスト。
         """
-        return self._get_unique_provider_values(self._device_provider, "hostname")
+        return fws_view_component_chat_template_grid_base.rebuild_unique_candidates(
+            [
+                str(record.get("hostname", ""))
+                for record in self._device_provider()
+                if isinstance(record, Mapping)
+            ]
+        )
 
-    def _rebuild_part_rows(self, planned_parts: Sequence[dict[str, Any]]) -> None:
+    def find_device_record(self, hostname: str) -> dict[str, Any] | None:
         """
         Summary:
-            交換予定パーツシリアル行ウィジェットを指定データで差し替え再構築します。
+            指定ホスト名に一致する左ペイン機器レコードの先頭1件を検索します。
         Description:
-            既存のパーツ行ウィジェットおよび _entries 参照を破棄・除去した上で、
-            planned_parts に沿ってパーツシリアル入力行を再生成し、選択バインド・非活性状態・テーマを適用します。
+            hostname の前後空白を除去し、非空の場合に device_provider() を走査して
+            hostname が完全一致する最初のレコードを返却します。未一致時は None を返却します。
         Args:
-            planned_parts: Sequence[dict[str, Any]] - 交換予定パーツ辞書シーケンス。
+            hostname: str - 検索対象のホスト名文字列。
+        Returns:
+            dict[str, Any] | None - 一致した機器レコード辞書（該当なし時は None）。
+        """
+        host_key: str = hostname.strip()
+        if not host_key:
+            return None
+        for record in self._device_provider():
+            if isinstance(record, Mapping) and str(record.get("hostname", "")).strip() == host_key:
+                return dict(record)
+        return None
+    #endregion
+
+
+class FwsTimelinePrepDeviceGrid(_FwsTimelineDeviceGridBase):
+    """
+    Summary:
+        事前準備現行機確認グリッドコンポーネントクラス（第1階層）。
+    Description:
+        _FwsTimelineDeviceGridBase を継承し、全8列
+        （ハンドル・No・パーツ・ホスト名・機種名・ラック名・筐体シリアル・削除）の
+        グリッドを構築します（見出しなし・行追加ボタン表示・allow_empty=False）。
+        左ペイン機器プロバイダ連携によるホスト名候補提供・レコード検索・候補更新を提供します。
+    """
+
+    COL_HANDLE: int = 0
+    """int - 並び替えハンドル列インデックス"""
+    COL_NO: int = 1
+    """int - No列インデックス"""
+    COL_PARTS: int = 2
+    """int - 交換予定パーツ展開トグル列インデックス"""
+    COL_HOSTNAME: int = 3
+    """int - ホスト名列インデックス"""
+    COL_MODEL: int = 4
+    """int - 機種名列インデックス"""
+    COL_RACK: int = 5
+    """int - ラック名列インデックス"""
+    COL_SERIAL: int = 6
+    """int - 筐体シリアル列インデックス"""
+    COL_DELETE: int = 7
+    """int - 削除ボタン列インデックス"""
+    HEADER_TITLES: tuple[str, ...] = ("", "No", "パーツ", "ホスト名", "機種名", "ラック名", "筐体シリアル", "削除")
+    """tuple[str, ...] - 各列のヘッダ表示文字列"""
+    INITIAL_COL_WIDTHS: tuple[int, ...] = (24, 30, 44, 95, 95, 75, 95, 46)
+    """tuple[int, ...] - 各列の初期幅（ピクセル）"""
+    MIN_COL_WIDTHS: tuple[int, ...] = (24, 26, 40, 50, 50, 45, 50, 42)
+    """tuple[int, ...] - 各列の最小幅クランプ値（ピクセル）"""
+    COL_WEIGHTS: tuple[int, ...] = (0, 0, 0, 2, 2, 1, 2, 0)
+    """tuple[int, ...] - 各列の初期伸縮比率（weight）"""
+    CENTER_HEADER_COLS: frozenset[int] = frozenset({COL_NO, COL_PARTS, COL_DELETE})
+    """frozenset[int] - ヘッダ文字を中央揃えにする列インデックス集合"""
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: Any,
+        device_provider: Callable[[], list[dict[str, Any]]],
+        on_change: Callable[[], None],
+        on_bind_select: Callable[[tk.Misc], None],
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            共通機器グリッド基底クラスを初期化します。
+        Args:
+            parent: Any - 親ウィジェット。
+            device_provider: Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数。
+            on_change: Callable[[], None] - 入力変更通知コールバック。
+            on_bind_select: Callable[[tk.Misc], None] - 選択イベント再帰バインド関数。
+            **kwargs: Any - 基底クラスへ渡す追加オプション。
         Returns:
             None - 戻り値なし。
         """
-        for _, old_entry in self.part_serial_rows:
-            if old_entry in self._entries:
-                self._entries.remove(old_entry)
-            old_entry.destroy()
-        self.part_serial_rows.clear()
+        super().__init__(
+            parent,
+            device_provider=device_provider,
+            on_change=on_change,
+            on_bind_select=on_bind_select,
+            **kwargs,
+        )
+    #endregion
 
-        for part in planned_parts:
-            if not isinstance(part, dict):
-                continue
-            part_name: str = str(part.get("part_name", "")).strip()
-            part_label: str = f"{part_name}シリアル:" if part_name else "パーツシリアル:"
-            ent_part_serial: FwsTimelinePartEntry = self._create_entry(
-                label=part_label,
-                value=str(part.get("serial_number", "")).strip(),
-                indent_px=15,
-                container=self._frm_parts_container,
-            )
-            if self._is_disabled:
-                ent_part_serial.set_disabled(True)
-            self.part_serial_rows.append((part_name, ent_part_serial))
+    #region Public Methods
+    def refresh_candidates(self) -> None:
+        """
+        Summary:
+            表示中の全現行機行のホスト名コンボボックス候補一覧を最新化します。
+        Description:
+            rows 内の各行に対して refresh_candidates() を呼び出します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        for row in self.rows:
+            row.refresh_candidates()
+    #endregion
 
-        self._on_bind_select(self._frm_parts_container)
-        fws_util_lib_style.apply_widget_theme(self)
-        if not self.part_serial_rows:
-            self._frm_parts_container.configure(height=1)
+    #region Private Methods
+    def _create_row_instance(
+        self,
+        item_data: dict[str, Any] | None = None,
+    ) -> FwsTimelinePrepDeviceRow:
+        """
+        Summary:
+            事前準備現行機確認用の明細行インスタンスを生成します。
+        Description:
+            FwsTimelinePrepDeviceRow を生成して返却します。
+        Args:
+            item_data: dict[str, Any] | None - 初期現行機データ辞書（デフォルト None）。
+        Returns:
+            FwsTimelinePrepDeviceRow - 生成された現行機明細行。
+        """
+        return FwsTimelinePrepDeviceRow(
+            grid_parent=self._frm_grid,
+            grid_component=self,
+            initial_data=item_data,
+        )
+    #endregion
 
-    def _on_hostname_committed(self, hostname: str, force_autocomplete: bool) -> None:
+
+class FwsTimelinePrepDeviceRow(
+    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateGridRowBase
+):
+    """
+    Summary:
+        事前準備現行機確認グリッドの1行分明細および配下交換予定パーツ子グリッド管理クラス。
+    Description:
+        FwsViewComponentChatTemplateGridRowBase を継承し、メイン8列
+        （ハンドル・No・パーツトグル・ホスト名・機種名・ラック名・筐体シリアル・削除）と、
+        初期展開状態の frm_child_row（FwsTimelinePrepPartGrid）を構築・制御します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        grid_parent: ttk.Frame,
+        grid_component: FwsTimelinePrepDeviceGrid,
+        initial_data: dict[str, Any] | None = None,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            初期展開フラグを True へ設定し、親現行機確認グリッド参照・前回確定ホスト名・
+            各入力ウィジェットおよび子パーツグリッド参照属性を初期化します。ウィジェット構築は build_ui() で行います。
+        Args:
+            grid_parent: ttk.Frame - セルを grid 配置する親グリッド本体フレーム。
+            grid_component: FwsTimelinePrepDeviceGrid - 親現行機確認グリッドコンポーネント。
+            initial_data: dict[str, Any] | None - 初期現行機データ辞書（デフォルト None）。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(
+            grid_parent=grid_parent,
+            grid_component=grid_component,
+            initial_data=initial_data,
+        )
+        self._is_expanded = True
+        self._device_grid: FwsTimelinePrepDeviceGrid = grid_component
+        """FwsTimelinePrepDeviceGrid - 親現行機確認グリッドコンポーネント"""
+        self._last_committed_hostname: str = ""
+        """str - 前回確定済みのホスト名文字列"""
+        self._cmb_hostname: ttk.Combobox
+        """ttk.Combobox - ホスト名選択・入力コンボボックス"""
+        self._ent_model: ttk.Entry
+        """ttk.Entry - 機種名入力テキストボックス"""
+        self._ent_rack: ttk.Entry
+        """ttk.Entry - ラック名入力テキストボックス"""
+        self._ent_serial: ttk.Entry
+        """ttk.Entry - 筐体シリアル入力テキストボックス"""
+        self._part_grid: FwsTimelinePrepPartGrid
+        """FwsTimelinePrepPartGrid - 配下の交換予定パーツ子グリッド"""
+    #endregion
+
+    #region Public Methods
+    def build_ui(self) -> None:
+        """
+        Summary:
+            メイン8列および直下の展開用子行（交換予定パーツ子グリッド）を構築します。
+        Description:
+            パーツトグルボタンを初期展開「▼」で生成し、ホスト名連動および各エントリーの変更通知を接続した上で、
+            frm_child_row 内に FwsTimelinePrepPartGrid をマウントし、初期データの値を復元します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.cell_frames.clear()
+        self._stripe_labels.clear()
+        self._readonly_widgets.clear()
+
+        for col_idx in range(len(self._device_grid.INITIAL_COL_WIDTHS)):
+            frm_cell: ttk.Frame = self._create_cell_frame()
+
+            if col_idx == self._device_grid.COL_HANDLE:
+                self._create_handle_cell(frm_cell)
+            elif col_idx == self._device_grid.COL_NO:
+                self._create_no_cell(frm_cell)
+            elif col_idx == self._device_grid.COL_PARTS:
+                btn_expand: ttk.Button = self._create_toggle_button_cell(
+                    frm_cell,
+                    command=self._toggle_child_grid,
+                )
+                btn_expand.configure(text="▼")
+            elif col_idx == self._device_grid.COL_HOSTNAME:
+                self._cmb_hostname = self._create_combobox_cell(
+                    frm_cell,
+                    self._device_grid.get_hostname_candidates,
+                    on_selected=self._on_hostname_selected,
+                )
+                self._cmb_hostname.bind("<FocusOut>", self._on_hostname_commit, add="+")
+                self._cmb_hostname.bind("<Return>", self._on_hostname_commit, add="+")
+            elif col_idx == self._device_grid.COL_MODEL:
+                self._ent_model = self._create_entry_cell(frm_cell)
+            elif col_idx == self._device_grid.COL_RACK:
+                self._ent_rack = self._create_entry_cell(frm_cell)
+            elif col_idx == self._device_grid.COL_SERIAL:
+                self._ent_serial = self._create_entry_cell(frm_cell)
+            elif col_idx == self._device_grid.COL_DELETE:
+                self._create_delete_cell(frm_cell)
+
+        self.frm_child_row = ttk.Frame(
+            self._grid_parent,
+            style="TargetDeviceGridCellEven.TFrame",
+        )
+        self._part_grid = FwsTimelinePrepPartGrid(
+            self.frm_child_row,
+            on_change=self._grid_component.notify_change,
+            on_bind_select=self._device_grid.bind_select_target,
+            on_geometry_change=self._device_grid.sync_geometry,
+        )
+        raw_parts: Any = self._initial_data.get("parts")
+        if raw_parts is None:
+            raw_parts = self._initial_data.get("planned_parts", [])
+        planned_parts: list[dict[str, str]] = filter_valid_planned_parts(raw_parts)
+        self._mount_child_grid(self._part_grid, initial_data=planned_parts)
+
+        initial_hostname: str = str(self._initial_data.get("hostname", "")).strip()
+        self._last_committed_hostname = initial_hostname
+        self._cmb_hostname.set(initial_hostname)
+
+        for ent_widget, key in (
+            (self._ent_model, "model_name"),
+            (self._ent_rack, "rack_name"),
+            (self._ent_serial, "serial_number"),
+        ):
+            ent_widget.bind("<FocusOut>", self._grid_component.notify_change, add="+")
+            ent_widget.bind("<Return>", self._grid_component.notify_change, add="+")
+            initial_val: str = str(self._initial_data.get(key, "")).strip()
+            if initial_val:
+                ent_widget.insert(0, initial_val)
+
+    def refresh_candidates(self) -> None:
+        """
+        Summary:
+            ホスト名コンボボックスの候補一覧を最新化します。
+        Description:
+            親グリッドから最新のホスト名候補リストを取得し、選択肢を更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._cmb_hostname.configure(values=self._device_grid.get_hostname_candidates())
+
+    def get_data(self) -> dict[str, Any]:
+        """
+        Summary:
+            現行機行の入力情報および配下交換予定パーツデータを取得します。
+        Description:
+            hostname、model_name、rack_name、serial_number、および parts
+            （子グリッド get_data() 結果）を返却します。
+        Args:
+            なし
+        Returns:
+            dict[str, Any] - 現行機確認データ辞書。
+        """
+        return {
+            "hostname": str(self._cmb_hostname.get()).strip(),
+            "model_name": str(self._ent_model.get()).strip(),
+            "rack_name": str(self._ent_rack.get()).strip(),
+            "serial_number": str(self._ent_serial.get()).strip(),
+            "parts": self._part_grid.get_data(),
+        }
+
+    def clear_values(self) -> None:
+        """
+        Summary:
+            現行機行の全入力欄および配下交換予定パーツ子グリッドを初期化します。
+        Description:
+            前回確定ホスト名・ホスト名Combobox・機種名・ラック名・筐体シリアルを空文字にし、
+            配下子グリッドをクリアした上でホスト名候補一覧を復元します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._last_committed_hostname = ""
+        self._cmb_hostname.set("")
+        self._ent_model.delete(0, tk.END)
+        self._ent_rack.delete(0, tk.END)
+        self._ent_serial.delete(0, tk.END)
+        self._part_grid.clear_rows()
+        self.refresh_candidates()
+    #endregion
+
+    #region Private Methods
+    def _on_hostname_selected(self) -> None:
+        """
+        Summary:
+            ホスト名コンボボックス選択時に強制補完モードで確定処理を実行します。
+        Description:
+            同一ホスト名再選択時にも機種名・ラック名・筐体シリアル・交換予定パーツを自動補完するため
+            force_autocomplete=True で _on_hostname_committed() を呼び出します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._on_hostname_committed(force_autocomplete=True)
+
+    def _on_hostname_commit(self, _event: Any = None) -> None:
+        """
+        Summary:
+            ホスト名コンボボックスの FocusOut / Return 時に確定処理を実行します。
+        Description:
+            未変更時の無動作判定を有効にするため force_autocomplete=False で処理します。
+        Args:
+            _event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._on_hostname_committed(force_autocomplete=False)
+
+    def _on_hostname_committed(self, force_autocomplete: bool) -> None:
         """
         Summary:
             ホスト名確定時の機器情報自動補完および変更通知を行います。
         Description:
-            force_autocomplete が False かつ前回確定済みホスト名と同一の場合は何もしません。
-            左ペイン機器に一致レコードが存在する場合は機種名・ラック名・筐体シリアル・交換予定パーツ行を自動補完し、
-            一致しない任意手入力の場合は既存入力値を維持したまま変更通知を発火します。
+            force_autocomplete が False かつ前回確定ホスト名と同一の場合は何もしません。
+            一致レコードが存在する場合は機種名・ラック名・筐体シリアルを自動補完し、
+            配下交換予定パーツは既存有効パーツを非破壊保持した上で未登録の予定パーツのみ末尾へ追加します。
+            未一致時は既存値を非破壊保持したまま notify_change() を呼び出します。
         Args:
-            hostname: str - 確定されたホスト名文字列。
             force_autocomplete: bool - 同一値再選択時にも補完を実行する場合は True。
         Returns:
             None - 戻り値なし。
         """
-        if not force_autocomplete and hostname == self._last_committed_key:
+        hostname: str = str(self._cmb_hostname.get()).strip()
+        if not force_autocomplete and hostname == self._last_committed_hostname:
             return
-        self._last_committed_key = hostname
+        self._last_committed_hostname = hostname
 
-        matched_device: Mapping[str, Any] | None = self._find_provider_record(
-            self._device_provider,
-            "hostname",
-            hostname,
-        )
+        matched_device: dict[str, Any] | None = self._device_grid.find_device_record(hostname)
         if matched_device is not None:
-            self.ent_model_name.set_data(str(matched_device.get("model_name", "")).strip())
-            self.ent_rack_name.set_data(str(matched_device.get("rack_name", "")).strip())
-            self.ent_serial_number.set_data(str(matched_device.get("serial_number", "")).strip())
+            for ent_widget, key in (
+                (self._ent_model, "model_name"),
+                (self._ent_rack, "rack_name"),
+                (self._ent_serial, "serial_number"),
+            ):
+                resolved_val: str = str(matched_device.get(key, "")).strip()
+                ent_widget.delete(0, tk.END)
+                if resolved_val:
+                    ent_widget.insert(0, resolved_val)
             planned_parts: list[dict[str, str]] = filter_valid_planned_parts(
                 matched_device.get("planned_parts", []),
             )
-            self._rebuild_part_rows(planned_parts)
-        self.on_change()
+            if planned_parts:
+                current_raw_parts: list[dict[str, Any]] = self._part_grid.get_data()
+                existing_parts: list[dict[str, str]] = filter_valid_planned_parts(current_raw_parts)
+                existing_keys: set[tuple[str, str]] = {
+                    (p["part_name"], p["serial_number"]) for p in existing_parts
+                }
+                merged_parts: list[dict[str, str]] = list(existing_parts)
+                for part in planned_parts:
+                    part_key: tuple[str, str] = (part["part_name"], part["serial_number"])
+                    if part_key not in existing_keys:
+                        existing_keys.add(part_key)
+                        merged_parts.append(part)
+                if merged_parts != current_raw_parts:
+                    self._part_grid.set_data(merged_parts)
+        self._grid_component.notify_change()
     #endregion
 
 
-class FwsTimelinePrepSpareBlock(_FwsTimelinePrepBlockBase):
+class FwsTimelinePrepPartGrid(
+    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateGridBase
+):
     """
     Summary:
-        事前準備予備品1行分の明細ブロックパーツクラス。
+        事前準備現行機行直下に展開される交換予定パーツ子グリッドコンポーネントクラス（第2階層）。
     Description:
-        _FwsTimelinePrepBlockBase を継承し、D&D・削除ヘッダ、背番号Combobox（自動補完・任意入力対応）、
-        型番（活性）、およびシリアル（活性）を縦並びで配置・管理します。
+        FwsViewComponentChatTemplateGridBase を継承し、全5列
+        （ハンドル・No・パーツ名・シリアル・削除）の構成で交換予定パーツ行を管理します
+        （見出し付き・パーツ追加ボタン表示・allow_empty=True）。
     """
+
+    COL_HANDLE: int = 0
+    """int - 並び替えハンドル列インデックス"""
+    COL_NO: int = 1
+    """int - No列インデックス"""
+    COL_PART_NAME: int = 2
+    """int - パーツ名列インデックス"""
+    COL_SERIAL: int = 3
+    """int - シリアル列インデックス"""
+    COL_DELETE: int = 4
+    """int - 削除ボタン列インデックス"""
+    HEADER_TITLES: tuple[str, ...] = ("", "No", "パーツ名", "シリアル", "削除")
+    """tuple[str, ...] - 各列のヘッダ表示文字列"""
+    INITIAL_COL_WIDTHS: tuple[int, ...] = (24, 30, 120, 120, 46)
+    """tuple[int, ...] - 各列の初期幅（ピクセル）"""
+    MIN_COL_WIDTHS: tuple[int, ...] = (24, 26, 60, 60, 42)
+    """tuple[int, ...] - 各列の最小幅クランプ値（ピクセル）"""
+    COL_WEIGHTS: tuple[int, ...] = (0, 0, 1, 1, 0)
+    """tuple[int, ...] - 各列の初期伸縮比率（weight）"""
+    CENTER_HEADER_COLS: frozenset[int] = frozenset({COL_NO, COL_DELETE})
+    """frozenset[int] - ヘッダ文字を中央揃えにする列インデックス集合"""
 
     #region Constructor
     def __init__(
         self,
-        master: tk.Widget,
-        spare_data: dict[str, Any],
-        onsite_spare_provider: Callable[[], list[dict[str, str]]],
+        parent: Any,
         on_change: Callable[[], None],
-        on_delete: Callable[[_FwsTimelineDraggableBlockBase], None],
-        on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
-        on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
-        on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
         on_bind_select: Callable[[tk.Misc], None],
+        on_geometry_change: Callable[[], None],
         **kwargs: Any,
     ) -> None:
         """
         Summary:
             コンストラクタ。
         Description:
-            枠付きフレームを初期化し、対象予備品の初期データ辞書・予備品プロバイダ・各種コールバックを保持します。
-            ウィジェットの生成・配置は build_ui() で行います。
+            見出し付き・パーツ追加ボタン表示・0件許容設定で基底グリッドを初期化し、
+            変更通知・選択バインド・ジオメトリ同期コールバックを設定します。
         Args:
-            master: tk.Widget - 親ウィジェット。
-            spare_data: dict[str, Any] - 予備品情報辞書（rm_number, model_name, serial_number）。
-            onsite_spare_provider: Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数。
+            parent: Any - 親ウィジェット（現行機行の frm_child_row）。
             on_change: Callable[[], None] - 入力変更通知コールバック。
-            on_delete: Callable[[_FwsTimelineDraggableBlockBase], None] - 削除ボタン押下時コールバック。
-            on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ押下時コールバック。
-            on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ移動時コールバック。
-            on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドロップ時コールバック。
-            on_bind_select: Callable[[tk.Misc], None] - 動的ウィジェットへのカード選択バインド関数。
-            **kwargs: Any - ttk.Frame へ渡す追加引数。
+            on_bind_select: Callable[[tk.Misc], None] - 選択イベント再帰バインド関数。
+            on_geometry_change: Callable[[], None] - 高さ・サイズ変化時の親グリッド同期通知コールバック。
+            **kwargs: Any - 基底クラスへ渡す追加オプション。
         Returns:
             None - 戻り値なし。
         """
         super().__init__(
-            master,
-            title_prefix="予備機",
-            on_change=on_change,
-            on_delete=on_delete,
-            on_drag_press=on_drag_press,
-            on_drag_motion=on_drag_motion,
-            on_drag_release=on_drag_release,
-            on_bind_select=on_bind_select,
-            **kwargs,
-        )
-        self._spare_data: dict[str, Any] = dict(spare_data)
-        """dict[str, Any] - 予備品別初期データ辞書"""
-        self._onsite_spare_provider: Callable[[], list[dict[str, str]]] = onsite_spare_provider
-        """Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数"""
-        self.cmb_rm_number: ttk.Combobox
-        """ttk.Combobox - 背番号選択・入力コンボボックス"""
-        self.ent_model_name: FwsTimelinePartEntry
-        """FwsTimelinePartEntry - 型番入力パーツ"""
-        self.ent_serial_number: FwsTimelinePartEntry
-        """FwsTimelinePartEntry - シリアル入力パーツ"""
-    #endregion
-
-    #region Public Methods
-    def build_ui(self) -> None:
-        """
-        Summary:
-            予備品1件分の表示・入力項目を指定順で構築・配置します。
-        Description:
-            ドラッグ＆削除ヘッダ、背番号コンボボックス、型番（活性）、およびインデント付きのシリアル（活性）を
-            順に配置します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        self._entries.clear()
-        self._comboboxes.clear()
-
-        self._build_drag_header()
-
-        self.cmb_rm_number, self.ent_model_name, self.ent_serial_number = self._build_spare_fields(
-            onsite_spare_provider=self._onsite_spare_provider,
-            rm_number=str(self._spare_data.get("rm_number", "")).strip(),
-            model_name=str(self._spare_data.get("model_name", "")).strip(),
-            serial_number=str(self._spare_data.get("serial_number", "")).strip(),
-            rm_indent_px=0,
-            model_indent_px=0,
-            serial_indent_px=15,
-            serial_label="シリアル:",
-        )
-
-    def clear_values(self) -> None:
-        """
-        Summary:
-            予備品ブロック内の全入力値を空へクリアします。
-        Description:
-            背番号コンボ・型番・シリアルを空文字へ初期化します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        self._last_committed_key = ""
-        self.cmb_rm_number.set("")
-        self.ent_model_name.set_data("")
-        self.ent_serial_number.set_data("")
-
-    def get_data(self) -> dict[str, str]:
-        """
-        Summary:
-            予備品1件分の表示・入力データを辞書形式で取得します。
-        Description:
-            背番号、型番、およびシリアル番号を辞書化して返却します。
-        Args:
-            なし
-        Returns:
-            dict[str, str] - {"rm_number": ..., "model_name": ..., "serial_number": ...} 形式の辞書。
-        """
-        return {
-            "rm_number": str(self.cmb_rm_number.get()).strip(),
-            "model_name": self.ent_model_name.get_data(),
-            "serial_number": self.ent_serial_number.get_data(),
-        }
-    #endregion
-
-
-class FwsTimelinePartWorkReplaceList(FwsTimelinePartBlockList):
-    """
-    Summary:
-        作業交換パーツ確認ブロックリストパーツクラス。
-    Description:
-        FwsTimelinePartBlockList を継承し、左ペイン予備品プロバイダ連携を備えた
-        FwsTimelineWorkReplacePartBlock の生成・管理を担当します。
-    """
-
-    #region Constructor
-    def __init__(
-        self,
-        master: tk.Widget,
-        onsite_spare_provider: Callable[[], list[dict[str, str]]],
-        on_change: Callable[[], None],
-        on_bind_select: Callable[[tk.Misc], None],
-        **kwargs: Any,
-    ) -> None:
-        """
-        Summary:
-            コンストラクタ。
-        Description:
-            オンサイト報告予備品情報プロバイダを保持し、基底クラスの初期化を行います。
-        Args:
-            master: tk.Widget - 親ウィジェット。
-            onsite_spare_provider: Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数。
-            on_change: Callable[[], None] - 入力変更通知コールバック。
-            on_bind_select: Callable[[tk.Misc], None] - 追加ブロックへのカード選択イベント再帰バインド関数。
-            **kwargs: Any - ttk.Frame へ渡す追加引数。
-        Returns:
-            None - 戻り値なし。
-        """
-        self._onsite_spare_provider: Callable[[], list[dict[str, str]]] = onsite_spare_provider
-        """Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数"""
-        super().__init__(
-            master,
-            on_change=on_change,
-            on_bind_select=on_bind_select,
+            parent,
+            title_text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0013_PREP_PART_GRID_TITLE
+            ),
+            add_button_text="パーツ追加",
             allow_empty=True,
+            show_add_button=True,
+            on_change=on_change,
+            on_bind_select=on_bind_select,
+            on_geometry_change=on_geometry_change,
             **kwargs,
         )
     #endregion
 
     #region Private Methods
-    def _create_block(self, item_data: dict[str, Any]) -> FwsTimelineWorkReplacePartBlock:
+    def _create_row_instance(
+        self,
+        item_data: dict[str, Any] | None = None,
+    ) -> FwsTimelinePrepPartRow:
         """
         Summary:
-            交換パーツデータ辞書から FwsTimelineWorkReplacePartBlock を生成します。
+            交換予定パーツ用の明細行インスタンスを生成します。
         Description:
-            onsite_spare_provider、削除コールバック、D&Dコールバック群、および選択バインド関数を引き継いで
-            FwsTimelineWorkReplacePartBlock を生成します。
+            FwsTimelinePrepPartRow を生成して返却します。
         Args:
-            item_data: dict[str, Any] - 交換パーツ情報を含む辞書。
+            item_data: dict[str, Any] | None - 初期交換予定パーツデータ辞書（デフォルト None）。
         Returns:
-            FwsTimelineWorkReplacePartBlock - 生成された交換パーツブロック。
+            FwsTimelinePrepPartRow - 生成された交換予定パーツ明細行。
         """
-        return FwsTimelineWorkReplacePartBlock(
-            self.frm_blocks,
-            part_data=item_data,
-            onsite_spare_provider=self._onsite_spare_provider,
-            on_change=self.on_change,
-            on_delete=self.delete_block,
-            on_drag_press=self.on_block_drag_press,
-            on_drag_motion=self.on_block_drag_motion,
-            on_drag_release=self.on_block_drag_release,
-            on_bind_select=self._on_bind_select,
+        return FwsTimelinePrepPartRow(
+            grid_parent=self._frm_grid,
+            grid_component=self,
+            initial_data=item_data,
         )
     #endregion
 
 
-class FwsTimelineWorkReplacePartBlock(_FwsTimelinePrepBlockBase):
+class FwsTimelinePrepPartRow(
+    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateGridRowBase
+):
     """
     Summary:
-        作業交換パーツ1件分の明細ブロックパーツクラス。
+        交換予定パーツ子グリッドの1行分明細管理クラス。
     Description:
-        _FwsTimelinePrepBlockBase を継承し、D&D・削除ヘッダ（交換パーツ #1〜）、
-        予備品情報（背番号Combobox＋型番＋S/N）、および抜去品情報（型番または品名＋S/N＋想定背番号）を
-        配置・管理します。
+        FwsViewComponentChatTemplateGridRowBase を継承し、全5列セル
+        （ハンドル・No・パーツ名・シリアル・削除）を構築・制御します。
     """
 
     #region Constructor
     def __init__(
         self,
-        master: tk.Widget,
-        part_data: dict[str, Any],
+        grid_parent: ttk.Frame,
+        grid_component: FwsTimelinePrepPartGrid,
+        initial_data: dict[str, Any] | None = None,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            親交換予定パーツグリッド参照・初期データ辞書および各入力ウィジェット属性を初期化します。
+            ウィジェット構築は build_ui() で行います。
+        Args:
+            grid_parent: ttk.Frame - セルを grid 配置する親グリッド本体フレーム。
+            grid_component: FwsTimelinePrepPartGrid - 親交換予定パーツグリッドコンポーネント。
+            initial_data: dict[str, Any] | None - 初期設定する交換予定パーツデータ辞書（デフォルト None）。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(
+            grid_parent=grid_parent,
+            grid_component=grid_component,
+            initial_data=initial_data,
+        )
+        self._part_grid: FwsTimelinePrepPartGrid = grid_component
+        """FwsTimelinePrepPartGrid - 親交換予定パーツグリッドコンポーネント"""
+        self._ent_part_name: ttk.Entry
+        """ttk.Entry - パーツ名入力テキストボックス"""
+        self._ent_serial: ttk.Entry
+        """ttk.Entry - シリアル番号入力テキストボックス"""
+    #endregion
+
+    #region Public Methods
+    def build_ui(self) -> None:
+        """
+        Summary:
+            全5列のセルを構築し、初期値設定および変更通知イベントをバインドします。
+        Description:
+            ハンドル・No・パーツ名・シリアル・削除ボタンの各セルを生成し、
+            確定イベントおよび初期データの保存値を反映します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.cell_frames.clear()
+        self._stripe_labels.clear()
+        self._readonly_widgets.clear()
+
+        for col_idx in range(len(self._part_grid.INITIAL_COL_WIDTHS)):
+            frm_cell: ttk.Frame = self._create_cell_frame()
+
+            if col_idx == self._part_grid.COL_HANDLE:
+                self._create_handle_cell(frm_cell)
+            elif col_idx == self._part_grid.COL_NO:
+                self._create_no_cell(frm_cell)
+            elif col_idx == self._part_grid.COL_PART_NAME:
+                self._ent_part_name = self._create_entry_cell(frm_cell)
+            elif col_idx == self._part_grid.COL_SERIAL:
+                self._ent_serial = self._create_entry_cell(frm_cell)
+            elif col_idx == self._part_grid.COL_DELETE:
+                self._create_delete_cell(frm_cell)
+
+        for ent_widget, key in (
+            (self._ent_part_name, "part_name"),
+            (self._ent_serial, "serial_number"),
+        ):
+            ent_widget.bind("<FocusOut>", self._grid_component.notify_change, add="+")
+            ent_widget.bind("<Return>", self._grid_component.notify_change, add="+")
+            initial_val: str = str(self._initial_data.get(key, "")).strip()
+            if initial_val:
+                ent_widget.insert(0, initial_val)
+
+    def get_data(self) -> dict[str, str]:
+        """
+        Summary:
+            交換予定パーツ行の入力データを取得します。
+        Description:
+            パーツ名・シリアルの各入力値から前後空白を除去して辞書形式で返却します。
+        Args:
+            なし
+        Returns:
+            dict[str, str] - {"part_name", "serial_number"} の辞書。
+        """
+        return {
+            "part_name": str(self._ent_part_name.get()).strip(),
+            "serial_number": str(self._ent_serial.get()).strip(),
+        }
+
+    def clear_values(self) -> None:
+        """
+        Summary:
+            交換予定パーツ行の全入力欄を初期状態へクリアします。
+        Description:
+            パーツ名・シリアルの各入力欄を空文字へ初期化します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._ent_part_name.delete(0, tk.END)
+        self._ent_serial.delete(0, tk.END)
+    #endregion
+
+
+class _FwsTimelineSpareGridBase(
+    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateGridBase
+):
+    """
+    Summary:
+        予備品選択グリッド共通中間基底クラス。
+    Description:
+        FwsViewComponentChatTemplateGridBase を継承し、左ペイン予備品情報プロバイダ（onsite_spare_provider）の保持、
+        背番号候補一覧取得（get_rm_candidates）、背番号による予備品レコード検索（find_spare_record）、
+        および表示中全行の背番号候補最新化（refresh_candidates）を共通提供します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: Any,
         onsite_spare_provider: Callable[[], list[dict[str, str]]],
+        title_text: str,
+        add_button_text: str,
+        allow_empty: bool,
+        show_add_button: bool,
         on_change: Callable[[], None],
-        on_delete: Callable[[_FwsTimelineDraggableBlockBase], None],
-        on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
-        on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
-        on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
         on_bind_select: Callable[[tk.Misc], None],
         **kwargs: Any,
     ) -> None:
@@ -2908,704 +2762,920 @@ class FwsTimelineWorkReplacePartBlock(_FwsTimelinePrepBlockBase):
         Summary:
             コンストラクタ。
         Description:
-            枠付きフレームを初期化し、交換パーツ初期データ辞書・予備品プロバイダ・各種コールバックを保持します。
-            ウィジェットの生成・配置は build_ui() で行います。
+            基底グリッドを指定構成で初期化し、左ペイン予備品情報プロバイダを保持します。
         Args:
-            master: tk.Widget - 親ウィジェット。
-            part_data: dict[str, Any] - 交換パーツ初期情報辞書。
+            parent: Any - 親ウィジェット。
             onsite_spare_provider: Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数。
+            title_text: str - 見出し文字列。
+            add_button_text: str - 下部追加ボタン表示文字列。
+            allow_empty: bool - 0件許容フラグ。
+            show_add_button: bool - 下部追加ボタン表示フラグ。
             on_change: Callable[[], None] - 入力変更通知コールバック。
-            on_delete: Callable[[_FwsTimelineDraggableBlockBase], None] - 削除ボタン押下時コールバック。
-            on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ押下時コールバック。
-            on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ移動時コールバック。
-            on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドロップ時コールバック。
-            on_bind_select: Callable[[tk.Misc], None] - 動的ウィジェットへのカード選択バインド関数。
-            **kwargs: Any - ttk.Frame へ渡す追加引数。
+            on_bind_select: Callable[[tk.Misc], None] - 選択イベント再帰バインド関数。
+            **kwargs: Any - 基底クラスへ渡す追加オプション。
         Returns:
             None - 戻り値なし。
         """
         super().__init__(
-            master,
-            title_prefix="交換パーツ #",
+            parent,
+            title_text=title_text,
+            add_button_text=add_button_text,
+            allow_empty=allow_empty,
+            show_add_button=show_add_button,
             on_change=on_change,
-            on_delete=on_delete,
-            on_drag_press=on_drag_press,
-            on_drag_motion=on_drag_motion,
-            on_drag_release=on_drag_release,
             on_bind_select=on_bind_select,
             **kwargs,
         )
-        self._part_data: dict[str, Any] = dict(part_data)
-        """dict[str, Any] - 交換パーツ別初期データ辞書"""
         self._onsite_spare_provider: Callable[[], list[dict[str, str]]] = onsite_spare_provider
         """Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数"""
-        self.lbl_spare_info: ttk.Label
-        """ttk.Label - 予備品情報見出しラベル"""
-        self.cmb_rm_number: ttk.Combobox
-        """ttk.Combobox - 予備品背番号選択・入力コンボボックス"""
-        self.ent_spare_model_name: FwsTimelinePartEntry
-        """FwsTimelinePartEntry - 予備品型番入力パーツ"""
-        self.ent_spare_serial_number: FwsTimelinePartEntry
-        """FwsTimelinePartEntry - 予備品S/N入力パーツ"""
-        self.lbl_removed_info: ttk.Label
-        """ttk.Label - 抜去品情報見出しラベル"""
-        self.ent_removed_model_name: FwsTimelinePartEntry
-        """FwsTimelinePartEntry - 抜去品型番または品名入力パーツ"""
-        self.ent_removed_serial_number: FwsTimelinePartEntry
-        """FwsTimelinePartEntry - 抜去品S/N入力パーツ"""
-        self.ent_assumed_rm_number: FwsTimelinePartEntry
-        """FwsTimelinePartEntry - 抜去品想定背番号入力パーツ"""
+    #endregion
+
+    #region Public Methods
+    def get_rm_candidates(self) -> list[str]:
+        """
+        Summary:
+            左ペイン予備品情報から重複除去済みの背番号候補一覧を取得します。
+        Description:
+            onsite_spare_provider() の返却リストから rm_number を抽出し、
+            出現順維持・空文字除外・重複除去済みリストを返却します。
+        Args:
+            なし
+        Returns:
+            list[str] - 重複除去済みの背番号候補文字列リスト。
+        """
+        return fws_view_component_chat_template_grid_base.rebuild_unique_candidates(
+            [
+                str(record.get("rm_number", ""))
+                for record in self._onsite_spare_provider()
+                if isinstance(record, Mapping)
+            ]
+        )
+
+    def find_spare_record(self, rm_number: str) -> dict[str, str] | None:
+        """
+        Summary:
+            指定背番号に一致する左ペイン予備品レコードの先頭1件を検索します。
+        Description:
+            rm_number の前後空白を除去し、非空の場合に onsite_spare_provider() を走査して
+            rm_number が完全一致する最初のレコードを返却します。未一致時は None を返却します。
+        Args:
+            rm_number: str - 検索対象の背番号文字列。
+        Returns:
+            dict[str, str] | None - 一致した予備品データ辞書（該当なし時は None）。
+        """
+        rm_key: str = rm_number.strip()
+        if not rm_key:
+            return None
+        for record in self._onsite_spare_provider():
+            if isinstance(record, Mapping) and str(record.get("rm_number", "")).strip() == rm_key:
+                return {
+                    "rm_number": str(record.get("rm_number", "")).strip(),
+                    "model_name": str(record.get("model_name", "")).strip(),
+                    "serial_number": str(record.get("serial_number", "")).strip(),
+                }
+        return None
+
+    def refresh_candidates(self) -> None:
+        """
+        Summary:
+            表示中の全明細行における背番号コンボボックス候補を最新化します。
+        Description:
+            rows 内の各行に対して refresh_candidates() を呼び出します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        for row in self.rows:
+            row.refresh_candidates()
+    #endregion
+
+
+class FwsTimelinePrepSpareGrid(_FwsTimelineSpareGridBase):
+    """
+    Summary:
+        事前準備予備機確認グリッドコンポーネントクラス。
+    Description:
+        _FwsTimelineSpareGridBase を継承し、「・予備機確認」見出し・
+        全6列（ハンドル・No・背番号・型番・シリアル・削除）の明細グリッド
+        （allow_empty=True・追加ボタン表示）を構築し、左ペイン予備品プロバイダ連携を提供します。
+    """
+
+    COL_HANDLE: int = 0
+    """int - 並び替えハンドル列インデックス"""
+    COL_NO: int = 1
+    """int - No列インデックス"""
+    COL_RM: int = 2
+    """int - 背番号列インデックス"""
+    COL_MODEL: int = 3
+    """int - 型番列インデックス"""
+    COL_SERIAL: int = 4
+    """int - シリアル列インデックス"""
+    COL_DELETE: int = 5
+    """int - 削除ボタン列インデックス"""
+    HEADER_TITLES: tuple[str, ...] = ("", "No", "背番号", "型番", "シリアル", "削除")
+    """tuple[str, ...] - 各列のヘッダ表示文字列"""
+    INITIAL_COL_WIDTHS: tuple[int, ...] = (24, 30, 72, 95, 95, 46)
+    """tuple[int, ...] - 各列の初期幅（ピクセル）"""
+    MIN_COL_WIDTHS: tuple[int, ...] = (24, 26, 40, 50, 50, 42)
+    """tuple[int, ...] - 各列の最小幅クランプ値（ピクセル）"""
+    COL_WEIGHTS: tuple[int, ...] = (0, 0, 2, 3, 3, 0)
+    """tuple[int, ...] - 各列の初期伸縮比率（weight）"""
+    CENTER_HEADER_COLS: frozenset[int] = frozenset({COL_NO, COL_DELETE})
+    """frozenset[int] - ヘッダ文字を中央揃えにする列インデックス集合"""
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: Any,
+        onsite_spare_provider: Callable[[], list[dict[str, str]]],
+        on_change: Callable[[], None],
+        on_bind_select: Callable[[tk.Misc], None],
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            見出し「・予備機確認」・行追加ボタン表示・0件許容設定で共通予備品基底グリッドを初期化します。
+        Args:
+            parent: Any - 親ウィジェット。
+            onsite_spare_provider: Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数。
+            on_change: Callable[[], None] - 入力変更通知コールバック。
+            on_bind_select: Callable[[tk.Misc], None] - 選択イベント再帰バインド関数。
+            **kwargs: Any - 基底クラスへ渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(
+            parent,
+            onsite_spare_provider=onsite_spare_provider,
+            title_text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0013_PREP_SPARE_GRID_TITLE
+            ),
+            add_button_text="行追加",
+            allow_empty=True,
+            show_add_button=True,
+            on_change=on_change,
+            on_bind_select=on_bind_select,
+            **kwargs,
+        )
+    #endregion
+
+    #region Private Methods
+    def _create_row_instance(
+        self,
+        item_data: dict[str, Any] | None = None,
+    ) -> FwsTimelinePrepSpareRow:
+        """
+        Summary:
+            事前準備予備機確認用の明細行インスタンスを生成します。
+        Description:
+            FwsTimelinePrepSpareRow を生成して返却します。
+        Args:
+            item_data: dict[str, Any] | None - 初期予備品データ辞書（デフォルト None）。
+        Returns:
+            FwsTimelinePrepSpareRow - 生成された予備品明細行。
+        """
+        return FwsTimelinePrepSpareRow(
+            grid_parent=self._frm_grid,
+            grid_component=self,
+            initial_data=item_data,
+        )
+    #endregion
+
+
+class FwsTimelinePrepSpareRow(
+    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateGridRowBase
+):
+    """
+    Summary:
+        事前準備予備機確認グリッドの1行分明細管理クラス。
+    Description:
+        FwsViewComponentChatTemplateGridRowBase を継承し、全6列セル（ハンドル・No・背番号・型番・シリアル・削除）を
+        構築・制御し、背番号確定時の型番・シリアル自動補完および入力変更通知を行います。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        grid_parent: ttk.Frame,
+        grid_component: FwsTimelinePrepSpareGrid,
+        initial_data: dict[str, Any] | None = None,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            親予備機確認グリッド参照、初期データ辞書、前回確定背番号およびウィジェット参照属性を初期化します。
+            ウィジェット構築は build_ui() で行います。
+        Args:
+            grid_parent: ttk.Frame - セルを grid 配置する親グリッド本体フレーム。
+            grid_component: FwsTimelinePrepSpareGrid - 親予備機確認グリッドコンポーネント。
+            initial_data: dict[str, Any] | None - 初期設定する予備品データ辞書（デフォルト None）。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(
+            grid_parent=grid_parent,
+            grid_component=grid_component,
+            initial_data=initial_data,
+        )
+        self._spare_grid: FwsTimelinePrepSpareGrid = grid_component
+        """FwsTimelinePrepSpareGrid - 親予備機確認グリッドコンポーネント"""
+        self._last_committed_rm: str = ""
+        """str - 前回確定済みの背番号文字列"""
+        self._cmb_rm: ttk.Combobox
+        """ttk.Combobox - 背番号選択・入力コンボボックス"""
+        self._ent_model: ttk.Entry
+        """ttk.Entry - 型番入力テキストボックス"""
+        self._ent_serial: ttk.Entry
+        """ttk.Entry - シリアル番号入力テキストボックス"""
     #endregion
 
     #region Public Methods
     def build_ui(self) -> None:
         """
         Summary:
-            交換パーツ1件分の表示・入力項目を指定順で構築・配置します。
+            全6列のセルを構築し、初期値設定および背番号自動補完・変更通知イベントをバインドします。
         Description:
-            ドラッグ＆削除ヘッダ、「・予備品情報」（背番号・型番・S/N）、
-            および「・抜去品情報」（型番または品名・S/N・想定背番号）を順に配置します。
+            ハンドル・No・背番号Combobox・型番Entry・シリアルEntry・削除ボタンを配置し、
+            確定イベントおよび初期データの保存値を反映します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        self._entries.clear()
-        self._comboboxes.clear()
+        self.cell_frames.clear()
+        self._stripe_labels.clear()
+        self._readonly_widgets.clear()
 
-        self._build_drag_header()
+        for col_idx in range(len(self._spare_grid.INITIAL_COL_WIDTHS)):
+            frm_cell: ttk.Frame = self._create_cell_frame()
 
-        self.lbl_spare_info = ttk.Label(self, text="・予備品情報", anchor=tk.W)
-        self.lbl_spare_info.pack(fill=tk.X, pady=(0, 2))
-        self.cmb_rm_number, self.ent_spare_model_name, self.ent_spare_serial_number = (
-            self._build_spare_fields(
-                onsite_spare_provider=self._onsite_spare_provider,
-                rm_number=str(self._part_data.get("spare_rm_number", "")).strip(),
-                model_name=str(self._part_data.get("spare_model_name", "")).strip(),
-                serial_number=str(self._part_data.get("spare_serial_number", "")).strip(),
-                rm_indent_px=15,
-                model_indent_px=15,
-                serial_indent_px=15,
-                serial_label="S/N:",
-            )
-        )
+            if col_idx == self._spare_grid.COL_HANDLE:
+                self._create_handle_cell(frm_cell)
+            elif col_idx == self._spare_grid.COL_NO:
+                self._create_no_cell(frm_cell)
+            elif col_idx == self._spare_grid.COL_RM:
+                self._cmb_rm = self._create_combobox_cell(
+                    frm_cell,
+                    self._spare_grid.get_rm_candidates,
+                    on_selected=self._on_rm_selected,
+                )
+                self._cmb_rm.bind("<FocusOut>", self._on_rm_commit, add="+")
+                self._cmb_rm.bind("<Return>", self._on_rm_commit, add="+")
+            elif col_idx == self._spare_grid.COL_MODEL:
+                self._ent_model = self._create_entry_cell(frm_cell)
+                self._ent_model.bind("<FocusOut>", self._grid_component.notify_change, add="+")
+                self._ent_model.bind("<Return>", self._grid_component.notify_change, add="+")
+            elif col_idx == self._spare_grid.COL_SERIAL:
+                self._ent_serial = self._create_entry_cell(frm_cell)
+                self._ent_serial.bind("<FocusOut>", self._grid_component.notify_change, add="+")
+                self._ent_serial.bind("<Return>", self._grid_component.notify_change, add="+")
+            elif col_idx == self._spare_grid.COL_DELETE:
+                self._create_delete_cell(frm_cell)
 
-        self.lbl_removed_info = ttk.Label(self, text="・抜去品情報", anchor=tk.W)
-        self.lbl_removed_info.pack(fill=tk.X, pady=(4, 2))
-        self.ent_removed_model_name = self._create_entry(
-            label="型番または品名:",
-            value=str(self._part_data.get("removed_model_name", "")).strip(),
-            indent_px=15,
-        )
-        self.ent_removed_serial_number = self._create_entry(
-            label="S/N:",
-            value=str(self._part_data.get("removed_serial_number", "")).strip(),
-            indent_px=15,
-        )
-        self.ent_assumed_rm_number = self._create_entry(
-            label="想定背番号:",
-            value=str(self._part_data.get("assumed_rm_number", "")).strip(),
-            indent_px=15,
-        )
+        rm_number: str = str(self._initial_data.get("rm_number", "")).strip()
+        model_name: str = str(self._initial_data.get("model_name", "")).strip()
+        serial_number: str = str(self._initial_data.get("serial_number", "")).strip()
+        self._last_committed_rm = rm_number
+        self._cmb_rm.set(rm_number)
+        if model_name:
+            self._ent_model.insert(0, model_name)
+        if serial_number:
+            self._ent_serial.insert(0, serial_number)
 
-    def clear_values(self) -> None:
+    def refresh_candidates(self) -> None:
         """
         Summary:
-            交換パーツブロック内の全6入力値および確定キーを空へクリアします。
+            背番号コンボボックスの候補一覧を最新化します。
         Description:
-            最後の1件削除時に _last_committed_key と予備品・抜去品の全入力項目を空文字へ初期化します。
+            親グリッドから最新の背番号候補リストを取得し、選択肢を更新します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        self._last_committed_key = ""
-        self.cmb_rm_number.set("")
-        self.ent_spare_model_name.set_data("")
-        self.ent_spare_serial_number.set_data("")
-        self.ent_removed_model_name.set_data("")
-        self.ent_removed_serial_number.set_data("")
-        self.ent_assumed_rm_number.set_data("")
+        self._cmb_rm.configure(values=self._spare_grid.get_rm_candidates())
 
     def get_data(self) -> dict[str, str]:
         """
         Summary:
-            交換パーツ1件分の表示・入力データを辞書形式で取得します。
+            予備機行の入力データを取得します。
         Description:
-            予備品情報（背番号・型番・S/N）および抜去品情報（型番または品名・S/N・想定背番号）を
-            辞書化して返却します。
+            背番号・型番・シリアルの各入力値から前後空白を除去して辞書形式で返却します。
         Args:
             なし
         Returns:
-            dict[str, str] - 交換パーツ情報辞書。
+            dict[str, str] - 予備品データ辞書（rm_number, model_name, serial_number）。
         """
         return {
-            "spare_rm_number": str(self.cmb_rm_number.get()).strip(),
-            "spare_model_name": self.ent_spare_model_name.get_data(),
-            "spare_serial_number": self.ent_spare_serial_number.get_data(),
-            "removed_model_name": self.ent_removed_model_name.get_data(),
-            "removed_serial_number": self.ent_removed_serial_number.get_data(),
-            "assumed_rm_number": self.ent_assumed_rm_number.get_data(),
+            "rm_number": str(self._cmb_rm.get()).strip(),
+            "model_name": str(self._ent_model.get()).strip(),
+            "serial_number": str(self._ent_serial.get()).strip(),
         }
 
-    def set_disabled(self, is_disabled: bool) -> None:
+    def clear_values(self) -> None:
         """
         Summary:
-            ブロック内の全入力項目・見出しラベル・ヘッダ操作の活性/非活性を切り替えます。
+            予備機行の全入力欄をクリアし候補一覧を復元します。
         Description:
-            基底クラスの set_disabled() によるエントリー・コンボ・ヘッダ切替に加え、
-            予備品情報・抜去品情報の見出しラベル state を更新してテーマを適用します。
+            確定済み背番号・背番号Combobox・型番Entry・シリアルEntryを空にし、候補一覧を再適用します。
         Args:
-            is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
+            なし
         Returns:
             None - 戻り値なし。
         """
-        super().set_disabled(is_disabled)
-        state_val: str = "disabled" if self._is_disabled else "normal"
-        self.lbl_spare_info.configure(state=state_val)
-        self.lbl_removed_info.configure(state=state_val)
-        fws_util_lib_style.apply_widget_theme(self)
+        self._last_committed_rm = ""
+        self._cmb_rm.set("")
+        self._ent_model.delete(0, tk.END)
+        self._ent_serial.delete(0, tk.END)
+        self.refresh_candidates()
     #endregion
 
     #region Private Methods
-    def _format_block_title(self, index: int) -> str:
+    def _on_rm_selected(self) -> None:
         """
         Summary:
-            0始まり連番に対応する交換パーツブロック見出し文字列（交換パーツ #1〜）を整形します。
+            背番号コンボボックス選択時に強制補完モードで確定処理を実行します。
         Description:
-            "交換パーツ #" と 1始まり番号を連結した文字列を返却します。
+            同一値再選択時にも型番・シリアルを自動補完できるよう force_autocomplete=True で処理します。
         Args:
-            index: int - 0始まりブロック連番。
+            なし
         Returns:
-            str - 整形済み交換パーツ見出し文字列。
+            None - 戻り値なし。
         """
-        return f"{self._title_prefix}{index + 1}"
+        self._commit_rm(force_autocomplete=True)
+
+    def _on_rm_commit(self, _event: Any = None) -> None:
+        """
+        Summary:
+            背番号コンボボックスの FocusOut / Return 時に確定処理を実行します。
+        Description:
+            未変更時の無動作判定を有効にするため force_autocomplete=False で処理します。
+        Args:
+            _event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._commit_rm(force_autocomplete=False)
+
+    def _commit_rm(self, force_autocomplete: bool) -> None:
+        """
+        Summary:
+            背番号確定時の型番・シリアル自動補完および変更通知を行います。
+        Description:
+            force_autocomplete が False かつ前回確定値と同一の場合は何もしません。
+            一致レコードがある場合は型番・シリアルを自動補完し、未一致時は既存値を非破壊保持したまま
+            notify_change() を呼び出します。
+        Args:
+            force_autocomplete: bool - 同一値再選択時にも補完を実行する場合は True。
+        Returns:
+            None - 戻り値なし。
+        """
+        rm_number: str = str(self._cmb_rm.get()).strip()
+        if not force_autocomplete and rm_number == self._last_committed_rm:
+            return
+        self._last_committed_rm = rm_number
+
+        matched_spare: dict[str, str] | None = self._spare_grid.find_spare_record(rm_number)
+        if matched_spare is not None:
+            self._ent_model.delete(0, tk.END)
+            if matched_spare["model_name"]:
+                self._ent_model.insert(0, matched_spare["model_name"])
+            self._ent_serial.delete(0, tk.END)
+            if matched_spare["serial_number"]:
+                self._ent_serial.insert(0, matched_spare["serial_number"])
+        self._grid_component.notify_change()
     #endregion
 
 
-class FwsTimelinePartLedCheckDeviceList(FwsTimelinePartBlockList):
+class FwsTimelineLedCheckDeviceGrid(_FwsTimelineDeviceGridBase):
     """
     Summary:
-        事前LED確認箇所ブロックリストパーツクラス。
+        事前LED確認箇所対象機器グリッドコンポーネントクラス（第1階層）。
     Description:
-        FwsTimelinePartBlockList を継承し、初期空1ブロック補完・D&D並び替え・行追加/削除・
-        左ペイン機器プロバイダ連携を備えた FwsTimelineLedCheckDeviceBlock 群の構築・状態管理を行います。
+        _FwsTimelineDeviceGridBase を継承し、全6列（ハンドル・No・詳細・ホスト名・機種名・削除）の
+        グリッドを構築します（見出しなし・行追加ボタン表示・allow_empty=False）。
+        左ペイン機器プロバイダ連携、チェックシートパス解決、フォルダ・ファイル起動、およびテーマ更新を提供します。
     """
+
+    COL_HANDLE: int = 0
+    """int - 並び替えハンドル列インデックス"""
+    COL_NO: int = 1
+    """int - No列インデックス"""
+    COL_DETAIL: int = 2
+    """int - 詳細展開トグル列インデックス"""
+    COL_HOSTNAME: int = 3
+    """int - ホスト名列インデックス"""
+    COL_MODEL: int = 4
+    """int - 機種名列インデックス"""
+    COL_DELETE: int = 5
+    """int - 削除ボタン列インデックス"""
+    HEADER_TITLES: tuple[str, ...] = ("", "No", "詳細", "ホスト名", "機種名", "削除")
+    """tuple[str, ...] - 各列のヘッダ表示文字列"""
+    INITIAL_COL_WIDTHS: tuple[int, ...] = (24, 30, 44, 120, 120, 46)
+    """tuple[int, ...] - 各列の初期幅（ピクセル）"""
+    MIN_COL_WIDTHS: tuple[int, ...] = (24, 26, 40, 60, 60, 42)
+    """tuple[int, ...] - 各列の最小幅クランプ値（ピクセル）"""
+    COL_WEIGHTS: tuple[int, ...] = (0, 0, 0, 1, 1, 0)
+    """tuple[int, ...] - 各列の初期伸縮比率（weight）"""
+    CENTER_HEADER_COLS: frozenset[int] = frozenset({COL_NO, COL_DETAIL, COL_DELETE})
+    """frozenset[int] - ヘッダ文字を中央揃えにする列インデックス集合"""
 
     #region Constructor
     def __init__(
         self,
-        master: tk.Widget,
+        parent: Any,
         device_provider: Callable[[], list[dict[str, Any]]],
-        on_change: Callable[[], None],
-        on_bind_select: Callable[[tk.Misc], None],
         on_folder_click: Callable[[list[str], str, str], None],
         on_file_double_click: Callable[[str], None],
         checksheet_path_resolver: Callable[[str], str],
+        on_change: Callable[[], None],
+        on_bind_select: Callable[[tk.Misc], None],
         **kwargs: Any,
     ) -> None:
         """
         Summary:
             コンストラクタ。
         Description:
-            機器情報プロバイダ、フォルダ・ファイル起動コールバック、および機種名から
-            チェックシートパスを解決する関数を保持します。
+            共通機器グリッド基底クラスを初期化し、チェックシートフォルダ・ファイル起動コールバック、
+            およびパス解決関数を保持します。
         Args:
-            master: tk.Widget - 親ウィジェット。
+            parent: Any - 親ウィジェット。
             device_provider: Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数。
-            on_change: Callable[[], None] - 入力変更通知コールバック。
-            on_bind_select: Callable[[tk.Misc], None] - 生成ブロックへの選択イベント再帰バインド関数。
             on_folder_click: Callable[[list[str], str, str], None] - フォルダリンククリック時コールバック。
             on_file_double_click: Callable[[str], None] - ファイルダブルクリック時コールバック。
             checksheet_path_resolver: Callable[[str], str] - 機種名からチェックシートフォルダパスを解決する関数。
-            **kwargs: Any - ttk.Frame へ渡す追加引数。
+            on_change: Callable[[], None] - 入力変更通知コールバック。
+            on_bind_select: Callable[[tk.Misc], None] - 選択イベント再帰バインド関数。
+            **kwargs: Any - 基底クラスへ渡す追加オプション。
         Returns:
             None - 戻り値なし。
         """
-        self._device_provider: Callable[[], list[dict[str, Any]]] = device_provider
-        """Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数"""
+        super().__init__(
+            parent,
+            device_provider=device_provider,
+            on_change=on_change,
+            on_bind_select=on_bind_select,
+            **kwargs,
+        )
         self._on_folder_click: Callable[[list[str], str, str], None] = on_folder_click
         """Callable[[list[str], str, str], None] - チェックシートフォルダクリック時コールバック"""
         self._on_file_double_click: Callable[[str], None] = on_file_double_click
         """Callable[[str], None] - チェックシートファイルダブルクリック時コールバック"""
         self._checksheet_path_resolver: Callable[[str], str] = checksheet_path_resolver
         """Callable[[str], str] - 機種名からのチェックシートパス解決関数"""
-        super().__init__(master, on_change=on_change, on_bind_select=on_bind_select, **kwargs)
     #endregion
 
     #region Public Methods
+    def resolve_checksheet_path(self, model_name: str) -> str:
+        """
+        Summary:
+            機種名に対応するチェックシートフォルダパスを解決します。
+        Description:
+            model_name の前後空白を除去し、非空の場合は checksheet_path_resolver で解決した文字列、
+            空文字の場合は空文字列を返却します。
+        Args:
+            model_name: str - 検索対象の機種名。
+        Returns:
+            str - 解決されたチェックシートフォルダパス文字列。
+        """
+        trimmed_model: str = model_name.strip()
+        return self._checksheet_path_resolver(trimmed_model) if trimmed_model else ""
+
+    def open_checksheet_folder(self, folder_path: str) -> None:
+        """
+        Summary:
+            チェックシートフォルダクリック時のフォルダ起動処理を呼び出します。
+        Description:
+            on_folder_click コールバックへ対象フォルダパスと複数候補選択ダイアログ文言を渡します。
+        Args:
+            folder_path: str - 開く対象のチェックシートフォルダパス。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._on_folder_click(
+            [folder_path],
+            fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0013_LED_CHECKSHEET_DIALOG_TITLE
+            ),
+            fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0013_LED_CHECKSHEET_DIALOG_MSG
+            ),
+        )
+
+    def open_checksheet_file(self, file_path: str) -> None:
+        """
+        Summary:
+            チェックシートファイルダブルクリック時のファイル起動処理を呼び出します。
+        Description:
+            on_file_double_click コールバックへ実ファイルパスを渡して起動します。
+        Args:
+            file_path: str - 起動対象のファイルパス。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._on_file_double_click(file_path)
+
     def refresh_candidates(self) -> None:
         """
         Summary:
-            全ブロックのホスト名候補一覧およびチェックシートリンク・ファイル一覧を最新化します。
+            表示中の全機器行のホスト名候補およびチェックシート表示を最新化します。
         Description:
-            基底クラスの refresh_candidates() でホスト名コンボ候補を更新した上で、
-            refresh_checksheets() を呼び出してチェックシート表示を同期します。
+            各行に対して refresh_candidates() および refresh_checksheet() を呼び出します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        super().refresh_candidates()
-        self.refresh_checksheets()
-
-    def refresh_checksheets(self) -> None:
-        """
-        Summary:
-            生成済み全ブロックのチェックシートリンクおよびファイル一覧を再取得・更新します。
-        Description:
-            配下の各 FwsTimelineLedCheckDeviceBlock に対して refresh_checksheet() を呼び出します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        for block in self.blocks:
-            if isinstance(block, FwsTimelineLedCheckDeviceBlock):
-                block.refresh_checksheet()
-        fws_util_lib_style.apply_widget_theme(self)
+        for row in self.rows:
+            row.refresh_candidates()
+            row.refresh_checksheet()
     #endregion
 
     #region Private Methods
-    def _create_block(self, item_data: dict[str, Any]) -> FwsTimelineLedCheckDeviceBlock:
+    def _create_row_instance(
+        self,
+        item_data: dict[str, Any] | None = None,
+    ) -> FwsTimelineLedCheckDeviceRow:
         """
         Summary:
-            対象機器データ辞書から FwsTimelineLedCheckDeviceBlock を生成します。
+            LED確認箇所対象機器用の明細行インスタンスを生成します。
         Description:
-            機器プロバイダ、削除・D&D・選択バインド・フォルダ/ファイル起動コールバック、および
-            チェックシートパス解決関数を引き継いで FwsTimelineLedCheckDeviceBlock を生成します。
+            FwsTimelineLedCheckDeviceRow を生成して返却します。
         Args:
-            item_data: dict[str, Any] - ホスト名・機種名・チェックシートパス・LED明細行リストを含む辞書。
+            item_data: dict[str, Any] | None - 初期機器データ辞書（デフォルト None）。
         Returns:
-            FwsTimelineLedCheckDeviceBlock - 生成されたLED確認箇所ブロック。
+            FwsTimelineLedCheckDeviceRow - 生成されたLED確認対象機器明細行。
         """
-        return FwsTimelineLedCheckDeviceBlock(
-            self.frm_blocks,
-            device_data=item_data,
-            device_provider=self._device_provider,
-            on_change=self.on_change,
-            on_delete=self.delete_block,
-            on_drag_press=self.on_block_drag_press,
-            on_drag_motion=self.on_block_drag_motion,
-            on_drag_release=self.on_block_drag_release,
-            on_bind_select=self._on_bind_select,
-            on_folder_click=self._on_folder_click,
-            on_file_double_click=self._on_file_double_click,
-            checksheet_path_resolver=self._checksheet_path_resolver,
+        return FwsTimelineLedCheckDeviceRow(
+            grid_parent=self._frm_grid,
+            grid_component=self,
+            initial_data=item_data,
         )
     #endregion
 
 
-class FwsTimelineLedCheckDeviceBlock(_FwsTimelinePrepBlockBase):
+class FwsTimelineLedCheckDeviceRow(
+    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateGridRowBase
+):
     """
     Summary:
-        事前LED確認対象機器1台分のLED確認箇所ブロッククラス。
+        LED確認箇所対象機器グリッドの1行分明細および配下チェックシート・LED明細子グリッド管理クラス。
     Description:
-        _FwsTimelinePrepBlockBase を継承し、D&D・削除ヘッダ、ホスト名Combobox（自動補完・任意入力対応）、
-        機種名（活性・手編集時チェックシート再解決）、インデント付きのチェックシートハイパーリンク、
-        3行表示スクロール可能なチェックシートファイル名一覧ウィジェット（指定フォルダ直下のファイル名のみ表示・
-        ダブルクリックでOS標準アプリ起動）、および行追加・削除対応のLED確認明細テーブルを配置・管理します。
+        FwsViewComponentChatTemplateGridRowBase を継承し、メイン6列（ハンドル・No・詳細トグル・ホスト名・機種名・削除）と、
+        初期展開状態の frm_child_row（チェックシートリンク・ファイル名一覧・FwsTimelineLedCheckItemGrid）を構築・制御します。
     """
 
     #region Constructor
     def __init__(
         self,
-        master: tk.Widget,
-        device_data: dict[str, Any],
-        device_provider: Callable[[], list[dict[str, Any]]],
-        on_change: Callable[[], None],
-        on_delete: Callable[[_FwsTimelineDraggableBlockBase], None],
-        on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
-        on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
-        on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None],
-        on_bind_select: Callable[[tk.Misc], None],
-        on_folder_click: Callable[[list[str], str, str], None],
-        on_file_double_click: Callable[[str], None],
-        checksheet_path_resolver: Callable[[str], str],
-        **kwargs: Any,
+        grid_parent: ttk.Frame,
+        grid_component: FwsTimelineLedCheckDeviceGrid,
+        initial_data: dict[str, Any] | None = None,
     ) -> None:
         """
         Summary:
             コンストラクタ。
         Description:
-            枠付きフレームを初期化し、対象機器初期データ・機器プロバイダ・削除/D&D/起動各種コールバック
-            およびパス解決関数を保持します。
+            初期展開フラグを True へ設定し、親グリッド参照・非活性状態・チェックシート状態・
+            各ウィジェット参照属性を初期化します。ウィジェット構築は build_ui() で行います。
         Args:
-            master: tk.Widget - 親ウィジェット。
-            device_data: dict[str, Any] - ホスト名・機種名・チェックシートパス・LED明細行データを含む辞書。
-            device_provider: Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数。
-            on_change: Callable[[], None] - 入力変更通知コールバック。
-            on_delete: Callable[[_FwsTimelineDraggableBlockBase], None] - 削除ボタン押下時コールバック。
-            on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ押下時コールバック。
-            on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ移動時コールバック。
-            on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドロップ時コールバック。
-            on_bind_select: Callable[[tk.Misc], None] - 動的追加行への選択イベント再帰バインド関数。
-            on_folder_click: Callable[[list[str], str, str], None] - フォルダリンククリック時コールバック。
-            on_file_double_click: Callable[[str], None] - ファイルダブルクリック時コールバック。
-            checksheet_path_resolver: Callable[[str], str] - 機種名からチェックシートパスを解決する関数。
-            **kwargs: Any - ttk.Frame へ渡す追加引数。
+            grid_parent: ttk.Frame - セルを grid 配置する親グリッド本体フレーム。
+            grid_component: FwsTimelineLedCheckDeviceGrid - 親LED確認対象機器グリッド。
+            initial_data: dict[str, Any] | None - 初期機器データ辞書（デフォルト None）。
         Returns:
             None - 戻り値なし。
         """
         super().__init__(
-            master,
-            title_prefix="LED対象機器",
-            on_change=on_change,
-            on_delete=on_delete,
-            on_drag_press=on_drag_press,
-            on_drag_motion=on_drag_motion,
-            on_drag_release=on_drag_release,
-            on_bind_select=on_bind_select,
-            **kwargs,
+            grid_parent=grid_parent,
+            grid_component=grid_component,
+            initial_data=initial_data,
         )
-        self._device_data: dict[str, Any] = dict(device_data)
-        """dict[str, Any] - 機器別初期データ辞書"""
-        self._device_provider: Callable[[], list[dict[str, Any]]] = device_provider
-        """Callable[[], list[dict[str, Any]]] - 左ペイン機器情報プロバイダ関数"""
-        self._on_folder_click: Callable[[list[str], str, str], None] = on_folder_click
-        """Callable[[list[str], str, str], None] - フォルダリンククリック時コールバック"""
-        self._on_file_double_click: Callable[[str], None] = on_file_double_click
-        """Callable[[str], None] - ファイルダブルクリック時コールバック"""
-        self._checksheet_path_resolver: Callable[[str], str] = checksheet_path_resolver
-        """Callable[[str], str] - 機種名からのチェックシートパス解決関数"""
+        self._is_expanded = True
+        self._device_grid: FwsTimelineLedCheckDeviceGrid = grid_component
+        """FwsTimelineLedCheckDeviceGrid - 親LED確認対象機器グリッド"""
+        self._is_disabled: bool = False
+        """bool - 行の非活性状態フラグ"""
         self._checksheet_path: str = ""
-        """str - 現在表示・参照中のチェックシートフォルダパス"""
+        """str - 現在参照中のチェックシートフォルダパス"""
+        self._last_committed_hostname: str = ""
+        """str - 前回確定済みのホスト名文字列"""
         self._last_resolved_model_name: str = ""
         """str - 前回チェックシート解決済みの機種名"""
         self._last_committed_model_name: str = ""
         """str - 前回変更通知・確定済みの機種名"""
-        self._led_row_counter: int = 1
-        """int - LED確認明細行グリッド配置用行番号カウンタ"""
-        self._header_labels: list[ttk.Label] = []
-        """list[ttk.Label] - LED確認明細テーブルヘッダラベル群"""
-        self.cmb_hostname: ttk.Combobox
+        self._cmb_hostname: ttk.Combobox
         """ttk.Combobox - ホスト名選択・入力コンボボックス"""
-        self.ent_model_name: FwsTimelinePartEntry
-        """FwsTimelinePartEntry - 機種名入力パーツ"""
-        self.lbl_checksheet: ttk.Label
-        """ttk.Label - チェックシート項目見出しラベル"""
-        self.txt_checksheet: fws_view_component_lib_hyperlink.FwsViewComponentLibHyperlink
+        self._ent_model: ttk.Entry
+        """ttk.Entry - 機種名入力テキストボックス"""
+        self._frm_checksheet: ttk.Frame
+        """ttk.Frame - チェックシートリンク配置フレーム"""
+        self._lbl_checksheet: ttk.Label
+        """ttk.Label - チェックシート見出しラベル"""
+        self._txt_checksheet: fws_view_component_lib_hyperlink.FwsViewComponentLibHyperlink
         """fws_view_component_lib_hyperlink.FwsViewComponentLibHyperlink - チェックシートフォルダハイパーリンク"""
-        self.lst_checksheet_files: fws_view_component_lib_folder_file_list.FwsViewComponentLibFolderFileList
-        """fws_view_component_lib_folder_file_list.FwsViewComponentLibFolderFileList - チェックシートファイル名一覧ウィジェット（3行表示）"""
-        self.frm_led_items: ttk.Frame
-        """ttk.Frame - LED確認明細テーブル配置コンテナフレーム"""
-        self.btn_add_row: ttk.Button
-        """ttk.Button - LED確認明細行追加ボタン"""
-        self.led_rows: list[FwsTimelineLedCheckItemRow] = []
-        """list[FwsTimelineLedCheckItemRow] - LED確認明細行インスタンスリスト"""
+        self._lst_checksheet_files: fws_view_component_lib_folder_file_list.FwsViewComponentLibFolderFileList
+        """fws_view_component_lib_folder_file_list.FwsViewComponentLibFolderFileList - チェックシートファイル一覧ウィジェット"""
+        self._led_item_grid: FwsTimelineLedCheckItemGrid
+        """FwsTimelineLedCheckItemGrid - 配下のLED確認明細子グリッド"""
     #endregion
 
     #region Public Methods
     def build_ui(self) -> None:
         """
         Summary:
-            機器1台分のLED確認箇所UIを構築・配置します。
+            メイン6列および直下の展開用子行（チェックシートリンク・ファイル一覧・LED確認明細子グリッド）を構築します。
         Description:
-            ドラッグ＆削除ヘッダ、ホスト名コンボボックス（活性）、機種名エントリー（活性）、
-            インデント付きのチェックシートハイパーリンク、3行高さのスクロール可能なフォルダ内ファイル名一覧ウィジェット、
-            および行追加＋開始No/終了No/LED名称/状態明細テーブルを順に配置し、初期明細行を設定します。
+            詳細トグルボタンを初期展開「▼」で生成し、ホスト名・機種名の連動イベントを接続した上で、
+            frm_child_row 内にチェックシートパスリンク・ファイル一覧および FwsTimelineLedCheckItemGrid をマウントし、
+            初期データの値を復元します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        self._entries.clear()
-        self._comboboxes.clear()
-        self.led_rows.clear()
-        self._header_labels.clear()
-        self._led_row_counter = 1
+        self.cell_frames.clear()
+        self._stripe_labels.clear()
+        self._readonly_widgets.clear()
 
-        self._build_drag_header()
+        for col_idx in range(len(self._device_grid.INITIAL_COL_WIDTHS)):
+            frm_cell: ttk.Frame = self._create_cell_frame()
 
-        initial_hostname: str = str(self._device_data.get("hostname", "")).strip()
-        model_name: str = str(self._device_data.get("model_name", "")).strip()
-        self._last_committed_key = initial_hostname
-        self._last_resolved_model_name = model_name
-        self._last_committed_model_name = model_name
+            if col_idx == self._device_grid.COL_HANDLE:
+                self._create_handle_cell(frm_cell)
+            elif col_idx == self._device_grid.COL_NO:
+                self._create_no_cell(frm_cell)
+            elif col_idx == self._device_grid.COL_DETAIL:
+                btn_expand: ttk.Button = self._create_toggle_button_cell(
+                    frm_cell,
+                    command=self._toggle_child_grid,
+                )
+                btn_expand.configure(text="▼")
+            elif col_idx == self._device_grid.COL_HOSTNAME:
+                self._cmb_hostname = self._create_combobox_cell(
+                    frm_cell,
+                    self._device_grid.get_hostname_candidates,
+                    on_selected=self._on_hostname_selected,
+                )
+                self._cmb_hostname.bind("<FocusOut>", self._on_hostname_commit, add="+")
+                self._cmb_hostname.bind("<Return>", self._on_hostname_commit, add="+")
+            elif col_idx == self._device_grid.COL_MODEL:
+                self._ent_model = self._create_entry_cell(frm_cell)
+                self._ent_model.bind("<KeyRelease>", self._on_model_key_release, add="+")
+                self._ent_model.bind("<FocusOut>", self._on_model_commit, add="+")
+                self._ent_model.bind("<Return>", self._on_model_commit, add="+")
+            elif col_idx == self._device_grid.COL_DELETE:
+                self._create_delete_cell(frm_cell)
 
-        self.cmb_hostname = self._create_combo(
-            label="ホスト名:",
-            value=initial_hostname,
-            candidates_getter=self._get_hostname_candidates,
-            on_commit=self._on_hostname_committed,
-            indent_px=0,
+        self.frm_child_row = ttk.Frame(
+            self._grid_parent,
+            style="TargetDeviceGridCellEven.TFrame",
         )
-        self.ent_model_name = self._create_entry(
-            label="機種名:",
-            value=model_name,
-            indent_px=0,
-            on_change=self._on_model_name_commit,
+        self._frm_checksheet = ttk.Frame(
+            self.frm_child_row,
+            style="TargetDeviceGridCellEven.TFrame",
         )
-        self.ent_model_name.ent_input.bind("<Return>", self._on_model_name_commit)
-        self.ent_model_name.ent_input.bind("<KeyRelease>", self._on_model_name_key_release)
+        self._frm_checksheet.pack(fill=tk.X, expand=True, padx=(6, 6), pady=(4, 2))
+        self._frm_checksheet.columnconfigure(1, weight=1)
 
-        # チェックシートフォルダハイパーリンク行（一段インデント）
-        frm_checksheet: ttk.Frame = ttk.Frame(self)
-        frm_checksheet.pack(fill=tk.X, expand=True, padx=(15, 0), pady=(0, 2))
-        frm_checksheet.columnconfigure(1, weight=1)
-        self.lbl_checksheet = ttk.Label(frm_checksheet, text="チェックシート:", anchor=tk.W)
-        self.lbl_checksheet.grid(row=0, column=0, sticky="nw", padx=(0, 2))
-        self.txt_checksheet = fws_view_component_lib_hyperlink.FwsViewComponentLibHyperlink(
-            frm_checksheet,
+        self._lbl_checksheet = ttk.Label(
+            self._frm_checksheet,
+            text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0013_LED_CHECKSHEET_LABEL
+            ),
+            style="TargetDeviceGridCellEven.TLabel",
+            anchor=tk.W,
+        )
+        self._lbl_checksheet.grid(row=0, column=0, sticky=tk.NW, padx=(0, 4))
+        self._stripe_labels.append(self._lbl_checksheet)
+
+        self._txt_checksheet = fws_view_component_lib_hyperlink.FwsViewComponentLibHyperlink(
+            self._frm_checksheet,
             width=1,
         )
-        self.txt_checksheet.set_callbacks(self._on_checksheet_link_click)
-        self.txt_checksheet.grid(row=0, column=1, sticky="ew")
+        self._txt_checksheet.set_callbacks(self._on_checksheet_link_click)
+        self._txt_checksheet.grid(row=0, column=1, sticky=tk.EW)
 
-        # ファイル名一覧ウィジェット（3行表示、指定フォルダ直下ファイルのみ）
-        frm_files: ttk.Frame = ttk.Frame(self)
-        frm_files.pack(fill=tk.X, expand=True, padx=(15, 0), pady=(0, 4))
-        self.lst_checksheet_files = fws_view_component_lib_folder_file_list.FwsViewComponentLibFolderFileList(
-            frm_files,
-            height=3,
-            on_file_double_click=self._on_file_double_click,
+        self._lst_checksheet_files = (
+            fws_view_component_lib_folder_file_list.FwsViewComponentLibFolderFileList(
+                self.frm_child_row,
+                height=3,
+                on_file_double_click=self._device_grid.open_checksheet_file,
+            )
         )
-        self.lst_checksheet_files.pack(fill=tk.X, expand=True)
+        self._lst_checksheet_files.pack(fill=tk.X, expand=True, padx=(6, 6), pady=(0, 4))
 
-        # チェックシートパス解決およびファイル一覧反映
-        saved_path: str = str(self._device_data.get("checksheet_path", "")).strip()
+        raw_rows: Any = self._initial_data.get("led_rows")
+        led_rows: list[dict[str, Any]] = (
+            [dict(item) for item in raw_rows if isinstance(item, dict)]
+            if isinstance(raw_rows, list)
+            else []
+        )
+        self._led_item_grid = FwsTimelineLedCheckItemGrid(
+            self.frm_child_row,
+            on_change=self._grid_component.notify_change,
+            on_bind_select=self._device_grid.bind_select_target,
+            on_geometry_change=self._device_grid.sync_geometry,
+        )
+        self._mount_child_grid(self._led_item_grid, initial_data=led_rows)
+
+        initial_hostname: str = str(self._initial_data.get("hostname", "")).strip()
+        model_name: str = str(self._initial_data.get("model_name", "")).strip()
+        self._last_committed_hostname = initial_hostname
+        self._last_resolved_model_name = model_name
+        self._last_committed_model_name = model_name
+        self._cmb_hostname.set(initial_hostname)
+        if model_name:
+            self._ent_model.insert(0, model_name)
+
+        saved_path: str = str(self._initial_data.get("checksheet_path", "")).strip()
         if not saved_path and model_name:
-            saved_path = self._checksheet_path_resolver(model_name)
+            saved_path = self._device_grid.resolve_checksheet_path(model_name)
         self._apply_checksheet_path(saved_path)
 
-        # LED確認明細テーブル（一段インデント）
-        self.frm_led_items = ttk.Frame(self)
-        self.frm_led_items.pack(fill=tk.X, expand=True, padx=(15, 0), pady=(2, 0))
-        self.frm_led_items.columnconfigure(0, weight=0)
-        self.frm_led_items.columnconfigure(1, weight=0)
-        self.frm_led_items.columnconfigure(2, weight=0)
-        self.frm_led_items.columnconfigure(3, weight=0)
-        self.frm_led_items.columnconfigure(4, weight=1)
-        self.frm_led_items.columnconfigure(5, weight=1)
-        self.frm_led_items.columnconfigure(6, weight=0)
-
-        self.btn_add_row = ttk.Button(
-            self.frm_led_items,
-            text="行追加",
-            width=7,
-            command=self._on_add_led_row_click,
-        )
-        self.btn_add_row.grid(row=0, column=0, sticky="w", padx=(0, 4), pady=(0, 2))
-
-        header_specs: tuple[tuple[int, str, str, int], ...] = (
-            (1, "開始No", "w", 0),
-            (3, "終了No", "w", 0),
-            (4, "LED名称", "ew", 0),
-            (5, "状態", "ew", 0),
-            (6, "操作", "ew", 6),
-        )
-        for col_idx, title, sticky_val, lbl_width in header_specs:
-            lbl_kwargs: dict[str, Any] = {
-                "text": title,
-                "anchor": tk.CENTER if col_idx == 6 else tk.W,
-            }
-            if lbl_width > 0:
-                lbl_kwargs["width"] = lbl_width
-            lbl_hdr: ttk.Label = ttk.Label(self.frm_led_items, **lbl_kwargs)
-            lbl_hdr.grid(row=0, column=col_idx, sticky=sticky_val, padx=2, pady=(0, 2))
-            self._header_labels.append(lbl_hdr)
-
-        raw_rows: Any = self._device_data.get("led_rows")
-        if isinstance(raw_rows, list):
-            for row_data in raw_rows:
-                if isinstance(row_data, dict):
-                    self.add_led_row(
-                        start_no=str(row_data.get("start_no", "")).strip(),
-                        end_no=str(row_data.get("end_no", "")).strip(),
-                        led_name=str(row_data.get("led_name", "")).strip(),
-                        led_status=str(row_data.get("led_status", "")).strip(),
-                        notify=False,
-                    )
-        if not self.led_rows:
-            self.add_led_row(notify=False)
-
-    def clear_values(self) -> None:
+    def refresh_theme(self) -> None:
         """
         Summary:
-            LED確認箇所ブロック内の全入力値・チェックシート表示をクリアし、明細行を空の1行へリセットします。
+            行内セル・子グリッドおよび展開用チェックシート部品へ現在テーマ配色を同期します。
         Description:
-            ホスト名コンボ・機種名エントリー・チェックシートリンクおよびファイル一覧を空へクリアし、
-            既存のLED確認明細行を破棄した上で空の1行を再配置します。
+            基底クラスのテーマ更新の後、二重適用を避けるためチェックシートフレームと
+            ファイル一覧ウィジェットのみに対して apply_widget_theme() を適用します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        self._last_committed_key = ""
-        self._last_resolved_model_name = ""
-        self._last_committed_model_name = ""
-        self.cmb_hostname.set("")
-        self.ent_model_name.set_data("")
-        self._apply_checksheet_path("")
-        for row in list(self.led_rows):
-            row.delete(notify=False)
-        self._led_row_counter = 1
-        self.add_led_row(notify=False)
-
-    def add_led_row(
-        self,
-        start_no: str = "",
-        end_no: str = "",
-        led_name: str = "",
-        led_status: str = "",
-        notify: bool = True,
-    ) -> FwsTimelineLedCheckItemRow:
-        """
-        Summary:
-            LED確認明細行を1行追加します。
-        Description:
-            開始No〜終了No・LED名称・状態・削除ボタンの1行を生成配置し、
-            選択イベント再帰バインド、非活性状態同期、およびテーマ再適用を行います。
-        Args:
-            start_no: str - 初期開始No（デフォルト ""）。
-            end_no: str - 初期終了No（デフォルト ""）。
-            led_name: str - 初期LED名称（デフォルト ""）。
-            led_status: str - 初期状態文字列（デフォルト ""）。
-            notify: bool - 追加後に変更通知を発火する場合は True（デフォルト True）。
-        Returns:
-            FwsTimelineLedCheckItemRow - 追加された明細行インスタンス。
-        """
-        row: FwsTimelineLedCheckItemRow = FwsTimelineLedCheckItemRow(
-            block=self,
-            current_row=self._led_row_counter,
-            start_no=start_no,
-            end_no=end_no,
-            led_name=led_name,
-            led_status=led_status,
-        )
-        row.build_ui()
-        self._led_row_counter += 1
-        self.led_rows.append(row)
-        self._on_bind_select(self.frm_led_items)
-        if self._is_disabled:
-            row.set_disabled(True)
-        fws_util_lib_style.apply_widget_theme(self)
-        if notify:
-            self.on_change()
-        return row
+        super().refresh_theme()
+        fws_util_lib_style.apply_widget_theme(self._frm_checksheet)
+        fws_util_lib_style.apply_widget_theme(self._lst_checksheet_files)
 
     def refresh_checksheet(self) -> None:
         """
         Summary:
-            機種名からチェックシートフォルダパスとファイル一覧を再解決して画面へ反映します。
+            機種名からチェックシートフォルダパスおよびファイル一覧を再解決して反映します。
         Description:
-            現在の機種名が空文字の場合は _apply_checksheet_path("") でリンクとファイル一覧をクリアし、
-            非空の場合は checksheet_path_resolver で解決したパスを適用します。
+            現在の機種名入力値を取得し、resolve_checksheet_path() の解決結果を
+            ハイパーリンクおよびファイル一覧ウィジェットへ適用します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        model_name: str = self.ent_model_name.get_data()
+        model_name: str = str(self._ent_model.get()).strip()
         self._last_resolved_model_name = model_name
-        target_path: str = self._checksheet_path_resolver(model_name) if model_name else ""
+        target_path: str = self._device_grid.resolve_checksheet_path(model_name)
         self._apply_checksheet_path(target_path)
+
+    def refresh_candidates(self) -> None:
+        """
+        Summary:
+            ホスト名コンボボックスの候補一覧を最新化します。
+        Description:
+            親グリッドから最新のホスト名候補リストを取得し、選択肢を更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._cmb_hostname.configure(values=self._device_grid.get_hostname_candidates())
 
     def get_data(self) -> dict[str, Any]:
         """
         Summary:
-            ブロック内の表示・入力情報および全LED確認明細行データを辞書形式で取得します。
+            対象機器の入力情報および配下LED確認明細行データを取得します。
         Description:
-            hostname、model_name、checksheet_path、および led_rows（各明細行データ辞書配列）を返却します。
+            hostname、model_name、checksheet_path、および led_rows（子グリッド get_data() 結果）を返却します。
         Args:
             なし
         Returns:
-            dict[str, Any] - LED確認箇所ブロックのデータ辞書。
+            dict[str, Any] - LED確認対象機器データ辞書。
         """
         return {
-            "hostname": str(self.cmb_hostname.get()).strip(),
-            "model_name": self.ent_model_name.get_data(),
+            "hostname": str(self._cmb_hostname.get()).strip(),
+            "model_name": str(self._ent_model.get()).strip(),
             "checksheet_path": self._checksheet_path,
-            "led_rows": [row.get_data() for row in self.led_rows],
+            "led_rows": self._led_item_grid.get_data(),
         }
 
-    def set_disabled(self, is_disabled: bool) -> None:
+    def clear_values(self) -> None:
         """
         Summary:
-            ブロック内の全ウィジェット・ヘッダ操作・チェックシート操作・明細行の活性/非活性を切り替えます。
+            対象機器の全入力値・チェックシート表示および配下LED明細子グリッドを初期化します。
         Description:
-            基底クラスによるコンボボックス・エントリー・ヘッダ（ハンドル/タイトル/削除ボタン）の切替に加え、
-            チェックシート見出しラベル・ファイル名一覧・行追加ボタン・テーブルヘッダ・全LED確認明細行の
-            state を更新します。ハイパーリンク内部テキストの常時 disabled は保護します。
+            ホスト名・機種名・チェックシート表示をクリアし、配下子グリッドを空1行状態へリセットした上で
+            ホスト名候補一覧を復元します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._last_committed_hostname = ""
+        self._last_resolved_model_name = ""
+        self._last_committed_model_name = ""
+        self._cmb_hostname.set("")
+        self._ent_model.delete(0, tk.END)
+        self._apply_checksheet_path("")
+        self._led_item_grid.clear_rows()
+        self.refresh_candidates()
+    #endregion
+
+    #region Private Methods
+    def _apply_extra_row_style(self, is_even: bool) -> None:
+        """
+        Summary:
+            チェックシートリンク配置フレームのスタイルを行の偶数/奇数ストライプへ同期します。
+        Description:
+            偶数行・奇数行に応じて TargetDeviceGridCellEven.TFrame または Odd.TFrame を適用します。
+        Args:
+            is_even: bool - 偶数インデックス行の場合は True。
+        Returns:
+            None - 戻り値なし。
+        """
+        frame_style: str = (
+            "TargetDeviceGridCellEven.TFrame"
+            if is_even
+            else "TargetDeviceGridCellOdd.TFrame"
+        )
+        self._frm_checksheet.configure(style=frame_style)
+
+    def _apply_extra_disabled_state(self, is_disabled: bool) -> None:
+        """
+        Summary:
+            展開用チェックシート領域の活性/非活性状態を同期します。
+        Description:
+            チェックシート見出しラベルおよびファイル一覧ウィジェットの状態を切り替え、
+            ハイパーリンク内部テキストの常時 disabled 設計を保護したままクリック抑止用フラグを更新します。
         Args:
             is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
         Returns:
             None - 戻り値なし。
         """
-        super().set_disabled(is_disabled)
-        state_val: str = "disabled" if self._is_disabled else "normal"
-        self.lbl_checksheet.configure(state=state_val)
-        self.lst_checksheet_files.set_disabled(self._is_disabled)
-        self.btn_add_row.configure(state=state_val)
-        for lbl_hdr in self._header_labels:
-            lbl_hdr.configure(state=state_val)
-        for row in self.led_rows:
-            row.set_disabled(self._is_disabled)
-        fws_util_lib_style.apply_widget_theme(self)
+        self._is_disabled = bool(is_disabled)
+        self._lbl_checksheet.configure(state="disabled" if self._is_disabled else "normal")
+        self._lst_checksheet_files.set_disabled(self._is_disabled)
 
-    def notify_row_change(self) -> None:
+    def _on_hostname_selected(self) -> None:
         """
         Summary:
-            明細行からの入力変更・削除通知を親コールバックへ伝播します。
+            ホスト名コンボボックス選択時に強制補完モードで確定処理を実行します。
         Description:
-            内部の on_change コールバックを呼び出して変更を通知します。
+            同一ホスト名再選択時にも機種名補完とチェックシート再解決を実行するため
+            force_autocomplete=True で _on_hostname_committed() を呼び出します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        self.on_change()
-    #endregion
+        self._on_hostname_committed(force_autocomplete=True)
 
-    #region Private Methods
-    def _get_hostname_candidates(self) -> list[str]:
+    def _on_hostname_commit(self, _event: Any = None) -> None:
         """
         Summary:
-            左ペイン機器情報から重複除去済みのホスト名候補一覧を取得します。
+            ホスト名コンボボックスの FocusOut / Return 時に確定処理を実行します。
         Description:
-            device_provider() から取得した機器リストを走査し、非空の hostname を出現順・重複除去で返却します。
+            未変更時の無動作判定を有効にするため force_autocomplete=False で処理します。
         Args:
-            なし
+            _event: Any - Tkinterイベントオブジェクト（任意）。
         Returns:
-            list[str] - ホスト名候補文字列リスト。
+            None - 戻り値なし。
         """
-        return self._get_unique_provider_values(self._device_provider, "hostname")
+        self._on_hostname_committed(force_autocomplete=False)
 
-    def _on_hostname_committed(self, hostname: str, force_autocomplete: bool) -> None:
+    def _on_hostname_committed(self, force_autocomplete: bool) -> None:
         """
         Summary:
-            ホスト名確定時の機種名自動補完・チェックシート連動更新および変更通知を行います。
+            ホスト名確定時の機種名自動補完・チェックシート更新および変更通知を行います。
         Description:
-            force_autocomplete が False かつ前回確定済みホスト名と同一の場合は何もしません。
-            左ペイン機器に一致レコードが存在する場合は対応する機種名を補完して refresh_checksheet() を実行し、
-            一致しない任意手入力の場合は機種名入力値を維持したまま変更通知を発火します。
+            force_autocomplete が False かつ前回確定ホスト名と同一の場合は何もしません。
+            一致レコードが存在する場合は機種名を自動補完して refresh_checksheet() を実行し、
+            未一致時は既存機種名を非破壊保持したまま notify_change() を呼び出します。
         Args:
-            hostname: str - 確定されたホスト名文字列。
             force_autocomplete: bool - 同一値再選択時にも補完を実行する場合は True。
         Returns:
             None - 戻り値なし。
         """
-        if not force_autocomplete and hostname == self._last_committed_key:
+        hostname: str = str(self._cmb_hostname.get()).strip()
+        if not force_autocomplete and hostname == self._last_committed_hostname:
             return
-        self._last_committed_key = hostname
+        self._last_committed_hostname = hostname
 
-        matched_device: Mapping[str, Any] | None = self._find_provider_record(
-            self._device_provider,
-            "hostname",
-            hostname,
-        )
+        matched_device: dict[str, Any] | None = self._device_grid.find_device_record(hostname)
         if matched_device is not None:
             resolved_model: str = str(matched_device.get("model_name", "")).strip()
-            self.ent_model_name.set_data(resolved_model)
+            self._ent_model.delete(0, tk.END)
+            if resolved_model:
+                self._ent_model.insert(0, resolved_model)
             self._last_committed_model_name = resolved_model
             self.refresh_checksheet()
-        self.on_change()
+        self._grid_component.notify_change()
 
-    def _on_model_name_key_release(self, _event: Any = None) -> None:
+    def _on_model_key_release(self, _event: Any = None) -> None:
         """
         Summary:
-            機種名エントリーのキー入力時にチェックシートリンクおよびファイル一覧を再解決します。
+            機種名入力欄のキーリリース時にチェックシートリンク・ファイル一覧を再解決します。
         Description:
             前回解決済み機種名と現在値が変化した場合に refresh_checksheet() を呼び出します。
         Args:
@@ -3613,28 +3683,28 @@ class FwsTimelineLedCheckDeviceBlock(_FwsTimelinePrepBlockBase):
         Returns:
             None - 戻り値なし。
         """
-        current_model: str = self.ent_model_name.get_data()
+        current_model: str = str(self._ent_model.get()).strip()
         if current_model != self._last_resolved_model_name:
             self.refresh_checksheet()
 
-    def _on_model_name_commit(self, _event: Any = None) -> None:
+    def _on_model_commit(self, _event: Any = None) -> None:
         """
         Summary:
-            機種名確定（FocusOut / Return）時に未解決・未確定の変更がある場合のみ同期・通知を行います。
+            機種名確定（FocusOut / Return）時にチェックシート同期および変更通知を行います。
         Description:
-            現在値が前回解決済み機種名と異なる場合のみ refresh_checksheet() でチェックシートを再解決し、
-            前回確定済み機種名と異なる場合のみ on_change() を通知して不要な再描画・重複通知を抑止します。
+            現在値が前回解決済み機種名と異なる場合に refresh_checksheet() を実行し、
+            前回確定済み機種名と異なる場合に notify_change() を呼び出します。
         Args:
             _event: Any - Tkinterイベントオブジェクト（任意）。
         Returns:
             None - 戻り値なし。
         """
-        current_model: str = self.ent_model_name.get_data()
+        current_model: str = str(self._ent_model.get()).strip()
         if current_model != self._last_resolved_model_name:
             self.refresh_checksheet()
         if current_model != self._last_committed_model_name:
             self._last_committed_model_name = current_model
-            self.on_change()
+            self._grid_component.notify_change()
 
     def _apply_checksheet_path(self, folder_path: str) -> None:
         """
@@ -3642,7 +3712,7 @@ class FwsTimelineLedCheckDeviceBlock(_FwsTimelinePrepBlockBase):
             チェックシートフォルダパスをリンクおよびファイル名一覧ウィジェットへ反映します。
         Description:
             前後空白を除去したパスを _checksheet_path へ保持し、ハイパーリンクおよび
-            ファイル名一覧ウィジェットの表示を更新します。
+            ファイル名一覧ウィジェットを更新します。
         Args:
             folder_path: str - 表示・走査対象のチェックシートフォルダパス。
         Returns:
@@ -3651,18 +3721,18 @@ class FwsTimelineLedCheckDeviceBlock(_FwsTimelinePrepBlockBase):
         trimmed_path: str = folder_path.strip()
         self._checksheet_path = trimmed_path
         if trimmed_path:
-            self.txt_checksheet.set_link(trimmed_path, trimmed_path)
+            self._txt_checksheet.set_link(trimmed_path, trimmed_path)
         else:
-            self.txt_checksheet.set_link("", "")
-        self.lst_checksheet_files.set_folder_path(trimmed_path)
+            self._txt_checksheet.set_link("", "")
+        self._lst_checksheet_files.set_folder_path(trimmed_path)
 
     def _on_checksheet_link_click(self, _target: str) -> None:
         """
         Summary:
-            チェックシートハイパーリンククリック時にフォルダ起動コールバックを呼び出します。
+            チェックシートハイパーリンククリック時にフォルダ起動処理を呼び出します。
         Description:
-            非活性時またはパス未設定時は何もしません。活性かつパス設定済みの場合のみ
-            _on_folder_click コールバックを呼び出して対象フォルダを開きます。
+            非活性時またはパス未設定時はクリックを抑止し、それ以外の場合に
+            親グリッドの open_checksheet_folder() を呼び出します。
         Args:
             _target: str - リンク設定パス（未使用）。
         Returns:
@@ -3670,34 +3740,118 @@ class FwsTimelineLedCheckDeviceBlock(_FwsTimelinePrepBlockBase):
         """
         if self._is_disabled or not self._checksheet_path:
             return
-        self._on_folder_click(
-            [self._checksheet_path],
-            "チェックシートフォルダの選択",
-            "該当するチェックシートフォルダが複数見つかりました。\nエクスプローラーで開くフォルダを選択してください。",
-        )
-
-    def _on_add_led_row_click(self) -> None:
-        """
-        Summary:
-            行追加ボタン押下時に空のLED確認明細行を1行追加します。
-        Description:
-            add_led_row(notify=True) を呼び出して新しい明細行を追加し、変更を通知します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        self.add_led_row(notify=True)
+        self._device_grid.open_checksheet_folder(self._checksheet_path)
     #endregion
 
 
-class FwsTimelineLedCheckItemRow:
+class FwsTimelineLedCheckItemGrid(
+    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateGridBase
+):
     """
     Summary:
-        LED確認箇所ブロック内の1明細行（開始No〜終了No、LED名称、状態、削除）クラス。
+        LED確認箇所対象機器行直下に展開されるLED確認明細子グリッドコンポーネントクラス（第2階層）。
     Description:
-        01〜99の入力可能Combobox2つ（〜区切り）、LED名称・状態の活性Entry、および削除Buttonを
-        グリッド配置で管理し、変更時の即時通知と自己削除を提供します。
+        FwsViewComponentChatTemplateGridBase を継承し、全7列
+        （ハンドル・No・開始No・終了No・LED名称・状態・削除）の構成でLED確認明細行を管理します
+        （見出し付き・行追加ボタン表示・allow_empty=False）。
+    """
+
+    COL_HANDLE: int = 0
+    """int - 並び替えハンドル列インデックス"""
+    COL_NO: int = 1
+    """int - No列インデックス"""
+    COL_START_NO: int = 2
+    """int - 開始No列インデックス"""
+    COL_END_NO: int = 3
+    """int - 終了No列インデックス"""
+    COL_LED_NAME: int = 4
+    """int - LED名称列インデックス"""
+    COL_LED_STATUS: int = 5
+    """int - 状態列インデックス"""
+    COL_DELETE: int = 6
+    """int - 削除ボタン列インデックス"""
+    HEADER_TITLES: tuple[str, ...] = ("", "No", "開始No", "終了No", "LED名称", "状態", "削除")
+    """tuple[str, ...] - 各列のヘッダ表示文字列"""
+    INITIAL_COL_WIDTHS: tuple[int, ...] = (24, 30, 56, 56, 90, 90, 46)
+    """tuple[int, ...] - 各列の初期幅（ピクセル）"""
+    MIN_COL_WIDTHS: tuple[int, ...] = (24, 26, 46, 46, 50, 50, 42)
+    """tuple[int, ...] - 各列の最小幅クランプ値（ピクセル）"""
+    COL_WEIGHTS: tuple[int, ...] = (0, 0, 0, 0, 1, 1, 0)
+    """tuple[int, ...] - 各列の初期伸縮比率（weight）"""
+    CENTER_HEADER_COLS: frozenset[int] = frozenset({COL_NO, COL_DELETE})
+    """frozenset[int] - ヘッダ文字を中央揃えにする列インデックス集合"""
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: Any,
+        on_change: Callable[[], None],
+        on_bind_select: Callable[[tk.Misc], None],
+        on_geometry_change: Callable[[], None],
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            見出し付き・行追加ボタン表示・0件不可設定で基底グリッドを初期化し、
+            変更通知・選択バインド・ジオメトリ同期コールバックを設定します。
+        Args:
+            parent: Any - 親ウィジェット（対象機器行の frm_child_row）。
+            on_change: Callable[[], None] - 入力変更通知コールバック。
+            on_bind_select: Callable[[tk.Misc], None] - 選択イベント再帰バインド関数。
+            on_geometry_change: Callable[[], None] - 高さ・サイズ変化時の親グリッド同期通知コールバック。
+            **kwargs: Any - 基底クラスへ渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(
+            parent,
+            title_text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0013_LED_ITEM_GRID_TITLE
+            ),
+            add_button_text="行追加",
+            allow_empty=False,
+            show_add_button=True,
+            on_change=on_change,
+            on_bind_select=on_bind_select,
+            on_geometry_change=on_geometry_change,
+            **kwargs,
+        )
+    #endregion
+
+    #region Private Methods
+    def _create_row_instance(
+        self,
+        item_data: dict[str, Any] | None = None,
+    ) -> FwsTimelineLedCheckItemRow:
+        """
+        Summary:
+            LED確認明細用の明細行インスタンスを生成します。
+        Description:
+            FwsTimelineLedCheckItemRow を生成して返却します。
+        Args:
+            item_data: dict[str, Any] | None - 初期LED明細データ辞書（デフォルト None）。
+        Returns:
+            FwsTimelineLedCheckItemRow - 生成されたLED確認明細行。
+        """
+        return FwsTimelineLedCheckItemRow(
+            grid_parent=self._frm_grid,
+            grid_component=self,
+            initial_data=item_data,
+        )
+    #endregion
+
+
+class FwsTimelineLedCheckItemRow(
+    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateGridRowBase
+):
+    """
+    Summary:
+        LED確認明細子グリッドの1行分明細管理クラス。
+    Description:
+        FwsViewComponentChatTemplateGridRowBase を継承し、全7列セル
+        （ハンドル・No・開始No・終了No・LED名称・状態・削除）を構築・制御します。
     """
 
     LED_NUMBER_VALUES: tuple[str, ...] = tuple(f"{idx:02d}" for idx in range(1, 100))
@@ -3706,201 +3860,718 @@ class FwsTimelineLedCheckItemRow:
     #region Constructor
     def __init__(
         self,
-        block: FwsTimelineLedCheckDeviceBlock,
-        current_row: int,
-        start_no: str = "",
-        end_no: str = "",
-        led_name: str = "",
-        led_status: str = "",
+        grid_parent: ttk.Frame,
+        grid_component: FwsTimelineLedCheckItemGrid,
+        initial_data: dict[str, Any] | None = None,
     ) -> None:
         """
         Summary:
             コンストラクタ。
         Description:
-            所属する親LED確認箇所ブロック・グリッド配置行番号・各項目初期値を保持し、
-            ウィジェット参照属性を宣言します。
+            親LED確認明細グリッド参照・初期データ辞書および各入力ウィジェット属性を初期化します。
+            ウィジェット構築は build_ui() で行います。
         Args:
-            block: FwsTimelineLedCheckDeviceBlock - 所属する親LED確認箇所ブロック。
-            current_row: int - 配置先グリッド行番号。
-            start_no: str - 初期開始No。
-            end_no: str - 初期終了No。
-            led_name: str - 初期LED名称。
-            led_status: str - 初期状態。
+            grid_parent: ttk.Frame - セルを grid 配置する親グリッド本体フレーム。
+            grid_component: FwsTimelineLedCheckItemGrid - 親LED確認明細グリッドコンポーネント。
+            initial_data: dict[str, Any] | None - 初期設定するLED明細データ辞書（デフォルト None）。
         Returns:
             None - 戻り値なし。
         """
-        self.block: FwsTimelineLedCheckDeviceBlock = block
-        """FwsTimelineLedCheckDeviceBlock - 所属する親LED確認箇所ブロック"""
-        self.current_row: int = current_row
-        """int - 配置先グリッド行番号"""
-        self._start_no: str = start_no
-        """str - 初期開始No"""
-        self._end_no: str = end_no
-        """str - 初期終了No"""
-        self._led_name: str = led_name
-        """str - 初期LED名称"""
-        self._led_status: str = led_status
-        """str - 初期状態"""
-        self.cmb_start_no: ttk.Combobox
+        super().__init__(
+            grid_parent=grid_parent,
+            grid_component=grid_component,
+            initial_data=initial_data,
+        )
+        self._item_grid: FwsTimelineLedCheckItemGrid = grid_component
+        """FwsTimelineLedCheckItemGrid - 親LED確認明細グリッドコンポーネント"""
+        self._cmb_start_no: ttk.Combobox
         """ttk.Combobox - 開始No入力・選択コンボボックス（01〜99）"""
-        self.lbl_tilde: ttk.Label
-        """ttk.Label - 範囲区切りラベル（~）"""
-        self.cmb_end_no: ttk.Combobox
+        self._cmb_end_no: ttk.Combobox
         """ttk.Combobox - 終了No入力・選択コンボボックス（01〜99）"""
-        self.ent_led_name: ttk.Entry
-        """ttk.Entry - LED名称入力エントリー"""
-        self.ent_led_status: ttk.Entry
-        """ttk.Entry - 状態入力エントリー"""
-        self.btn_delete: ttk.Button
-        """ttk.Button - 行削除ボタン"""
+        self._ent_led_name: ttk.Entry
+        """ttk.Entry - LED名称入力テキストボックス"""
+        self._ent_led_status: ttk.Entry
+        """ttk.Entry - 状態入力テキストボックス"""
     #endregion
 
     #region Public Methods
     def build_ui(self) -> None:
         """
         Summary:
-            明細行各ウィジェットを生成し親グリッドへ配置します。
+            全7列のセルを構築し、初期値設定および変更通知イベントをバインドします。
         Description:
-            開始No・~区切り・終了No・LED名称・状態・削除ボタンをグリッド配置し、
-            初期値の設定および確定通知イベントのバインドを行います。
+            ハンドル・No・開始No・終了No・LED名称・状態・削除ボタンの各セルを生成し、
+            確定イベントおよび初期データの保存値を反映します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        parent: ttk.Frame = self.block.frm_led_items
-        self.cmb_start_no = ttk.Combobox(
-            parent,
-            width=4,
-            values=self.LED_NUMBER_VALUES,
-            state="normal",
-        )
-        self.lbl_tilde = ttk.Label(parent, text="~", anchor=tk.CENTER)
-        self.cmb_end_no = ttk.Combobox(
-            parent,
-            width=4,
-            values=self.LED_NUMBER_VALUES,
-            state="normal",
-        )
-        self.ent_led_name = ttk.Entry(parent, width=10)
-        self.ent_led_status = ttk.Entry(parent, width=10)
-        self.btn_delete = ttk.Button(
-            parent,
-            text="削除",
-            width=6,
-            command=self._on_delete_click,
-        )
+        self.cell_frames.clear()
+        self._stripe_labels.clear()
+        self._readonly_widgets.clear()
 
-        if self._start_no:
-            self.cmb_start_no.set(self._start_no)
-        if self._end_no:
-            self.cmb_end_no.set(self._end_no)
-        if self._led_name:
-            self.ent_led_name.insert(0, self._led_name)
-        if self._led_status:
-            self.ent_led_status.insert(0, self._led_status)
+        for col_idx in range(len(self._item_grid.INITIAL_COL_WIDTHS)):
+            frm_cell: ttk.Frame = self._create_cell_frame()
 
-        self.cmb_start_no.grid(row=self.current_row, column=1, sticky="w", padx=2, pady=2)
-        self.lbl_tilde.grid(row=self.current_row, column=2, sticky="ns", padx=1, pady=2)
-        self.cmb_end_no.grid(row=self.current_row, column=3, sticky="w", padx=2, pady=2)
-        self.ent_led_name.grid(row=self.current_row, column=4, sticky="ew", padx=2, pady=2)
-        self.ent_led_status.grid(row=self.current_row, column=5, sticky="ew", padx=2, pady=2)
-        self.btn_delete.grid(row=self.current_row, column=6, sticky="ew", padx=2, pady=2)
+            if col_idx == self._item_grid.COL_HANDLE:
+                self._create_handle_cell(frm_cell)
+            elif col_idx == self._item_grid.COL_NO:
+                self._create_no_cell(frm_cell)
+            elif col_idx == self._item_grid.COL_START_NO:
+                self._cmb_start_no = self._create_combobox_cell(
+                    frm_cell,
+                    self._get_led_number_candidates,
+                    on_selected=self._grid_component.notify_change,
+                )
+                self._cmb_start_no.bind("<Return>", self._grid_component.notify_change, add="+")
+                self._cmb_start_no.bind("<FocusOut>", self._grid_component.notify_change, add="+")
+            elif col_idx == self._item_grid.COL_END_NO:
+                self._cmb_end_no = self._create_combobox_cell(
+                    frm_cell,
+                    self._get_led_number_candidates,
+                    on_selected=self._grid_component.notify_change,
+                )
+                self._cmb_end_no.bind("<Return>", self._grid_component.notify_change, add="+")
+                self._cmb_end_no.bind("<FocusOut>", self._grid_component.notify_change, add="+")
+            elif col_idx == self._item_grid.COL_LED_NAME:
+                self._ent_led_name = self._create_entry_cell(frm_cell)
+                self._ent_led_name.bind("<Return>", self._grid_component.notify_change, add="+")
+                self._ent_led_name.bind("<FocusOut>", self._grid_component.notify_change, add="+")
+            elif col_idx == self._item_grid.COL_LED_STATUS:
+                self._ent_led_status = self._create_entry_cell(frm_cell)
+                self._ent_led_status.bind("<Return>", self._grid_component.notify_change, add="+")
+                self._ent_led_status.bind("<FocusOut>", self._grid_component.notify_change, add="+")
+            elif col_idx == self._item_grid.COL_DELETE:
+                self._create_delete_cell(frm_cell)
 
-        for cmb in (self.cmb_start_no, self.cmb_end_no):
-            cmb.bind("<<ComboboxSelected>>", self._on_value_commit)
-            cmb.bind("<Return>", self._on_value_commit)
-            cmb.bind("<FocusOut>", self._on_value_commit)
-        for ent in (self.ent_led_name, self.ent_led_status):
-            ent.bind("<Return>", self._on_value_commit)
-            ent.bind("<FocusOut>", self._on_value_commit)
+        start_no: str = str(self._initial_data.get("start_no", "")).strip()
+        end_no: str = str(self._initial_data.get("end_no", "")).strip()
+        led_name: str = str(self._initial_data.get("led_name", "")).strip()
+        led_status: str = str(self._initial_data.get("led_status", "")).strip()
+        if start_no:
+            self._cmb_start_no.set(start_no)
+        if end_no:
+            self._cmb_end_no.set(end_no)
+        if led_name:
+            self._ent_led_name.insert(0, led_name)
+        if led_status:
+            self._ent_led_status.insert(0, led_status)
 
     def get_data(self) -> dict[str, str]:
         """
         Summary:
-            明細行の入力値辞書を取得します。
+            LED確認明細行の入力データを取得します。
         Description:
-            開始No・終了No・LED名称・状態の前後空白を除去した文字列を辞書として返却します。
+            開始No・終了No・LED名称・状態の各入力値から前後空白を除去して辞書形式で返却します。
         Args:
             なし
         Returns:
             dict[str, str] - {"start_no", "end_no", "led_name", "led_status"} の辞書。
         """
         return {
-            "start_no": str(self.cmb_start_no.get()).strip(),
-            "end_no": str(self.cmb_end_no.get()).strip(),
-            "led_name": str(self.ent_led_name.get()).strip(),
-            "led_status": str(self.ent_led_status.get()).strip(),
+            "start_no": str(self._cmb_start_no.get()).strip(),
+            "end_no": str(self._cmb_end_no.get()).strip(),
+            "led_name": str(self._ent_led_name.get()).strip(),
+            "led_status": str(self._ent_led_status.get()).strip(),
         }
 
-    def set_disabled(self, is_disabled: bool) -> None:
+    def clear_values(self) -> None:
         """
         Summary:
-            明細行各ウィジェットの活性/非活性を切り替えます。
+            LED確認明細行の全入力欄を初期状態へクリアします。
         Description:
-            is_disabled に応じて開始No・~区切り・終了No・LED名称・状態・削除ボタンの state を切り替えます。
-        Args:
-            is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
-        Returns:
-            None - 戻り値なし。
-        """
-        state_val: str = "disabled" if is_disabled else "normal"
-        self.cmb_start_no.configure(state=state_val)
-        self.lbl_tilde.configure(state=state_val)
-        self.cmb_end_no.configure(state=state_val)
-        self.ent_led_name.configure(state=state_val)
-        self.ent_led_status.configure(state=state_val)
-        self.btn_delete.configure(state=state_val)
-
-    def delete(self, notify: bool = True) -> None:
-        """
-        Summary:
-            明細行ウィジェットを破棄し親ブロックから自身を除外します。
-        Description:
-            保持する全ウィジェットを destroy() し、親ブロックの led_rows リストから自身を除外した上で、
-            notify が True の場合は親ブロックへ変更通知を行います。
-        Args:
-            notify: bool - 削除後に変更通知を発火する場合は True（デフォルト True）。
-        Returns:
-            None - 戻り値なし。
-        """
-        self.cmb_start_no.destroy()
-        self.lbl_tilde.destroy()
-        self.cmb_end_no.destroy()
-        self.ent_led_name.destroy()
-        self.ent_led_status.destroy()
-        self.btn_delete.destroy()
-        if self in self.block.led_rows:
-            self.block.led_rows.remove(self)
-        if notify:
-            self.block.notify_row_change()
-    #endregion
-
-    #region Private Methods
-    def _on_value_commit(self, _event: Any = None) -> None:
-        """
-        Summary:
-            各入力ウィジェット確定時に親ブロックへ変更通知を伝播します。
-        Description:
-            ComboboxSelected・Return・FocusOut 発火時に親ブロックの notify_row_change() を呼び出します。
-        Args:
-            _event: Any - Tkinterイベントオブジェクト（任意）。
-        Returns:
-            None - 戻り値なし。
-        """
-        self.block.notify_row_change()
-
-    def _on_delete_click(self) -> None:
-        """
-        Summary:
-            削除ボタン押下時の行削除処理を行います。
-        Description:
-            自身の delete(notify=True) を呼び出して行を破棄し、変更を通知します。
+            開始No・終了No・LED名称・状態の各入力欄を空文字へ初期化します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        self.delete(notify=True)
+        self._cmb_start_no.set("")
+        self._cmb_end_no.set("")
+        self._ent_led_name.delete(0, tk.END)
+        self._ent_led_status.delete(0, tk.END)
+    #endregion
+
+    #region Private Methods
+    def _get_led_number_candidates(self) -> list[str]:
+        """
+        Summary:
+            開始No / 終了No コンボボックス向けの番号候補リストを取得します。
+        Description:
+            LED_NUMBER_VALUES（01〜99）をリスト化して返却します。
+        Args:
+            なし
+        Returns:
+            list[str] - 01〜99 のゼロ埋め番号文字列リスト。
+        """
+        return list(self.LED_NUMBER_VALUES)
+    #endregion
+
+
+class FwsTimelineWorkReplacePartGrid(_FwsTimelineSpareGridBase):
+    """
+    Summary:
+        現地対応(作業)交換パーツ一覧グリッドコンポーネントクラス（第1階層）。
+    Description:
+        _FwsTimelineSpareGridBase を継承し、「・交換パーツ」見出し・全7列
+        （ハンドル・No・抜去品トグル・背番号・型番・S/N・削除）の明細グリッド
+        （allow_empty=True・パーツ追加ボタン表示）を構築し、各行配下に抜去品情報子グリッドを保持します。
+    """
+
+    COL_HANDLE: int = 0
+    """int - 並び替えハンドル列インデックス"""
+    COL_NO: int = 1
+    """int - No列インデックス"""
+    COL_REMOVED: int = 2
+    """int - 抜去品展開トグル列インデックス"""
+    COL_RM: int = 3
+    """int - 背番号列インデックス"""
+    COL_MODEL: int = 4
+    """int - 型番列インデックス"""
+    COL_SERIAL: int = 5
+    """int - S/N列インデックス"""
+    COL_DELETE: int = 6
+    """int - 削除ボタン列インデックス"""
+    HEADER_TITLES: tuple[str, ...] = ("", "No", "抜去品", "背番号", "型番", "S/N", "削除")
+    """tuple[str, ...] - 各列のヘッダ表示文字列"""
+    INITIAL_COL_WIDTHS: tuple[int, ...] = (24, 30, 52, 72, 95, 95, 46)
+    """tuple[int, ...] - 各列の初期幅（ピクセル）"""
+    MIN_COL_WIDTHS: tuple[int, ...] = (24, 26, 44, 40, 50, 50, 42)
+    """tuple[int, ...] - 各列の最小幅クランプ値（ピクセル）"""
+    COL_WEIGHTS: tuple[int, ...] = (0, 0, 0, 2, 3, 3, 0)
+    """tuple[int, ...] - 各列の初期伸縮比率（weight）"""
+    CENTER_HEADER_COLS: frozenset[int] = frozenset({COL_NO, COL_REMOVED, COL_DELETE})
+    """frozenset[int] - ヘッダ文字を中央揃えにする列インデックス集合"""
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: Any,
+        onsite_spare_provider: Callable[[], list[dict[str, str]]],
+        on_change: Callable[[], None],
+        on_bind_select: Callable[[tk.Misc], None],
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            見出し「・交換パーツ」・パーツ追加ボタン表示・0件許容設定で共通予備品基底グリッドを初期化します。
+        Args:
+            parent: Any - 親ウィジェット。
+            onsite_spare_provider: Callable[[], list[dict[str, str]]] - 左ペイン予備品情報プロバイダ関数。
+            on_change: Callable[[], None] - 入力変更通知コールバック。
+            on_bind_select: Callable[[tk.Misc], None] - 選択イベント再帰バインド関数。
+            **kwargs: Any - 基底クラスへ渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(
+            parent,
+            onsite_spare_provider=onsite_spare_provider,
+            title_text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_REPLACE_GRID_TITLE
+            ),
+            add_button_text="パーツ追加",
+            allow_empty=True,
+            show_add_button=True,
+            on_change=on_change,
+            on_bind_select=on_bind_select,
+            **kwargs,
+        )
+    #endregion
+
+    #region Private Methods
+    def _create_row_instance(
+        self,
+        item_data: dict[str, Any] | None = None,
+    ) -> FwsTimelineWorkReplacePartRow:
+        """
+        Summary:
+            交換パーツ用の明細行インスタンスを生成します。
+        Description:
+            FwsTimelineWorkReplacePartRow を生成して返却します。
+        Args:
+            item_data: dict[str, Any] | None - 初期交換パーツデータ辞書（デフォルト None）。
+        Returns:
+            FwsTimelineWorkReplacePartRow - 生成された交換パーツ明細行。
+        """
+        return FwsTimelineWorkReplacePartRow(
+            grid_parent=self._frm_grid,
+            grid_component=self,
+            initial_data=item_data,
+        )
+    #endregion
+
+
+class FwsTimelineWorkReplacePartRow(
+    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateGridRowBase
+):
+    """
+    Summary:
+        現地対応(作業)交換パーツ一覧グリッドの1行分明細および配下抜去品子グリッド管理クラス。
+    Description:
+        FwsViewComponentChatTemplateGridRowBase を継承し、メイン7列
+        （ハンドル・No・抜去品トグル・背番号・型番・S/N・削除）と、
+        初期展開状態の frm_child_row（FwsTimelineWorkRemovedPartGrid）を構築・制御します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        grid_parent: ttk.Frame,
+        grid_component: FwsTimelineWorkReplacePartGrid,
+        initial_data: dict[str, Any] | None = None,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            初期展開フラグを True へ設定し、親交換パーツグリッド参照・前回確定背番号・
+            各入力ウィジェットおよび子抜去品グリッド参照属性を初期化します。ウィジェット構築は build_ui() で行います。
+        Args:
+            grid_parent: ttk.Frame - セルを grid 配置する親グリッド本体フレーム。
+            grid_component: FwsTimelineWorkReplacePartGrid - 親交換パーツグリッドコンポーネント。
+            initial_data: dict[str, Any] | None - 初期交換パーツデータ辞書（デフォルト None）。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(
+            grid_parent=grid_parent,
+            grid_component=grid_component,
+            initial_data=initial_data,
+        )
+        self._is_expanded = True
+        self._replace_grid: FwsTimelineWorkReplacePartGrid = grid_component
+        """FwsTimelineWorkReplacePartGrid - 親交換パーツグリッドコンポーネント"""
+        self._last_committed_rm: str = ""
+        """str - 前回確定済みの背番号文字列"""
+        self._cmb_rm: ttk.Combobox
+        """ttk.Combobox - 背番号選択・入力コンボボックス"""
+        self._ent_model: ttk.Entry
+        """ttk.Entry - 型番入力テキストボックス"""
+        self._ent_serial: ttk.Entry
+        """ttk.Entry - S/N入力テキストボックス"""
+        self._removed_grid: FwsTimelineWorkRemovedPartGrid
+        """FwsTimelineWorkRemovedPartGrid - 配下の抜去品情報子グリッド"""
+    #endregion
+
+    #region Public Methods
+    def build_ui(self) -> None:
+        """
+        Summary:
+            メイン7列および直下の展開用子行（抜去品情報子グリッド）を構築します。
+        Description:
+            抜去品トグルボタンを初期展開「▼」で生成し、背番号連動および型番・S/N の変更通知を接続した上で、
+            frm_child_row 内に FwsTimelineWorkRemovedPartGrid をマウントし、初期データ（旧フラット形式互換含む）を復元します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.cell_frames.clear()
+        self._stripe_labels.clear()
+        self._readonly_widgets.clear()
+
+        for col_idx in range(len(self._replace_grid.INITIAL_COL_WIDTHS)):
+            frm_cell: ttk.Frame = self._create_cell_frame()
+
+            if col_idx == self._replace_grid.COL_HANDLE:
+                self._create_handle_cell(frm_cell)
+            elif col_idx == self._replace_grid.COL_NO:
+                self._create_no_cell(frm_cell)
+            elif col_idx == self._replace_grid.COL_REMOVED:
+                btn_expand: ttk.Button = self._create_toggle_button_cell(
+                    frm_cell,
+                    command=self._toggle_child_grid,
+                )
+                btn_expand.configure(text="▼")
+            elif col_idx == self._replace_grid.COL_RM:
+                self._cmb_rm = self._create_combobox_cell(
+                    frm_cell,
+                    self._replace_grid.get_rm_candidates,
+                    on_selected=self._on_rm_selected,
+                )
+                self._cmb_rm.bind("<FocusOut>", self._on_rm_commit, add="+")
+                self._cmb_rm.bind("<Return>", self._on_rm_commit, add="+")
+            elif col_idx == self._replace_grid.COL_MODEL:
+                self._ent_model = self._create_entry_cell(frm_cell)
+            elif col_idx == self._replace_grid.COL_SERIAL:
+                self._ent_serial = self._create_entry_cell(frm_cell)
+            elif col_idx == self._replace_grid.COL_DELETE:
+                self._create_delete_cell(frm_cell)
+
+        self.frm_child_row = ttk.Frame(
+            self._grid_parent,
+            style="TargetDeviceGridCellEven.TFrame",
+        )
+        self._removed_grid = FwsTimelineWorkRemovedPartGrid(
+            self.frm_child_row,
+            on_change=self._grid_component.notify_change,
+            on_bind_select=self._replace_grid.bind_select_target,
+            on_geometry_change=self._replace_grid.sync_geometry,
+        )
+        raw_removed: Any = self._initial_data.get("removed_parts")
+        removed_parts: list[dict[str, Any]]
+        if isinstance(raw_removed, list):
+            removed_parts = [dict(item) for item in raw_removed if isinstance(item, dict)]
+        else:
+            legacy_model: str = str(self._initial_data.get("removed_model_name", "")).strip()
+            legacy_serial: str = str(self._initial_data.get("removed_serial_number", "")).strip()
+            legacy_assumed_rm: str = str(self._initial_data.get("assumed_rm_number", "")).strip()
+            if legacy_model or legacy_serial or legacy_assumed_rm:
+                removed_parts = [
+                    {
+                        "removed_model_name": legacy_model,
+                        "removed_serial_number": legacy_serial,
+                        "assumed_rm_number": legacy_assumed_rm,
+                    }
+                ]
+            else:
+                removed_parts = []
+        self._mount_child_grid(self._removed_grid, initial_data=removed_parts)
+
+        rm_number: str = str(self._initial_data.get("spare_rm_number", "")).strip()
+        self._last_committed_rm = rm_number
+        self._cmb_rm.set(rm_number)
+
+        for ent_widget, key in (
+            (self._ent_model, "spare_model_name"),
+            (self._ent_serial, "spare_serial_number"),
+        ):
+            ent_widget.bind("<FocusOut>", self._grid_component.notify_change, add="+")
+            ent_widget.bind("<Return>", self._grid_component.notify_change, add="+")
+            initial_val: str = str(self._initial_data.get(key, "")).strip()
+            if initial_val:
+                ent_widget.insert(0, initial_val)
+
+    def refresh_candidates(self) -> None:
+        """
+        Summary:
+            背番号コンボボックスの候補一覧を最新化します。
+        Description:
+            親グリッドから最新の背番号候補リストを取得し、選択肢を更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._cmb_rm.configure(values=self._replace_grid.get_rm_candidates())
+
+    def get_data(self) -> dict[str, Any]:
+        """
+        Summary:
+            交換パーツ行の入力情報および配下抜去品データを取得します。
+        Description:
+            spare_rm_number、spare_model_name、spare_serial_number、および removed_parts
+            （子グリッド get_data() 結果）を返却します。
+        Args:
+            なし
+        Returns:
+            dict[str, Any] - 交換パーツデータ辞書。
+        """
+        return {
+            "spare_rm_number": str(self._cmb_rm.get()).strip(),
+            "spare_model_name": str(self._ent_model.get()).strip(),
+            "spare_serial_number": str(self._ent_serial.get()).strip(),
+            "removed_parts": self._removed_grid.get_data(),
+        }
+
+    def clear_values(self) -> None:
+        """
+        Summary:
+            交換パーツ行の全入力欄および配下抜去品子グリッドを初期化します。
+        Description:
+            前回確定背番号・背番号Combobox・型番・S/N を空文字にし、
+            配下子グリッドをクリアした上で背番号候補一覧を復元します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._last_committed_rm = ""
+        self._cmb_rm.set("")
+        self._ent_model.delete(0, tk.END)
+        self._ent_serial.delete(0, tk.END)
+        self._removed_grid.clear_rows()
+        self.refresh_candidates()
+    #endregion
+
+    #region Private Methods
+    def _on_rm_selected(self) -> None:
+        """
+        Summary:
+            背番号コンボボックス選択時に強制補完モードで確定処理を実行します。
+        Description:
+            同一背番号再選択時にも型番・S/N を自動補完できるよう force_autocomplete=True で処理します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._commit_rm(force_autocomplete=True)
+
+    def _on_rm_commit(self, _event: Any = None) -> None:
+        """
+        Summary:
+            背番号コンボボックスの FocusOut / Return 時に確定処理を実行します。
+        Description:
+            未変更時の無動作判定を有効にするため force_autocomplete=False で処理します。
+        Args:
+            _event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._commit_rm(force_autocomplete=False)
+
+    def _commit_rm(self, force_autocomplete: bool) -> None:
+        """
+        Summary:
+            背番号確定時の型番・S/N 自動補完および変更通知を行います。
+        Description:
+            force_autocomplete が False かつ前回確定値と同一の場合は何もしません。
+            一致レコードがある場合は型番・S/N を自動補完し、未一致時は既存値を非破壊保持したまま
+            notify_change() を呼び出します。
+        Args:
+            force_autocomplete: bool - 同一値再選択時にも補完を実行する場合は True。
+        Returns:
+            None - 戻り値なし。
+        """
+        rm_number: str = str(self._cmb_rm.get()).strip()
+        if not force_autocomplete and rm_number == self._last_committed_rm:
+            return
+        self._last_committed_rm = rm_number
+
+        matched_spare: dict[str, str] | None = self._replace_grid.find_spare_record(rm_number)
+        if matched_spare is not None:
+            self._ent_model.delete(0, tk.END)
+            if matched_spare["model_name"]:
+                self._ent_model.insert(0, matched_spare["model_name"])
+            self._ent_serial.delete(0, tk.END)
+            if matched_spare["serial_number"]:
+                self._ent_serial.insert(0, matched_spare["serial_number"])
+        self._grid_component.notify_change()
+    #endregion
+
+
+class FwsTimelineWorkRemovedPartGrid(
+    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateGridBase
+):
+    """
+    Summary:
+        現地対応(作業)交換パーツ行直下に展開される抜去品情報子グリッドコンポーネントクラス（第2階層）。
+    Description:
+        FwsViewComponentChatTemplateGridBase を継承し、全6列
+        （ハンドル・No・型番または品名・S/N・想定背番号・削除）の構成で抜去品明細行を管理します
+        （見出し付き・抜去品追加ボタン表示・allow_empty=False）。
+    """
+
+    COL_HANDLE: int = 0
+    """int - 並び替えハンドル列インデックス"""
+    COL_NO: int = 1
+    """int - No列インデックス"""
+    COL_MODEL: int = 2
+    """int - 型番または品名列インデックス"""
+    COL_SERIAL: int = 3
+    """int - S/N列インデックス"""
+    COL_ASSUMED_RM: int = 4
+    """int - 想定背番号列インデックス"""
+    COL_DELETE: int = 5
+    """int - 削除ボタン列インデックス"""
+    HEADER_TITLES: tuple[str, ...] = ("", "No", "型番または品名", "S/N", "想定背番号", "削除")
+    """tuple[str, ...] - 各列のヘッダ表示文字列"""
+    INITIAL_COL_WIDTHS: tuple[int, ...] = (24, 30, 120, 100, 90, 46)
+    """tuple[int, ...] - 各列の初期幅（ピクセル）"""
+    MIN_COL_WIDTHS: tuple[int, ...] = (24, 26, 60, 50, 50, 42)
+    """tuple[int, ...] - 各列の最小幅クランプ値（ピクセル）"""
+    COL_WEIGHTS: tuple[int, ...] = (0, 0, 2, 2, 1, 0)
+    """tuple[int, ...] - 各列の初期伸縮比率（weight）"""
+    CENTER_HEADER_COLS: frozenset[int] = frozenset({COL_NO, COL_DELETE})
+    """frozenset[int] - ヘッダ文字を中央揃えにする列インデックス集合"""
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: Any,
+        on_change: Callable[[], None],
+        on_bind_select: Callable[[tk.Misc], None],
+        on_geometry_change: Callable[[], None],
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            見出し「・抜去品情報」・抜去品追加ボタン表示・0件不可設定で基底グリッドを初期化し、
+            変更通知・選択バインド・ジオメトリ同期コールバックを設定します。
+        Args:
+            parent: Any - 親ウィジェット（交換パーツ行の frm_child_row）。
+            on_change: Callable[[], None] - 入力変更通知コールバック。
+            on_bind_select: Callable[[tk.Misc], None] - 選択イベント再帰バインド関数。
+            on_geometry_change: Callable[[], None] - 高さ・サイズ変化時の親グリッド同期通知コールバック。
+            **kwargs: Any - 基底クラスへ渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(
+            parent,
+            title_text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_REPLACE_REMOVED_HEADING
+            ),
+            add_button_text="抜去品追加",
+            allow_empty=False,
+            show_add_button=True,
+            on_change=on_change,
+            on_bind_select=on_bind_select,
+            on_geometry_change=on_geometry_change,
+            **kwargs,
+        )
+    #endregion
+
+    #region Private Methods
+    def _create_row_instance(
+        self,
+        item_data: dict[str, Any] | None = None,
+    ) -> FwsTimelineWorkRemovedPartRow:
+        """
+        Summary:
+            抜去品情報用の明細行インスタンスを生成します。
+        Description:
+            FwsTimelineWorkRemovedPartRow を生成して返却します。
+        Args:
+            item_data: dict[str, Any] | None - 初期抜去品データ辞書（デフォルト None）。
+        Returns:
+            FwsTimelineWorkRemovedPartRow - 生成された抜去品明細行。
+        """
+        return FwsTimelineWorkRemovedPartRow(
+            grid_parent=self._frm_grid,
+            grid_component=self,
+            initial_data=item_data,
+        )
+    #endregion
+
+
+class FwsTimelineWorkRemovedPartRow(
+    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateGridRowBase
+):
+    """
+    Summary:
+        抜去品情報子グリッドの1行分明細管理クラス。
+    Description:
+        FwsViewComponentChatTemplateGridRowBase を継承し、全6列セル
+        （ハンドル・No・型番または品名・S/N・想定背番号・削除）を構築・制御します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        grid_parent: ttk.Frame,
+        grid_component: FwsTimelineWorkRemovedPartGrid,
+        initial_data: dict[str, Any] | None = None,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            親抜去品グリッド参照・初期データ辞書および各入力ウィジェット属性を初期化します。
+            ウィジェット構築は build_ui() で行います。
+        Args:
+            grid_parent: ttk.Frame - セルを grid 配置する親グリッド本体フレーム。
+            grid_component: FwsTimelineWorkRemovedPartGrid - 親抜去品グリッドコンポーネント。
+            initial_data: dict[str, Any] | None - 初期設定する抜去品データ辞書（デフォルト None）。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(
+            grid_parent=grid_parent,
+            grid_component=grid_component,
+            initial_data=initial_data,
+        )
+        self._removed_grid: FwsTimelineWorkRemovedPartGrid = grid_component
+        """FwsTimelineWorkRemovedPartGrid - 親抜去品グリッドコンポーネント"""
+        self._ent_model: ttk.Entry
+        """ttk.Entry - 型番または品名入力テキストボックス"""
+        self._ent_serial: ttk.Entry
+        """ttk.Entry - S/N入力テキストボックス"""
+        self._ent_assumed_rm: ttk.Entry
+        """ttk.Entry - 想定背番号入力テキストボックス"""
+    #endregion
+
+    #region Public Methods
+    def build_ui(self) -> None:
+        """
+        Summary:
+            全6列のセルを構築し、初期値設定および変更通知イベントをバインドします。
+        Description:
+            ハンドル・No・型番または品名・S/N・想定背番号・削除ボタンの各セルを生成し、
+            確定イベントおよび初期データの保存値を反映します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.cell_frames.clear()
+        self._stripe_labels.clear()
+        self._readonly_widgets.clear()
+
+        for col_idx in range(len(self._removed_grid.INITIAL_COL_WIDTHS)):
+            frm_cell: ttk.Frame = self._create_cell_frame()
+
+            if col_idx == self._removed_grid.COL_HANDLE:
+                self._create_handle_cell(frm_cell)
+            elif col_idx == self._removed_grid.COL_NO:
+                self._create_no_cell(frm_cell)
+            elif col_idx == self._removed_grid.COL_MODEL:
+                self._ent_model = self._create_entry_cell(frm_cell)
+            elif col_idx == self._removed_grid.COL_SERIAL:
+                self._ent_serial = self._create_entry_cell(frm_cell)
+            elif col_idx == self._removed_grid.COL_ASSUMED_RM:
+                self._ent_assumed_rm = self._create_entry_cell(frm_cell)
+            elif col_idx == self._removed_grid.COL_DELETE:
+                self._create_delete_cell(frm_cell)
+
+        for ent_widget, key in (
+            (self._ent_model, "removed_model_name"),
+            (self._ent_serial, "removed_serial_number"),
+            (self._ent_assumed_rm, "assumed_rm_number"),
+        ):
+            ent_widget.bind("<FocusOut>", self._grid_component.notify_change, add="+")
+            ent_widget.bind("<Return>", self._grid_component.notify_change, add="+")
+            initial_val: str = str(self._initial_data.get(key, "")).strip()
+            if initial_val:
+                ent_widget.insert(0, initial_val)
+
+    def get_data(self) -> dict[str, str]:
+        """
+        Summary:
+            抜去品行の入力データを取得します。
+        Description:
+            型番または品名・S/N・想定背番号の各入力値から前後空白を除去して辞書形式で返却します。
+        Args:
+            なし
+        Returns:
+            dict[str, str] - {"removed_model_name", "removed_serial_number", "assumed_rm_number"} の辞書。
+        """
+        return {
+            "removed_model_name": str(self._ent_model.get()).strip(),
+            "removed_serial_number": str(self._ent_serial.get()).strip(),
+            "assumed_rm_number": str(self._ent_assumed_rm.get()).strip(),
+        }
+
+    def clear_values(self) -> None:
+        """
+        Summary:
+            抜去品行の全入力欄を初期状態へクリアします。
+        Description:
+            型番または品名・S/N・想定背番号の各入力欄を空文字へ初期化します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._ent_model.delete(0, tk.END)
+        self._ent_serial.delete(0, tk.END)
+        self._ent_assumed_rm.delete(0, tk.END)
     #endregion
 #endregion

@@ -9,16 +9,17 @@ Description:
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.47.0.0
+    0.66.0.0
 """
 #region imports
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 import tkinter as tk
 from tkinter import ttk
-from typing import Any, Callable
+from typing import Any
 import weakref
 
 from fws_lib.common import fws_string_util
@@ -30,6 +31,9 @@ from fws_lib.tkinter.views.view.component import (
     fws_view_component_lib_scrolled_text,
 )
 
+from fws_apps.tkinter.fws_chat_template.views.view.component import (
+    fws_view_component_chat_template_grid_base,
+)
 from fws_apps.tkinter.fws_chat_template.views.view.component.timeline_card import (
     fws_view_timeline_card_chat_template_base,
     fws_view_timeline_card_chat_template_parts,
@@ -126,12 +130,16 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
         """Callable[[], list[dict[str, Any]]] - 機器情報プロバイダ関数"""
         self._onsite_spare_provider: Callable[[], list[dict[str, str]]]
         """Callable[[], list[dict[str, str]]] - オンサイト報告予備品情報プロバイダ関数"""
+        self._onsite_engineer_provider: Callable[[], dict[str, Any]]
+        """Callable[[], dict[str, Any]] - オンサイト報告保守員情報プロバイダ関数"""
         self._on_folder_click: Callable[[list[str], str, str], None]
         """Callable[[list[str], str, str], None] - フォルダリンククリック時コールバック関数"""
         self._on_file_double_click: Callable[[str], None]
         """Callable[[str], None] - チェックシートファイルダブルクリック時コールバック関数"""
         self._building_name_provider: Callable[[], str]
         """Callable[[], str] - 左ペイン現在ビル名取得プロバイダ関数"""
+        self._ticket_keys_provider: Callable[[], tuple[str, str, str]]
+        """Callable[[], tuple[str, str, str]] - 左ペイン現在チケット複合キー取得プロバイダ関数"""
         self._checksheet_path_resolver: Callable[[str], str]
         """Callable[[str], str] - 機種名からチェックシートフォルダパスを解決する関数"""
         self._device_note_images_provider: Callable[[str], list[dict[str, str]]]
@@ -179,9 +187,11 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
         on_reorder: Callable[[list[int]], None],
         device_provider: Callable[[], list[dict[str, Any]]],
         onsite_spare_provider: Callable[[], list[dict[str, str]]],
+        onsite_engineer_provider: Callable[[], dict[str, Any]],
         on_folder_click: Callable[[list[str], str, str], None],
         on_file_double_click: Callable[[str], None],
         building_name_provider: Callable[[], str],
+        ticket_keys_provider: Callable[[], tuple[str, str, str]],
         checksheet_path_resolver: Callable[[str], str],
         device_note_images_provider: Callable[[str], list[dict[str, str]]],
     ) -> None:
@@ -199,9 +209,11 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
             on_reorder: Callable[[list[int]], None] - カード並び替え完了時コールバック。
             device_provider: Callable[[], list[dict[str, Any]]] - 機器情報プロバイダ関数。
             onsite_spare_provider: Callable[[], list[dict[str, str]]] - オンサイト報告予備品情報プロバイダ関数。
+            onsite_engineer_provider: Callable[[], dict[str, Any]] - オンサイト報告保守員情報プロバイダ関数。
             on_folder_click: Callable[[list[str], str, str], None] - フォルダリンククリック時コールバック関数。
             on_file_double_click: Callable[[str], None] - チェックシートファイルダブルクリック時コールバック関数。
             building_name_provider: Callable[[], str] - 左ペイン現在ビル名取得プロバイダ関数。
+            ticket_keys_provider: Callable[[], tuple[str, str, str]] - 左ペイン現在チケット複合キー取得プロバイダ関数。
             checksheet_path_resolver: Callable[[str], str] - 機種名からチェックシートフォルダパスを解決する関数。
             device_note_images_provider: Callable[[str], list[dict[str, str]]] - 機種注意事項画像一覧プロバイダ関数。
         Returns:
@@ -214,9 +226,11 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
         self._on_reorder = on_reorder
         self._device_provider = device_provider
         self._onsite_spare_provider = onsite_spare_provider
+        self._onsite_engineer_provider = onsite_engineer_provider
         self._on_folder_click = on_folder_click
         self._on_file_double_click = on_file_double_click
         self._building_name_provider = building_name_provider
+        self._ticket_keys_provider = ticket_keys_provider
         self._checksheet_path_resolver = checksheet_path_resolver
         self._device_note_images_provider = device_note_images_provider
 
@@ -235,10 +249,8 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
         Summary:
             時系列タスクカードを生成・追加します。
         Description:
-            FwsViewComponentChatTemplateTimelineCard インスタンスを生成してスクロール枠内に pack 配置し、
-            set_callbacks で登録された各種コールバックおよび device_provider を自動引き継ぎします。
-            insert_after_card が cards に含まれる場合はその直後位置に中間挿入し、それ以外は末尾に追加します。
-            追加後は新規カードを選択状態にし、末尾追加時は最下部へ、中間挿入時は挿入カードが見えるようスクロール調整します。
+            _append_card() でカード生成・配置およびテーマ配色適用（sync_layout=False）を行った上で、
+            新規カードを選択状態にし、末尾追加時は最下部へ、中間挿入時は挿入カードが見えるようスクロール調整します。
         Args:
             task_time: str - 作業時刻（例: "14:30"）。
             category_name: str - 作業分類名。
@@ -251,57 +263,16 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
         Returns:
             FwsViewComponentChatTemplateTimelineCard - 生成された時系列タスクカードインスタンス。
         """
-        card_callbacks: FwsTimelineCardCallbacks = FwsTimelineCardCallbacks(
-            on_delete=self._on_delete,
-            on_state_change=self._on_state_change,
-            on_memo_change=self._on_memo_change,
-            on_complete_change=self._on_complete_change,
-            on_select=self.select_card,
-            on_drag_press=self._on_card_drag_press,
-            on_drag_motion=self._on_card_drag_motion,
-            on_drag_release=self._on_card_drag_release,
-        )
-        part_providers: fws_view_timeline_card_chat_template_parts.FwsTimelinePartProviders = (
-            fws_view_timeline_card_chat_template_parts.FwsTimelinePartProviders(
-                device_provider=self._device_provider,
-                onsite_spare_provider=self._onsite_spare_provider,
-                on_folder_click=self._on_folder_click,
-                on_file_double_click=self._on_file_double_click,
-                building_name_provider=self._building_name_provider,
-                checksheet_path_resolver=self._checksheet_path_resolver,
-                device_note_images_provider=self._device_note_images_provider,
-            )
-        )
-        card: FwsViewComponentChatTemplateTimelineCard = FwsViewComponentChatTemplateTimelineCard(
-            master=self.scr_timeline.content_frame,
+        card, is_inserted = self._append_card(
             task_time=task_time,
             category_name=category_name,
             task_name=task_name,
-            card_callbacks=card_callbacks,
-            part_providers=part_providers,
             task_template_id=task_template_id,
             item_number=item_number,
             state_data=state_data,
             memo=memo,
+            insert_after_card=insert_after_card,
         )
-        card.build_ui()
-        card.bind("<Destroy>", partial(self._on_card_destroyed, card))
-
-        is_inserted: bool = False
-        if insert_after_card is not None and insert_after_card in self.cards:
-            insert_pos: int = self.cards.index(insert_after_card) + 1
-            if insert_pos < len(self.cards):
-                card.pack(side=tk.TOP, fill=tk.X, padx=5, pady=3, before=self.cards[insert_pos])
-            else:
-                card.pack(side=tk.TOP, fill=tk.X, padx=5, pady=3)
-            self.cards.insert(insert_pos, card)
-            is_inserted = True
-        else:
-            card.pack(side=tk.TOP, fill=tk.X, padx=5, pady=3)
-            self.cards.append(card)
-
-        fws_util_lib_style.apply_widget_theme(card)
-        self.lbl_placeholder.pack_forget()
         self.select_card(card)
         self.update_idletasks()
         if is_inserted:
@@ -337,8 +308,9 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
         Summary:
             時系列タスクカードデータを一括設定・復元します。
         Description:
-            現在のカードをクリアした上で、渡されたカードデータリストを基にカードを再生成します。
-            各カードの完了状態（is_completed）も正しく復元し、選択解除してスクロール位置を先頭に戻します。
+            現在のカードをクリアした上で、渡されたカードデータリストを基に _append_card() で
+            全カードを一括構築し、完了状態（is_completed）を復元した後、最後に1回だけ
+            選択解除・レイアウト確定（update_idletasks）・先頭スクロールを実行します。
         Args:
             cards_data: list[dict[str, Any]] - 設定するカードデータの辞書リスト。
         Returns:
@@ -346,7 +318,7 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
         """
         self.clear_cards()
         for item in cards_data:
-            card: FwsViewComponentChatTemplateTimelineCard = self.add_card(
+            card, _ = self._append_card(
                 task_time=str(item.get("task_time", "")),
                 category_name=str(item.get("category_name", "")),
                 task_name=str(item.get("task_name", "")),
@@ -358,6 +330,7 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
             if item.get("is_completed", False):
                 card.set_completed(True)
         self.select_card(None)
+        self.update_idletasks()
         self.scr_timeline.yview_moveto(0.0)
 
     def select_card(self, card: FwsViewComponentChatTemplateTimelineCard | None) -> None:
@@ -375,21 +348,20 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
         for current_card in self.cards:
             current_card.set_selected(current_card is card)
 
-    def refresh_selection_style(self) -> None:
+    def refresh_theme(self, sync_layout: bool = False) -> None:
         """
         Summary:
-            全カードの選択枠スタイルおよびドロップインジケータ色を現在テーマへ再適用します。
+            時系列ブロックおよび全配下タスクカードへ現在テーマを再適用します。
         Description:
-            ダークモード／ライトモード切替後に呼び出され、選択中カードのアクセント枠色および
-            ドロップ位置インジケータ色を現在のパレットに追従させます。
+            ドロップインジケータ色を現在テーマへ更新し、保持している全カードの refresh_theme(sync_layout=sync_layout) を呼び出します。
         Args:
-            なし
+            sync_layout: bool - フォント変更等に伴いレイアウト・ジオメトリの再同期を行う場合は True（デフォルト False）。
         Returns:
             None - 戻り値なし。
         """
         self._frm_drop_indicator.configure(background=self._get_accent_color())
         for card in self.cards:
-            card.refresh_selection_style()
+            card.refresh_theme(sync_layout=sync_layout)
 
     def refresh_dynamic_parts(self) -> None:
         """
@@ -420,6 +392,92 @@ class FwsViewComponentChatTemplateTimelineBlock(ttk.Frame):
     #endregion
 
     #region Private Methods
+    def _append_card(
+        self,
+        task_time: str,
+        category_name: str,
+        task_name: str,
+        task_template_id: str = "",
+        item_number: int = 0,
+        state_data: dict[str, Any] | None = None,
+        memo: str = "",
+        insert_after_card: FwsViewComponentChatTemplateTimelineCard | None = None,
+    ) -> tuple[FwsViewComponentChatTemplateTimelineCard, bool]:
+        """
+        Summary:
+            時系列タスクカードを生成・配置し、テーマ配色を適用して返却します。
+        Description:
+            add_card() および set_cards_data() から共通利用されるカード生成・配置ヘルパーです。
+            カード構築・pack 配置・カード管理リスト登録・apply_widget_theme()・
+            card.refresh_theme(sync_layout=False)・プレースホルダー非表示を一括で行います。
+        Args:
+            task_time: str - 作業時刻（例: "14:30"）。
+            category_name: str - 作業分類名。
+            task_name: str - 作業項目名。
+            task_template_id: str - タスクテンプレートID（例: "T0013"）。
+            item_number: int - タスク連番（デフォルト: 0）。
+            state_data: dict[str, Any] | None - タスク状態データ辞書。
+            memo: str - 初期メモ文字列。
+            insert_after_card: FwsViewComponentChatTemplateTimelineCard | None - 挿入基準となる直前カード（末尾追加時は None）。
+        Returns:
+            tuple[FwsViewComponentChatTemplateTimelineCard, bool] - (生成されたカード, 中間挿入された場合は True)。
+        """
+        card_callbacks: FwsTimelineCardCallbacks = FwsTimelineCardCallbacks(
+            on_delete=self._on_delete,
+            on_state_change=self._on_state_change,
+            on_memo_change=self._on_memo_change,
+            on_complete_change=self._on_complete_change,
+            on_select=self.select_card,
+            on_drag_press=self._on_card_drag_press,
+            on_drag_motion=self._on_card_drag_motion,
+            on_drag_release=self._on_card_drag_release,
+        )
+        part_providers: fws_view_timeline_card_chat_template_parts.FwsTimelinePartProviders = (
+            fws_view_timeline_card_chat_template_parts.FwsTimelinePartProviders(
+                device_provider=self._device_provider,
+                onsite_spare_provider=self._onsite_spare_provider,
+                onsite_engineer_provider=self._onsite_engineer_provider,
+                on_folder_click=self._on_folder_click,
+                on_file_double_click=self._on_file_double_click,
+                building_name_provider=self._building_name_provider,
+                ticket_keys_provider=self._ticket_keys_provider,
+                checksheet_path_resolver=self._checksheet_path_resolver,
+                device_note_images_provider=self._device_note_images_provider,
+            )
+        )
+        card: FwsViewComponentChatTemplateTimelineCard = FwsViewComponentChatTemplateTimelineCard(
+            master=self.scr_timeline.content_frame,
+            task_time=task_time,
+            category_name=category_name,
+            task_name=task_name,
+            card_callbacks=card_callbacks,
+            part_providers=part_providers,
+            task_template_id=task_template_id,
+            item_number=item_number,
+            state_data=state_data,
+            memo=memo,
+        )
+        card.build_ui()
+        card.bind("<Destroy>", partial(self._on_card_destroyed, card))
+
+        is_inserted: bool = False
+        if insert_after_card is not None and insert_after_card in self.cards:
+            insert_pos: int = self.cards.index(insert_after_card) + 1
+            if insert_pos < len(self.cards):
+                card.pack(side=tk.TOP, fill=tk.X, padx=5, pady=3, before=self.cards[insert_pos])
+            else:
+                card.pack(side=tk.TOP, fill=tk.X, padx=5, pady=3)
+            self.cards.insert(insert_pos, card)
+            is_inserted = True
+        else:
+            card.pack(side=tk.TOP, fill=tk.X, padx=5, pady=3)
+            self.cards.append(card)
+
+        fws_util_lib_style.apply_widget_theme(card)
+        card.refresh_theme(sync_layout=False)
+        self.lbl_placeholder.pack_forget()
+        return card, is_inserted
+
     def _get_accent_color(self) -> str:
         """
         Summary:
@@ -697,6 +755,8 @@ class FwsViewComponentChatTemplateTimelineCard(ttk.Frame):
     """int - ボディ領域の初期表示上限高さ（ピクセル）"""
     BODY_MAX_RESIZE_HEIGHT_PX: int = 1000
     """int - ボディ領域の上限高さ（ピクセル）"""
+    PANED_SASH_DEBOUNCE_MS: int = 40
+    """int - 2回目以降の左右分割ペインサッシュ追従デバウンス時間（ミリ秒）"""
 
     #region Constructor
     def __init__(
@@ -754,6 +814,12 @@ class FwsViewComponentChatTemplateTimelineCard(ttk.Frame):
         """fws_view_timeline_card_chat_template_base.FwsViewTimelineCardChatTemplateBase - タスク種別別カード本体インスタンス"""
         self._is_sash_manual: bool = False
         """bool - ユーザーによるサッシュ手動調整済みフラグ"""
+        self._has_initial_sash: bool = False
+        """bool - 初回の左右分割サッシュ中央設定が完了したかのフラグ"""
+        self._sash_after_id: str | None = None
+        """str | None - サッシュ中央配置の遅延反映用 after / after_idle ジョブID"""
+        self._pending_sash_width: int = 0
+        """int - 遅延反映時にサッシュ位置計算へ使用する保留横幅"""
         self._select_bound_widgets: weakref.WeakSet[tk.Misc] = weakref.WeakSet()
         """weakref.WeakSet[tk.Misc] - カード選択イベントバインド済みウィジェット管理集合"""
         self._card_callbacks: FwsTimelineCardCallbacks = card_callbacks
@@ -858,6 +924,7 @@ class FwsViewComponentChatTemplateTimelineCard(ttk.Frame):
                 providers=self._part_providers,
                 on_state_change=self._on_card_body_state_change,
                 on_memo_append=self.append_memo_line,
+                on_memo_prepend=self.prepend_memo_line,
                 on_bind_select=self._bind_select_recursive,
             )
         )
@@ -867,7 +934,8 @@ class FwsViewComponentChatTemplateTimelineCard(ttk.Frame):
             state_data=self._initial_state_data,
             item_context=item_context,
         )
-        self.card_body.build_ui()
+        with fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateGridBase.batch_geometry_sync():
+            self.card_body.build_ui()
         self.card_body.pack(fill=tk.X, expand=True)
 
         self.paned_body.add(self.scr_checklist, weight=1)
@@ -891,7 +959,6 @@ class FwsViewComponentChatTemplateTimelineCard(ttk.Frame):
 
         # ボディ初期高さの算出・設定（自然高さを最小〜初期表示上限高さの範囲に収める）
         self.frm_checklist.update_idletasks()
-        self.frm_memo.update_idletasks()
         natural_height: int = max(self.frm_checklist.winfo_reqheight(), self.frm_memo.winfo_reqheight())
         initial_height: int = max(
             self.BODY_MIN_HEIGHT_PX,
@@ -922,6 +989,7 @@ class FwsViewComponentChatTemplateTimelineCard(ttk.Frame):
 
         # 6. 削除ボタンを除く全子孫ウィジェットへ選択イベントを再帰バインド
         self._bind_select_recursive(self)
+        self.bind("<Destroy>", self._on_destroy, add="+")
 
     def set_selected(self, is_selected: bool) -> None:
         """
@@ -960,6 +1028,21 @@ class FwsViewComponentChatTemplateTimelineCard(ttk.Frame):
         else:
             self.configure(style="TFrame")
 
+    def refresh_theme(self, sync_layout: bool = False) -> None:
+        """
+        Summary:
+            カードの選択枠スタイルおよび内包カード本体のテーマを再適用します。
+        Description:
+            refresh_selection_style() で選択枠スタイルを更新し、
+            card_body.refresh_theme(sync_layout=sync_layout) で配下セクション・パーツのテーマおよびグリッドジオメトリを同期します。
+        Args:
+            sync_layout: bool - フォント変更等に伴いレイアウト・ジオメトリの再同期を行う場合は True（デフォルト False）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.refresh_selection_style()
+        self.card_body.refresh_theme(sync_layout=sync_layout)
+
     def delete(self) -> None:
         """
         Summary:
@@ -994,6 +1077,22 @@ class FwsViewComponentChatTemplateTimelineCard(ttk.Frame):
             if not self.blk_accordion.is_expanded:
                 self.blk_accordion.toggle()
 
+    def _replace_memo_text(self, new_memo: str) -> str:
+        """
+        Summary:
+            メモテキストエリアの本文全体を指定文字列で置き換え、可逆エスケープ済み文字列を返却します。
+        Description:
+            txt_memo の表示内容を new_memo で全置換し、DBオートセーブ用に
+            バックスラッシュおよび実改行を可逆エスケープした文字列を返却します。
+        Args:
+            new_memo: str - 置換後のメモ本文全文。
+        Returns:
+            str - 可逆エスケープ済みの置換後メモ本文全文。
+        """
+        self.txt_memo.delete("1.0", tk.END)
+        self.txt_memo.insert("1.0", new_memo)
+        return fws_string_util.escape_newlines(new_memo)
+
     def append_memo_text(self, append_line: str) -> str:
         """
         Summary:
@@ -1006,14 +1105,9 @@ class FwsViewComponentChatTemplateTimelineCard(ttk.Frame):
         Returns:
             str - 可逆エスケープ済みの追記後メモ本文全文。
         """
-        current_memo: str = str(self.txt_memo.get("1.0", tk.END)).rstrip("\r\n")
-        if current_memo:
-            new_memo: str = f"{current_memo}\n{append_line}"
-        else:
-            new_memo = append_line
-        self.txt_memo.delete("1.0", tk.END)
-        self.txt_memo.insert("1.0", new_memo)
-        return fws_string_util.escape_newlines(new_memo)
+        current_memo: str = str(self.txt_memo.get("1.0", "end-1c"))
+        new_memo: str = f"{current_memo}\n{append_line}" if current_memo else append_line
+        return self._replace_memo_text(new_memo)
 
     def append_memo_line(self, append_line: str) -> None:
         """
@@ -1028,6 +1122,38 @@ class FwsViewComponentChatTemplateTimelineCard(ttk.Frame):
             None - 戻り値なし。
         """
         new_memo: str = self.append_memo_text(append_line)
+        self._card_callbacks.on_memo_change(self, new_memo)
+
+    def prepend_memo_text(self, prepend_text: str) -> str:
+        """
+        Summary:
+            メモテキストエリアの先頭に整形文字列を自動挿入します。
+        Description:
+            既存のメモ本文が空でない場合は空行1行（実改行2つ）を挟んで先頭に指定文字列を挿入し、
+            空の場合はそのまま設定して画面表示を更新した上で、DBオートセーブ用に
+            バックスラッシュおよび実改行を可逆エスケープしたメモ全文を返却します。
+        Args:
+            prepend_text: str - 先頭に挿入する文字列。
+        Returns:
+            str - 可逆エスケープ済みの挿入後メモ本文全文。
+        """
+        current_memo: str = str(self.txt_memo.get("1.0", "end-1c"))
+        new_memo: str = f"{prepend_text}\n\n{current_memo}" if current_memo else prepend_text
+        return self._replace_memo_text(new_memo)
+
+    def prepend_memo_line(self, prepend_text: str) -> None:
+        """
+        Summary:
+            メモ欄先頭へ文字列を挿入し、DBオートセーブ通知を発火します。
+        Description:
+            prepend_memo_text でメモ本文の先頭へ文字列を挿入した後、
+            _card_callbacks.on_memo_change を呼び出してDBへの即時保存を行います。
+        Args:
+            prepend_text: str - 先頭に挿入する文字列。
+        Returns:
+            None - 戻り値なし。
+        """
+        new_memo: str = self.prepend_memo_text(prepend_text)
         self._card_callbacks.on_memo_change(self, new_memo)
 
     def refresh_dynamic_parts(self) -> None:
@@ -1083,7 +1209,7 @@ class FwsViewComponentChatTemplateTimelineCard(ttk.Frame):
         Returns:
             None - 戻り値なし。
         """
-        memo_text: str = fws_string_util.escape_newlines(str(self.txt_memo.get("1.0", tk.END)).rstrip("\r\n"))
+        memo_text: str = fws_string_util.escape_newlines(str(self.txt_memo.get("1.0", "end-1c")))
         self._card_callbacks.on_memo_change(self, memo_text)
 
     def _on_toggle_complete(self) -> None:
@@ -1105,15 +1231,87 @@ class FwsViewComponentChatTemplateTimelineCard(ttk.Frame):
         Summary:
             左右分割ペインのリサイズイベント処理を行います。
         Description:
-            ユーザーによるサッシュ手動調整前かつ有効な横幅が確定したタイミングで、
-            左右ペインが均等幅（50:50）となるようサッシュ位置を中央に設定します。
+            ユーザーによるサッシュ手動調整前かつ有効な横幅が確定したタイミングで保留横幅を更新し、
+            初回（_has_initial_sash が False）は after_idle で、2回目以降の連続幅変更時は既存予約をキャンセルした上で
+            PANED_SASH_DEBOUNCE_MS ミリ秒のデバウンス後に均等サッシュ位置反映を予約します。
         Args:
             event: tk.Event - TkinterのConfigureイベントオブジェクト。
         Returns:
             None - 戻り値なし。
         """
         if not self._is_sash_manual and event.width > 1:
-            self.paned_body.sashpos(0, event.width // 2)
+            self._pending_sash_width = int(event.width)
+            if not self._has_initial_sash:
+                if self._sash_after_id is None:
+                    self._sash_after_id = self.after_idle(self._flush_paned_body_sash)
+            else:
+                self._cancel_sash_job()
+                self._sash_after_id = self.after(
+                    self.PANED_SASH_DEBOUNCE_MS,
+                    self._flush_paned_body_sash,
+                )
+
+    def _flush_paned_body_sash(self) -> None:
+        """
+        Summary:
+            予約された左右分割ペインの均等サッシュ位置設定を実行します。
+        Description:
+            自身と paned_body の生存確認および手動調整未実施を確認し、
+            保留横幅の半分と現在の sashpos(0) が異なる場合のみサッシュ位置を更新して
+            初回サッシュ設定済みフラグを True へ更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._sash_after_id = None
+        try:
+            if not self.winfo_exists() or not self.paned_body.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        if self._is_sash_manual or self._pending_sash_width <= 1:
+            return
+        target_pos: int = self._pending_sash_width // 2
+        try:
+            if self.paned_body.sashpos(0) != target_pos:
+                self.paned_body.sashpos(0, target_pos)
+        except tk.TclError:
+            return
+        self._has_initial_sash = True
+
+    def _on_destroy(self, event: Any = None) -> None:
+        """
+        Summary:
+            カードウィジェット破棄時の保留ジョブ後始末を行います。
+        Description:
+            自身の破棄イベント時に _cancel_sash_job() を呼び出して未実行の after / after_idle ジョブを破棄します。
+        Args:
+            event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        """
+        if event is not None and event.widget is not self:
+            return
+        self._cancel_sash_job()
+
+    def _cancel_sash_job(self) -> None:
+        """
+        Summary:
+            予約済みのサッシュ位置同期ジョブを安全にキャンセルします。
+        Description:
+            _sash_after_id が設定されている場合に after_cancel() を実行して None へクリアします。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._sash_after_id is not None:
+            try:
+                self.after_cancel(self._sash_after_id)
+            except tk.TclError:
+                pass
+            self._sash_after_id = None
 
     def _on_paned_body_drag(self, event: tk.Event) -> None:
         """

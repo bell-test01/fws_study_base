@@ -6,7 +6,7 @@ Description:
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    Implemented
+    0.49.0.0
 """
 #region imports
 from dataclasses import dataclass
@@ -26,6 +26,8 @@ class FwsEntityChatTemplateRSpareMaster:
     """str - 背番号"""
     model_name: str = ""
     """str - 対象機種名"""
+    item_name: str = ""
+    """str - 品名"""
     description: str = ""
     """str - 予備品説明"""
     sort_order: int = 0

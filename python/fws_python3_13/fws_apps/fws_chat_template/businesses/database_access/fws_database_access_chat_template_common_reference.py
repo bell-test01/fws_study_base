@@ -6,7 +6,7 @@ Description:
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.46.0.0
+    0.54.0.0
 """
 #region imports
 from pathlib import Path
@@ -140,6 +140,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
             "SELECT"
             "   rm_number"
             "   ,model_name"
+            "   ,item_name"
             "   ,description"
             "   ,sort_order"
             "   ,created_at"
@@ -493,6 +494,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         return fws_entity_chat_template_r_spare_master.FwsEntityChatTemplateRSpareMaster(
             rm_number=str(row["rm_number"]),
             model_name=str(row["model_name"]),
+            item_name=str(row["item_name"]),
             description=str(row["description"]),
             sort_order=int(row["sort_order"]),
             created_at=str(row["created_at"]),

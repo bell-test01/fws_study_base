@@ -6,7 +6,7 @@ Description:
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.47.0.0
+    0.57.0.0
 """
 #region imports
 from datetime                                                       import datetime
@@ -357,7 +357,7 @@ class FwsBusinessChatTemplate:
     ) -> fws_entity_chat_template_ticket_onsite_engineer.FwsEntityChatTemplateTicketOnsiteEngineer:
         """
         Summary:
-            指定された複合キーおよびリビジョンに属するオンサイト報告保守員情報（連絡先・所属・保守員）を取得します。
+            指定された複合キーおよびリビジョンに属するオンサイト報告保守員情報（日付・連絡先・所属・保守員）を取得します。
         Description:
             DAO経由でオンサイト報告保守員関連テーブルから指定キー・リビジョンの有効レコードを取得し、
             FwsEntityChatTemplateTicketOnsiteEngineer として返却します。
@@ -401,7 +401,7 @@ class FwsBusinessChatTemplate:
             description: str - チケット詳細テキスト本文。
             devices_data: list[dict[str, Any]] - 機器明細データ（交換予定パーツ・指定予備品リスト内包）の辞書リスト。
             onsite_spares_data: list[dict[str, str]] - オンサイト報告予備品データの辞書リスト。
-            onsite_data: dict[str, Any] - オンサイト報告保守員情報辞書（phone_numbers, affiliations）。
+            onsite_data: dict[str, Any] - オンサイト報告保守員情報辞書（scheduled_arrival_at, pre_departure_at, phone_numbers, affiliations）。
             priority: str - 優先度（未指定時は空文字）。
         Returns:
             None - 戻り値なし。
@@ -438,6 +438,9 @@ class FwsBusinessChatTemplate:
             for item_number, (rm_number, model_name, serial_number) in enumerate(valid_onsite_spares, start=0)
         ]
 
+        scheduled_arrival_at: str = str(onsite_data.get("scheduled_arrival_at", "")).strip()
+        pre_departure_at: str = str(onsite_data.get("pre_departure_at", "")).strip()
+
         phone_numbers: list[str] = []
         for phone in onsite_data.get("phone_numbers", []):
             stripped_phone: str = str(phone).strip()
@@ -472,6 +475,8 @@ class FwsBusinessChatTemplate:
             ticket_number=ticket_number,
             prefecture=prefecture,
             building_name=building_name,
+            scheduled_arrival_at=scheduled_arrival_at,
+            pre_departure_at=pre_departure_at,
             phone_numbers=phone_numbers,
             affiliations=affiliations,
         )
@@ -818,9 +823,9 @@ class FwsBusinessChatTemplate:
     ) -> None:
         """
         Summary:
-            指定された複合キーのチケット（基本情報、詳細テキスト、機器明細、交換予定パーツ、指定予備品、オンサイト報告予備品、オンサイト報告連絡先・所属・保守員、時系列タスク）を論理削除します。
+            指定された複合キーのチケット（基本情報、詳細テキスト、機器明細、交換予定パーツ、指定予備品、オンサイト報告予備品、オンサイト報告日付・連絡先・所属・保守員、時系列タスク）を論理削除します。
         Description:
-            1. チケット操作DAOの logical_delete_ticket により tickets および左ペイン8子テーブルの全リビジョンを論理削除（is_deleted = 1）します。
+            1. チケット操作DAOの logical_delete_ticket により tickets および左ペイン9子テーブルの全リビジョンを論理削除（is_deleted = 1）します。
             2. 時系列操作DAOの logical_delete_by_ticket により ticket_timeline_tasks の全リビジョンを論理削除（is_deleted = 1）します。
         Args:
             ticket_number: str - チケット管理番号。
@@ -1076,25 +1081,26 @@ class FwsBusinessChatTemplate:
         Returns:
             list[fws_entity_chat_template_ticket_device.FwsEntityChatTemplateTicketDevice] - 構築された機器明細エンティティリスト。
         """
-        valid_devices: list[tuple[str, str, str, str, list[tuple[str, str, str, list[tuple[str, str]]]]]] = []
+        valid_devices: list[tuple[str, str, str, str, list[tuple[str, str, str, list[tuple[str, str, str]]]]]] = []
         for device in devices_data:
             rack_name: str = str(device.get("rack_name", "")).strip()
             hostname: str = str(device.get("hostname", "")).strip()
             model_name: str = str(device.get("model_name", "")).strip()
             device_serial: str = str(device.get("serial_number", "")).strip()
 
-            valid_parts: list[tuple[str, str, str, list[tuple[str, str]]]] = []
+            valid_parts: list[tuple[str, str, str, list[tuple[str, str, str]]]] = []
             for part in device.get("planned_parts", []):
                 part_name: str = str(part.get("part_name", "")).strip()
                 part_serial: str = str(part.get("serial_number", "")).strip()
                 manual_file_name: str = str(part.get("manual_file_name", "")).strip()
 
-                valid_spares: list[tuple[str, str]] = []
+                valid_spares: list[tuple[str, str, str]] = []
                 for spare in part.get("r_spares", []):
                     rm_number: str = str(spare.get("rm_number", "")).strip()
                     spare_model_name: str = str(spare.get("model_name", "")).strip()
-                    if rm_number or spare_model_name:
-                        valid_spares.append((rm_number, spare_model_name))
+                    spare_item_name: str = str(spare.get("item_name", "")).strip()
+                    if rm_number or spare_model_name or spare_item_name:
+                        valid_spares.append((rm_number, spare_model_name, spare_item_name))
 
                 if part_name or part_serial or manual_file_name or valid_spares:
                     valid_parts.append((part_name, part_serial, manual_file_name, valid_spares))
@@ -1126,8 +1132,12 @@ class FwsBusinessChatTemplate:
                         item_number=spare_idx,
                         rm_number=rm_number,
                         model_name=spare_model_name,
+                        item_name=spare_item_name,
                     )
-                    for spare_idx, (rm_number, spare_model_name) in enumerate(valid_spares, start=0)
+                    for spare_idx, (rm_number, spare_model_name, spare_item_name) in enumerate(
+                        valid_spares,
+                        start=0,
+                    )
                 ]
                 planned_part_entities.append(
                     fws_entity_chat_template_ticket_planned_part.FwsEntityChatTemplateTicketPlannedPart(

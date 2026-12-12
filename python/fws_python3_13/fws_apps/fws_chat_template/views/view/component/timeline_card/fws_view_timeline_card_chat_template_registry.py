@@ -2,13 +2,13 @@
 Summary:
     時系列タスクカード本体ファクトリおよびレジストリモジュール。
 Description:
-    タスクテンプレートID（T0006, T0014, T0013）に対応するカード本体クラスを TIMELINE_CARD_REGISTRY へマッピングし、
+    タスクテンプレートID（T0006, T0007, T0014, T0013, T0015）に対応するカード本体クラスを TIMELINE_CARD_REGISTRY へマッピングし、
     create_timeline_card_body() ファクトリ関数を提供します。
     生成連鎖: TimelineBlock.add_card ➔ TimelineCard.build_ui ➔ create_timeline_card_body ➔ 各カード.build_ui
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.48.0.0
+    0.66.0.0
 """
 #region imports
 import tkinter as tk
@@ -16,8 +16,10 @@ from typing import Any
 
 from fws_apps.tkinter.fws_chat_template.views.view.component.timeline_card import (
     fws_view_timeline_card_chat_template_base,
+    fws_view_timeline_card_chat_template_engineer_report,
     fws_view_timeline_card_chat_template_onsite_briefing,
-    fws_view_timeline_card_chat_template_onsite_v2,
+    fws_view_timeline_card_chat_template_onsite_prep,
+    fws_view_timeline_card_chat_template_onsite_work,
     fws_view_timeline_card_chat_template_parts,
     fws_view_timeline_card_chat_template_tehai_start,
 )
@@ -29,8 +31,10 @@ TIMELINE_CARD_REGISTRY: dict[
     type[fws_view_timeline_card_chat_template_base.FwsViewTimelineCardChatTemplateBase],
 ] = {
     "T0006": fws_view_timeline_card_chat_template_tehai_start.FwsViewTimelineCardChatTemplateTehaiStart,
+    "T0007": fws_view_timeline_card_chat_template_engineer_report.FwsViewTimelineCardChatTemplateEngineerReport,
     "T0014": fws_view_timeline_card_chat_template_onsite_briefing.FwsViewTimelineCardChatTemplateOnsiteBriefing,
-    "T0013": fws_view_timeline_card_chat_template_onsite_v2.FwsViewTimelineCardChatTemplateOnsiteV2,
+    "T0013": fws_view_timeline_card_chat_template_onsite_prep.FwsViewTimelineCardChatTemplateOnsitePrep,
+    "T0015": fws_view_timeline_card_chat_template_onsite_work.FwsViewTimelineCardChatTemplateOnsiteWork,
 }
 """dict[str, type[FwsViewTimelineCardChatTemplateBase]] - タスクテンプレートIDとカード本体クラスのマッピング辞書"""
 

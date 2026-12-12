@@ -2,12 +2,12 @@
 Summary:
     チケットオンサイト報告保守員情報エンティティモジュール。
 Description:
-    データベースの ticket_onsite_contacts, ticket_onsite_affiliations, および ticket_onsite_affiliation_members テーブルの
+    データベースの ticket_onsite_dates, ticket_onsite_contacts, ticket_onsite_affiliations, および ticket_onsite_affiliation_members テーブルの
     集約構造に対応するデータ構造を提供します。
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    Implemented
+    0.57.0.0
 """
 #region imports
 from dataclasses import dataclass, field
@@ -21,7 +21,7 @@ class FwsEntityChatTemplateTicketOnsiteEngineer:
     Summary:
         チケットオンサイト報告保守員情報エンティティクラス。
     Description:
-        オンサイト報告保守員エリア（連絡先電話番号・所属・所属保守員）の集約構造を保持します。
+        オンサイト報告保守員エリア（日付・連絡先電話番号・所属・所属保守員）の集約構造を保持します。
     """
 
     ticket_number: str = ""
@@ -32,6 +32,10 @@ class FwsEntityChatTemplateTicketOnsiteEngineer:
     """str - 物件名"""
     revision: int = 1
     """int - リビジョン番号（世代管理）"""
+    scheduled_arrival_at: str = ""
+    """str - 到着予定日時"""
+    pre_departure_at: str = ""
+    """str - 出発前日時"""
     phone_numbers: list[str] = field(default_factory=list)
     """list[str] - 電話番号リスト"""
     affiliations: list[dict[str, Any]] = field(default_factory=list)

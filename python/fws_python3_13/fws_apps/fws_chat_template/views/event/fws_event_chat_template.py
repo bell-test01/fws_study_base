@@ -9,7 +9,7 @@ ScreenName:
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.47.0.0
+    0.66.0.0
 """
 #region imports
 import tkinter as tk
@@ -74,17 +74,17 @@ class FwsEventChatTemplate:
 
         # 機種マスタデータをDBから取得してテーブルコンポーネントへ設定
         model_names: list[str] = self._fws_logic_chat_template_obj.get_device_model_names()
-        self._fws_view_chat_template_obj.tbl_device.set_model_candidates(model_names)
+        self._fws_view_chat_template_obj.tbl_target_device.set_model_candidates(model_names)
         self._fws_view_chat_template_obj.tbl_onsite_spare.set_model_candidates(model_names)
 
         # 交換パーツマスタデータをDBから取得してテーブルコンポーネントへ設定
         part_names: list[str] = self._fws_logic_chat_template_obj.get_part_names()
-        self._fws_view_chat_template_obj.tbl_device.set_part_candidates(part_names)
+        self._fws_view_chat_template_obj.tbl_target_device.set_part_candidates(part_names)
 
         # R指定予備品マスタデータをDBから取得してテーブルコンポーネントへ設定
-        r_spare_master_map: dict[str, dict[str, str]] = self._fws_logic_chat_template_obj.get_r_spare_masters()
-        self._fws_view_chat_template_obj.tbl_device.set_r_spare_master_map(r_spare_master_map)
-        self._fws_view_chat_template_obj.tbl_onsite_spare.set_master_map(r_spare_master_map)
+        r_spare_records: list[dict[str, str]] = self._fws_logic_chat_template_obj.get_r_spare_master_records()
+        self._fws_view_chat_template_obj.tbl_target_device.set_r_spare_records(r_spare_records)
+        self._fws_view_chat_template_obj.tbl_onsite_spare.set_r_spare_records(r_spare_records)
 
         
         self._bind_events()
@@ -106,8 +106,8 @@ class FwsEventChatTemplate:
         self._fws_view_chat_template_obj.chk_topmost.configure(command=self.chk_topmost_click)
         self._fws_view_chat_template_obj.scl_alpha.configure(command=self.scl_alpha_change)
 
-        # 機器情報テーブルイベント
-        self._fws_view_chat_template_obj.tbl_device.set_callbacks(
+        # 作業対象機器登録グリッドイベント
+        self._fws_view_chat_template_obj.tbl_target_device.set_callbacks(
             device_docs_provider=self._get_device_docs,
             on_folder_click=self.txt_device_folder_click,
         )
@@ -171,9 +171,11 @@ class FwsEventChatTemplate:
             on_reorder=self._on_cards_reordered,
             device_provider=self._get_device_records,
             onsite_spare_provider=self._fws_view_chat_template_obj.tbl_onsite_spare.get_data,
+            onsite_engineer_provider=self._fws_view_chat_template_obj.tbl_onsite_engineer.get_data,
             on_folder_click=self.txt_device_folder_click,
             on_file_double_click=self.trv_checksheet_files_double_click,
             building_name_provider=self._get_building_name,
+            ticket_keys_provider=self._get_ticket_keys,
             checksheet_path_resolver=self._fws_logic_chat_template_obj.resolve_checksheet_folder_path,
             device_note_images_provider=self._fws_logic_chat_template_obj.get_device_note_images,
         )
@@ -222,6 +224,10 @@ class FwsEventChatTemplate:
             is_dark,
             app_font=self._fws_view_chat_template_obj.app_font,
         )
+        self._fws_view_chat_template_obj.tbl_target_device.refresh_theme(sync_layout=False)
+        self._fws_view_chat_template_obj.tbl_onsite_spare.refresh_theme(sync_layout=False)
+        self._fws_view_chat_template_obj.tbl_onsite_engineer.refresh_theme(sync_layout=False)
+        self._fws_view_chat_template_obj.blk_timeline.refresh_theme(sync_layout=False)
 
         self._set_status_msg(fws_const_chat_template.get_message(fws_const_chat_template.MSG_INFO_READY))
     #endregion
@@ -631,7 +637,7 @@ class FwsEventChatTemplate:
         self._update_ticket_links("", "")
         self._update_all_candidates()
         self._fws_view_chat_template_obj.blk_desc.clear_text()
-        self._fws_view_chat_template_obj.tbl_device.clear_rows()
+        self._fws_view_chat_template_obj.tbl_target_device.clear_rows()
         self._fws_view_chat_template_obj.tbl_onsite_spare.clear_rows()
         self._fws_view_chat_template_obj.tbl_onsite_engineer.clear_all()
         self._fws_view_chat_template_obj.blk_timeline.clear_cards()
@@ -668,7 +674,7 @@ class FwsEventChatTemplate:
             return
 
         description: str = self._fws_view_chat_template_obj.blk_desc.get_text()
-        devices_data: list[dict[str, Any]] = self._fws_view_chat_template_obj.tbl_device.get_data()
+        devices_data: list[dict[str, Any]] = self._fws_view_chat_template_obj.tbl_target_device.get_data()
         onsite_spares_data: list[dict[str, str]] = self._fws_view_chat_template_obj.tbl_onsite_spare.get_data()
         onsite_data: dict[str, Any] = self._fws_view_chat_template_obj.tbl_onsite_engineer.get_data()
 
@@ -837,7 +843,10 @@ class FwsEventChatTemplate:
             is_dark,
             app_font=self._fws_view_chat_template_obj.app_font,
         )
-        self._fws_view_chat_template_obj.blk_timeline.refresh_selection_style()
+        self._fws_view_chat_template_obj.tbl_target_device.refresh_theme(sync_layout=False)
+        self._fws_view_chat_template_obj.tbl_onsite_spare.refresh_theme(sync_layout=False)
+        self._fws_view_chat_template_obj.tbl_onsite_engineer.refresh_theme(sync_layout=False)
+        self._fws_view_chat_template_obj.blk_timeline.refresh_theme(sync_layout=False)
         fws_const_chat_template.save_dark_mode(is_dark)
         mode_param: str = (
             fws_const_chat_template.MSG_PARAM_DARK_MODE
@@ -1162,7 +1171,7 @@ class FwsEventChatTemplate:
 
         self._fws_view_chat_template_obj.cmb_priority.set(ticket_data["priority"])
         self._fws_view_chat_template_obj.blk_desc.set_text(ticket_data["description"])
-        self._fws_view_chat_template_obj.tbl_device.set_data(devices)
+        self._fws_view_chat_template_obj.tbl_target_device.set_data(devices)
         self._fws_view_chat_template_obj.tbl_onsite_spare.set_data(onsite_spares)
         self._fws_view_chat_template_obj.tbl_onsite_engineer.set_data(onsite_info)
         self._fws_view_chat_template_obj.blk_timeline.set_cards_data(timeline_data)
@@ -1409,6 +1418,10 @@ class FwsEventChatTemplate:
 
         fws_const_chat_template.save_font_size(new_size)
         self._fws_view_chat_template_obj.app_font.configure(size=new_size)
+        self._fws_view_chat_template_obj.tbl_target_device.refresh_theme(sync_layout=True)
+        self._fws_view_chat_template_obj.tbl_onsite_spare.refresh_theme(sync_layout=True)
+        self._fws_view_chat_template_obj.tbl_onsite_engineer.refresh_theme(sync_layout=True)
+        self._fws_view_chat_template_obj.blk_timeline.refresh_theme(sync_layout=True)
         self._set_status_msg(fws_const_chat_template.get_message(fws_const_chat_template.MSG_INFO_READY))
 
     def _save_session(self) -> None:
@@ -1501,15 +1514,15 @@ class FwsEventChatTemplate:
     def _get_device_records(self) -> list[dict[str, Any]]:
         """
         Summary:
-            左ペイン機器テーブルから入力済み全行の明細データ（交換予定パーツ含む）を取得します。
+            左ペイン作業対象機器登録グリッドから入力済み全行の明細データ（交換予定パーツ・指定予備品含む）を取得します。
         Description:
-            機器テーブルの get_data を呼び出し、入力済み明細行の辞書リストを返却します。
+            作業対象機器登録グリッドの get_data を呼び出し、入力済み明細行の辞書リストを返却します。
         Args:
             なし
         Returns:
             list[dict[str, Any]] - 明細行データ辞書リスト。
         """
-        return self._fws_view_chat_template_obj.tbl_device.get_data()
+        return self._fws_view_chat_template_obj.tbl_target_device.get_data()
 
     def _get_planned_parts_records(self) -> list[dict[str, Any]]:
         """

@@ -6,7 +6,7 @@ Description:
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    Implemented
+    0.49.0.0
 """
 #region imports
 from dataclasses import dataclass
@@ -19,7 +19,7 @@ class FwsEntityChatTemplateTicketRSpare:
     Summary:
         チケット指定予備品情報エンティティクラス。
     Description:
-        データベースの ticket_r_spares テーブルの1レコード構造（交換予定パーツ配下の背番号・型番）を保持します。
+        データベースの ticket_r_spares テーブルの1レコード構造（交換予定パーツ配下の背番号・型番・品名）を保持します。
     """
 
     ticket_number: str = ""
@@ -40,6 +40,8 @@ class FwsEntityChatTemplateTicketRSpare:
     """str - 背番号"""
     model_name: str = ""
     """str - 型番"""
+    item_name: str = ""
+    """str - 品名"""
     is_deleted: int = 0
     """int - 論理削除フラグ（0: 有効, 1: 削除済み）"""
     created_at: str = ""

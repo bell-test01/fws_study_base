@@ -3,26 +3,82 @@ Summary:
     時系列タスクカード本体基底クラスおよびセクション基底クラスモジュール。
 Description:
     セクション単位の見出しスキップ・階層インデントコンテンツ・完了ロックチェックを統一管理する
-    FwsViewTimelineCardChatTemplateSectionBase、セクション集約型カード本体基底クラス
+    FwsViewTimelineCardChatTemplateSectionBase、宣言型コンテンツブロック定義
+    （FwsTimelineSectionFormBlockSpec / FwsTimelineSectionTableBlockSpec）と汎用セクションクラス
+    FwsViewTimelineCardChatTemplateGenericSection、セクション集約型カード本体基底クラス
     FwsViewTimelineCardChatTemplateBase、および未定義タスクテンプレートID用のフォールバッククラス
     FwsViewTimelineCardChatTemplateFallback を定義します。
     生成連鎖: TimelineBlock.add_card ➔ TimelineCard.build_ui ➔ create_timeline_card_body ➔ 各カード.build_ui
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    Implemented
+    0.64.0.0
 """
 #region imports
 import copy
+from dataclasses import dataclass
+from functools import partial
 import tkinter as tk
 from tkinter import ttk
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from fws_lib.tkinter.util import fws_util_lib_style
 
+from fws_apps.tkinter.fws_chat_template.constant import fws_const_chat_template
+from fws_apps.tkinter.fws_chat_template.views.view.component import (
+    fws_view_component_chat_template_grid_base,
+)
 from fws_apps.tkinter.fws_chat_template.views.view.component.timeline_card import (
     fws_view_timeline_card_chat_template_parts,
 )
+#endregion
+
+
+#region dataclasses
+@dataclass(frozen=True)
+class FwsTimelineSectionFormBlockSpec:
+    """
+    Summary:
+        汎用セクション内フォームグリッドブロック定義データクラス。
+    Description:
+        FwsViewTimelineCardChatTemplateGenericSection に配置する固定フォームグリッド
+        （FwsViewComponentChatTemplateFormGrid）のブロックキー・見出し・項目定義タプルを保持します。
+    """
+
+    block_key: str
+    """str - セクション内でのブロック識別キー"""
+    title_text: str
+    """str - グリッド見出し文字列"""
+    fields: tuple[fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec, ...]
+    """tuple[FwsChatTemplateFormFieldSpec, ...] - フォーム行定義タプル"""
+    initial_col_widths: tuple[int, ...] = fws_const_chat_template.GRID_FORM_INITIAL_COL_WIDTHS
+    """tuple[int, ...] - フォームグリッドの初期列幅（ピクセル）"""
+    min_col_widths: tuple[int, ...] = fws_const_chat_template.GRID_FORM_MIN_COL_WIDTHS
+    """tuple[int, ...] - フォームグリッドの最小列幅（ピクセル）"""
+    has_action_col: bool | None = None
+    """bool | None - 3列目（操作列）表示有無（None時は fields の action_label 有無で自動判定）"""
+
+
+@dataclass(frozen=True)
+class FwsTimelineSectionTableBlockSpec:
+    """
+    Summary:
+        汎用セクション内テーブルグリッドブロック定義データクラス。
+    Description:
+        FwsViewTimelineCardChatTemplateGenericSection に配置する動的明細テーブルグリッド
+        （FwsViewComponentChatTemplateTableGrid）の保存キー・見出し・列定義・挙動設定を保持します。
+    """
+
+    block_key: str
+    """str - セクション直下の state_data 保存キー兼ブロック識別キー"""
+    title_text: str
+    """str - グリッド見出し文字列"""
+    columns: tuple[fws_view_component_chat_template_grid_base.FwsChatTemplateTableColumnSpec, ...]
+    """tuple[FwsChatTemplateTableColumnSpec, ...] - テーブル列定義タプル"""
+    allow_empty: bool = False
+    """bool - 0件許容フラグ"""
+    add_button_text: str = "行追加"
+    """str - 追加ボタン文言"""
 #endregion
 
 
@@ -55,6 +111,7 @@ class FwsViewTimelineCardChatTemplateSectionBase(
         done_memo_template: str,
         item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext,
         on_change: Callable[[], None],
+        done_prepend_memo_template: str = "",
         **kwargs: Any,
     ) -> None:
         """
@@ -70,9 +127,10 @@ class FwsViewTimelineCardChatTemplateSectionBase(
             title: str - 上端見出し表示文言。
             done_part_key: str - 下端完了チェックの状態キー名。
             done_label: str - 下端完了チェックの表示文言。
-            done_memo_template: str - 下端完了チェックON時のメモ転記テンプレート。
+            done_memo_template: str - 下端完了チェックON時のメモ末尾追記テンプレート。
             item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext - 外部プロバイダおよびコールバック束。
             on_change: Callable[[], None] - セクション変更通知コールバック。
+            done_prepend_memo_template: str - 下端完了チェックON時のメモ先頭挿入テンプレート（デフォルト空文字）。
             **kwargs: Any - ttk.Frame へ渡す追加引数。
         Returns:
             None - 戻り値なし。
@@ -93,7 +151,9 @@ class FwsViewTimelineCardChatTemplateSectionBase(
         self._done_label: str = done_label
         """str - 下端完了チェックの表示文言"""
         self._done_memo_template: str = done_memo_template
-        """str - 下端完了チェックON時のメモ転記テンプレート"""
+        """str - 下端完了チェックON時のメモ末尾追記テンプレート"""
+        self._done_prepend_memo_template: str = done_prepend_memo_template
+        """str - 下端完了チェックON時のメモ先頭挿入テンプレート"""
         self._item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext = item_context
         """fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext - 外部プロバイダおよびコールバック束"""
         self._content_parts: list[fws_view_timeline_card_chat_template_parts.FwsTimelinePartBase] = []
@@ -139,7 +199,9 @@ class FwsViewTimelineCardChatTemplateSectionBase(
             memo_template=self._done_memo_template,
             part_value_getter=self._get_part_value,
             on_memo_append=self._item_context.on_memo_append,
+            on_memo_prepend=self._item_context.on_memo_prepend,
             on_change=self._on_done_change,
+            prepend_memo_template=self._done_prepend_memo_template,
         )
         self.part_done_check.build_ui()
         self.part_done_check.pack(anchor=tk.W, padx=(0, 0), pady=(0, 2))
@@ -182,6 +244,7 @@ class FwsViewTimelineCardChatTemplateSectionBase(
         self.part_done_check.set_disabled(is_skipped)
         self._set_content_disabled(is_content_disabled)
         fws_util_lib_style.apply_widget_theme(self)
+        self.refresh_theme()
 
     def set_disabled(self, is_disabled: bool) -> None:
         """
@@ -201,8 +264,24 @@ class FwsViewTimelineCardChatTemplateSectionBase(
             self.part_done_check.set_disabled(True)
             self._set_content_disabled(True)
             fws_util_lib_style.apply_widget_theme(self)
+            self.refresh_theme()
             return
         self.apply_disabled_states()
+
+    def refresh_theme(self, sync_layout: bool = False) -> None:
+        """
+        Summary:
+            セクション内の全パーツへテーマ再適用を伝播します。
+        Description:
+            _parts および _content_parts に登録された全パーツから重複を排除した上で、
+            各パーツの refresh_theme(sync_layout=sync_layout) を順次呼び出します。
+        Args:
+            sync_layout: bool - フォント変更等に伴いレイアウト・ジオメトリの再同期を行う場合は True（デフォルト False）。
+        Returns:
+            None - 戻り値なし。
+        """
+        for part in dict.fromkeys([*self._parts.values(), *self._content_parts]):
+            part.refresh_theme(sync_layout=sync_layout)
 
     def refresh_dynamic_parts(self) -> None:
         """
@@ -271,8 +350,9 @@ class FwsViewTimelineCardChatTemplateSectionBase(
         Summary:
             セクション内の指定キーに対応するパーツ現在値を文字列として取得します。
         Description:
-            _parts に対象キーのパーツが存在する場合は get_data() の文字列化結果を返却し、
-            未存在時は空文字列を返却します。
+            _parts に対象キーのパーツが存在する場合は get_data() の文字列化結果を返却します。
+            未存在時でもチケット複合キー（ticket_number / prefecture / building_name）の場合は
+            providers.ticket_keys_provider() から対応する値を返却し、それ以外は空文字列を返却します。
         Args:
             part_key: str - 参照対象パーツキー名。
         Returns:
@@ -281,10 +361,17 @@ class FwsViewTimelineCardChatTemplateSectionBase(
         part: fws_view_timeline_card_chat_template_parts.FwsTimelinePartBase | None = (
             self._parts.get(part_key)
         )
-        if part is None:
-            return ""
-        val: Any = part.get_data()
-        return "" if val is None else str(val)
+        if part is not None:
+            val: Any = part.get_data()
+            return "" if val is None else str(val)
+        ticket_key_indices: dict[str, int] = {
+            "ticket_number": 0,
+            "prefecture": 1,
+            "building_name": 2,
+        }
+        if part_key in ticket_key_indices:
+            return self._item_context.providers.ticket_keys_provider()[ticket_key_indices[part_key]]
+        return ""
 
     def _set_content_disabled(self, is_disabled: bool) -> None:
         """
@@ -328,6 +415,322 @@ class FwsViewTimelineCardChatTemplateSectionBase(
         """
         self.apply_disabled_states()
         self._notify_change()
+    #endregion
+
+
+class FwsViewTimelineCardChatTemplateGenericSection(FwsViewTimelineCardChatTemplateSectionBase):
+    """
+    Summary:
+        宣言型ブロック定義からフォーム・テーブルグリッド群を構築・管理する汎用セクションクラス。
+    Description:
+        FwsViewTimelineCardChatTemplateSectionBase を継承し、FwsTimelineSectionFormBlockSpec および
+        FwsTimelineSectionTableBlockSpec のシーケンスから FwsTimelinePartGrid 経由で各グリッドを構築し、
+        フラットフォーム値のマージ保存・復元・プレースホルダー参照・連動コールバック通知を一元管理します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        master: tk.Widget,
+        section_key: str,
+        title: str,
+        done_part_key: str,
+        done_label: str,
+        done_memo_template: str,
+        blocks: Sequence[FwsTimelineSectionFormBlockSpec | FwsTimelineSectionTableBlockSpec],
+        item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext,
+        on_change: Callable[[], None],
+        on_block_change: Callable[[str], None] | None = None,
+        on_field_change: Callable[[str, str], None] | None = None,
+        on_refresh_dynamic: Callable[[], None] | None = None,
+        done_prepend_memo_template: str = "",
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            セクション基本定義で基底クラスを初期化し、宣言的ブロック定義シーケンス・
+            ブロック/フィールド変更連動コールバック・動的UI更新コールバックおよびフォーム/テーブルグリッド管理辞書を初期化します。
+        Args:
+            master: tk.Widget - 親ウィジェット。
+            section_key: str - state_data 内のセクション識別キー。
+            title: str - 上端見出し表示文言。
+            done_part_key: str - 下端完了チェックの状態キー名。
+            done_label: str - 下端完了チェックの表示文言。
+            done_memo_template: str - 下端完了チェックON時のメモ末尾追記テンプレート。
+            blocks: Sequence[FwsTimelineSectionFormBlockSpec | FwsTimelineSectionTableBlockSpec] - コンテンツブロック定義シーケンス。
+            item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext - 外部プロバイダおよびコールバック束。
+            on_change: Callable[[], None] - セクション変更通知コールバック。
+            on_block_change: Callable[[str], None] | None - ブロック入力変更時の連動コールバック（省略時は None）。
+            on_field_change: Callable[[str, str], None] | None - フォーム項目入力変更時の連動コールバック (block_key, field_key)（省略時は None）。
+            on_refresh_dynamic: Callable[[], None] | None - 動的UI再構築コールバック（省略時は None）。
+            done_prepend_memo_template: str - 下端完了チェックON時のメモ先頭挿入テンプレート（デフォルト空文字）。
+            **kwargs: Any - 基底クラスへ渡す追加引数。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(
+            master,
+            section_key=section_key,
+            title=title,
+            done_part_key=done_part_key,
+            done_label=done_label,
+            done_memo_template=done_memo_template,
+            item_context=item_context,
+            on_change=on_change,
+            done_prepend_memo_template=done_prepend_memo_template,
+            **kwargs,
+        )
+        self._blocks: tuple[
+            FwsTimelineSectionFormBlockSpec | FwsTimelineSectionTableBlockSpec,
+            ...,
+        ] = tuple(blocks)
+        """tuple[FwsTimelineSectionFormBlockSpec | FwsTimelineSectionTableBlockSpec, ...] - ブロック定義タプル"""
+        self._on_block_change: Callable[[str], None] | None = on_block_change
+        """Callable[[str], None] | None - ブロック変更時連動コールバック"""
+        self._on_field_change: Callable[[str, str], None] | None = on_field_change
+        """Callable[[str, str], None] | None - フォーム項目変更時連動コールバック"""
+        self._on_refresh_dynamic: Callable[[], None] | None = on_refresh_dynamic
+        """Callable[[], None] | None - 動的UI再構築コールバック"""
+        self._form_grids: dict[
+            str,
+            fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateFormGrid,
+        ] = {}
+        """dict[str, FwsViewComponentChatTemplateFormGrid] - ブロックキー別フォームグリッド辞書"""
+        self._table_grids: dict[
+            str,
+            fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateTableGrid,
+        ] = {}
+        """dict[str, FwsViewComponentChatTemplateTableGrid] - ブロックキー別テーブルグリッド辞書"""
+    #endregion
+
+    #region Public Methods
+    def get_data(self) -> dict[str, Any]:
+        """
+        Summary:
+            セクション全体の状態データ辞書をフラットフォーム値込みで取得します。
+        Description:
+            基底クラスの get_data() で is_skip・done_part_key・各テーブルグリッドデータを収集し、
+            全フォームグリッドの get_form_data() をセクション直下のキーとしてマージ返却します。
+        Args:
+            なし
+        Returns:
+            dict[str, Any] - セクション状態辞書。
+        """
+        data: dict[str, Any] = super().get_data()
+        for form_grid in self._form_grids.values():
+            data.update(form_grid.get_form_data())
+        return data
+
+    def get_table_data(self, block_key: str) -> list[dict[str, Any]]:
+        """
+        Summary:
+            指定ブロックキーに対応するテーブルグリッドの現在行データリストを取得します。
+        Description:
+            _table_grids[block_key] の get_data() 結果を返却します。
+        Args:
+            block_key: str - テーブルブロック識別キー。
+        Returns:
+            list[dict[str, Any]] - テーブル明細行データ辞書リスト。
+        """
+        return self._table_grids[block_key].get_data()
+
+    def set_field_value(self, field_key: str, value: Any) -> None:
+        """
+        Summary:
+            指定フォームキーを持つグリッドへ値を上書き設定しテーマ配色を再適用します。
+        Description:
+            該当フィールドを保持するフォームグリッドへ値を設定した上で
+            fws_util_lib_style.apply_widget_theme(form_grid) を実行します（変更通知は発火しません）。
+        Args:
+            field_key: str - フォーム項目キー名。
+            value: Any - 設定する値。
+        Returns:
+            None - 戻り値なし。
+        """
+        for form_grid in self._form_grids.values():
+            if form_grid.has_field(field_key):
+                form_grid.set_field_value(field_key, value)
+                fws_util_lib_style.apply_widget_theme(form_grid)
+                return
+        raise KeyError(field_key)
+
+    def get_custom_container(self, key: str) -> ttk.Frame:
+        """
+        Summary:
+            指定フィールドキーに対応する custom 行のコンテナフレームを取得します。
+        Description:
+            保持する全フォームグリッドを検索し、該当キーを持つグリッドから custom コンテナフレームを返却します。
+            該当キーが存在しない場合は KeyError を送出します。
+        Args:
+            key: str - 取得対象の custom フィールドキー名。
+        Returns:
+            ttk.Frame - custom 行の配置用コンテナフレーム。
+        """
+        for form_grid in self._form_grids.values():
+            if form_grid.has_field(key):
+                return form_grid.get_custom_container(key)
+        raise KeyError(key)
+
+    def sync_form_grid_geometry(self, block_key: str) -> None:
+        """
+        Summary:
+            指定ブロックキーに対応するフォームグリッドのジオメトリを同期します。
+        Description:
+            _form_grids[block_key].sync_geometry() を呼び出します。
+        Args:
+            block_key: str - フォームブロック識別キー。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._form_grids[block_key].sync_geometry()
+
+    def refresh_dynamic_parts(self) -> None:
+        """
+        Summary:
+            左ペイン情報変更等に連動するセクション内動的UI部品を最新状態へ更新します。
+        Description:
+            on_refresh_dynamic コールバックが設定されている場合に呼び出し、
+            再構築されたUI要素の非活性状態とテーマを同期するため apply_disabled_states() を実行します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._on_refresh_dynamic is not None:
+            self._on_refresh_dynamic()
+            self.apply_disabled_states()
+    #endregion
+
+    #region Private Methods
+    def _build_content(self, frm_content: ttk.Frame) -> None:
+        """
+        Summary:
+            ブロック定義に従い各フォーム・テーブルグリッドを構築・配置します。
+        Description:
+            FwsTimelinePartGrid アダプタを介して各ブロックを生成・配置し、
+            フォームブロックは非活性連動・テーマ追従のみ、テーブルブロックは加えて保存対象へ登録します。
+        Args:
+            frm_content: ttk.Frame - インデント済み中段コンテンツ配置フレーム。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._form_grids.clear()
+        self._table_grids.clear()
+        for spec in self._blocks:
+            if isinstance(spec, FwsTimelineSectionFormBlockSpec):
+                part_form: fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid[
+                    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateFormGrid
+                ] = fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid(
+                    frm_content,
+                    grid_factory=partial(
+                        fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateFormGrid,
+                        fields=spec.fields,
+                        title_text=spec.title_text,
+                        initial_col_widths=spec.initial_col_widths,
+                        min_col_widths=spec.min_col_widths,
+                        has_action_col=spec.has_action_col,
+                        on_field_change=partial(self._handle_field_change, spec.block_key),
+                    ),
+                    on_change=self._notify_change,
+                    on_bind_select=self._item_context.on_bind_select,
+                )
+                part_form.build_ui()
+                part_form.pack(fill=tk.X, expand=True, pady=(0, 4))
+                self._register_content_part("", part_form)
+                self._form_grids[spec.block_key] = part_form.grid
+            elif isinstance(spec, FwsTimelineSectionTableBlockSpec):
+                part_table: fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid[
+                    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateTableGrid
+                ] = fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid(
+                    frm_content,
+                    grid_factory=partial(
+                        fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateTableGrid,
+                        columns=spec.columns,
+                        title_text=spec.title_text,
+                        add_button_text=spec.add_button_text,
+                        allow_empty=spec.allow_empty,
+                    ),
+                    on_change=partial(self._handle_block_change, spec.block_key),
+                    on_bind_select=self._item_context.on_bind_select,
+                )
+                part_table.build_ui()
+                part_table.pack(fill=tk.X, expand=True, pady=(0, 4))
+                self._register_content_part(spec.block_key, part_table)
+                self._table_grids[spec.block_key] = part_table.grid
+            else:
+                raise TypeError(f"Unsupported block spec: {type(spec).__name__}")
+
+    def _restore_extra_state(self, data: Any) -> None:
+        """
+        Summary:
+            保存済みセクションデータから各フォームグリッドの入力値を復元します。
+        Description:
+            data が dict の場合、保持する全フォームグリッドへ set_form_data(data) を適用します。
+        Args:
+            data: Any - セクション状態データ。
+        Returns:
+            None - 戻り値なし。
+        """
+        if not isinstance(data, dict):
+            return
+        for form_grid in self._form_grids.values():
+            form_grid.set_form_data(data)
+
+    def _get_part_value(self, part_key: str) -> str:
+        """
+        Summary:
+            メモ転記テンプレート内のプレースホルダーキーに対応する現在値を取得します。
+        Description:
+            各フォームグリッドから該当キーを検索し、一致すれば現在値を返却します。
+            未該当時は基底クラスの _get_part_value() へ委譲します。
+        Args:
+            part_key: str - 参照対象パーツキー名。
+        Returns:
+            str - パーツ現在値文字列。
+        """
+        for form_grid in self._form_grids.values():
+            if form_grid.has_field(part_key):
+                val: Any = form_grid.get_field_value(part_key)
+                return "" if val is None else str(val)
+        return super()._get_part_value(part_key)
+
+    def _handle_block_change(self, block_key: str) -> None:
+        """
+        Summary:
+            ブロック入力・行操作変更時に連動更新を実行した上でセクション変更を1回通知します。
+        Description:
+            on_block_change が設定されていれば先に呼び出して連動フィールドを更新し、
+            その後 _notify_change() を1回だけ発火して二重通知を防ぎます。
+        Args:
+            block_key: str - 変更が発生したブロック識別キー。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._on_block_change is not None:
+            self._on_block_change(block_key)
+        self._notify_change()
+
+    def _handle_field_change(self, block_key: str, field_key: str) -> None:
+        """
+        Summary:
+            フォーム項目変更時にフィールド別およびブロック単位の連動更新を実行します。
+        Description:
+            on_field_change が設定されていれば (block_key, field_key) を通知し、
+            続けて on_block_change が設定されていれば block_key を通知します。
+            この直後に FormGrid.notify_change() 経由で _notify_change() が1回だけ発火するため、
+            ここでは二重通知を防ぐ目的で _notify_change() を呼び出しません。
+        Args:
+            block_key: str - 変更が発生したフォームブロック識別キー。
+            field_key: str - 変更が発生したフィールドキー名。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._on_field_change is not None:
+            self._on_field_change(block_key, field_key)
+        if self._on_block_change is not None:
+            self._on_block_change(block_key)
     #endregion
 
 
@@ -414,6 +817,20 @@ class FwsViewTimelineCardChatTemplateBase(ttk.Frame):
         """
         for section in self._sections.values():
             section.refresh_dynamic_parts()
+
+    def refresh_theme(self, sync_layout: bool = False) -> None:
+        """
+        Summary:
+            カード内全セクションへテーマ再適用を伝播します。
+        Description:
+            登録されている全セクションの refresh_theme(sync_layout=sync_layout) を順次呼び出します。
+        Args:
+            sync_layout: bool - フォント変更等に伴いレイアウト・ジオメトリの再同期を行う場合は True（デフォルト False）。
+        Returns:
+            None - 戻り値なし。
+        """
+        for section in self._sections.values():
+            section.refresh_theme(sync_layout=sync_layout)
     #endregion
 
     #region Private Methods
@@ -507,9 +924,13 @@ class FwsViewTimelineCardChatTemplateFallback(FwsViewTimelineCardChatTemplateBas
             None - 戻り値なし。
         """
         msg: str = (
-            f"未定義のタスクテンプレートです ({self._task_template_id})"
+            fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_C0000_FALLBACK_TITLE_WITH_ID
+            ).format(task_template_id=self._task_template_id)
             if self._task_template_id
-            else "未定義のタスクテンプレートです"
+            else fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_C0000_FALLBACK_TITLE
+            )
         )
         self.lbl_fallback = ttk.Label(self, text=msg, anchor=tk.W)
         self.lbl_fallback.pack(fill=tk.X, padx=4, pady=4)
