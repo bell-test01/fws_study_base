@@ -8,13 +8,18 @@ ScreenName:
     バルクインサートダイアログ
 Attachment:
     なし
+Version:
+    2.1.0.2
 """
 #region imports
 import tkinter as tk
 from typing import Any, Callable
 
-from fws_lib.tkinter.util import fws_util_lib_style, fws_util_lib_window
-from fws_lib.tkinter.views.view import fws_view_lib_dialog_utils
+from fws_lib.gui.utils import (
+    fws_gui_util_dialog,
+    fws_gui_util_style,
+    fws_gui_util_window,
+)
 
 from fws_apps.tkinter.fws_sqlite_viewer.constant import fws_const_sqlite_viewer
 from fws_apps.tkinter.fws_sqlite_viewer.views.logic import fws_logic_sqlite_viewer_bulk_insert
@@ -83,13 +88,14 @@ class FwsEventSqliteViewerBulkInsert:
             None - 戻り値なし。
         """
         self._fws_view_sqlite_viewer_bulk_insert_obj.title(f"Bulk Insert to {self._table_name}")
-        fws_util_lib_style.apply_widget_theme(self._fws_view_sqlite_viewer_bulk_insert_obj)
+        fws_gui_util_style.apply_widget_theme(self._fws_view_sqlite_viewer_bulk_insert_obj)
 
+        # セッション保存サイズまたは既定サイズを親ウィンドウ中央へ配置し最前面属性を継承
         geom: str = fws_const_sqlite_viewer.load_window_geometry(
             fws_const_sqlite_viewer.VIEW_NAME_FWS_VIEW_SQLITE_VIEWER_BULK_INSERT,
             "600x400",
         )
-        fws_util_lib_window.setup_child_window(
+        fws_gui_util_window.setup_child_window(
             self._fws_view_sqlite_viewer_bulk_insert_obj,
             parent,
             geom,
@@ -114,6 +120,7 @@ class FwsEventSqliteViewerBulkInsert:
         self._fws_view_sqlite_viewer_bulk_insert_obj.btn_execute.configure(command=self.btn_execute_click)
         self._fws_view_sqlite_viewer_bulk_insert_obj.btn_cancel.configure(command=self.btn_cancel_click)
         self._fws_view_sqlite_viewer_bulk_insert_obj.protocol("WM_DELETE_WINDOW", self.btn_cancel_click)
+        # "+" 指定により既存のDestroyバインドを上書きせず追加登録する
         self._fws_view_sqlite_viewer_bulk_insert_obj.bind("<Destroy>", self._win_bulk_insert_close, "+")
     #endregion
 
@@ -148,7 +155,7 @@ class FwsEventSqliteViewerBulkInsert:
         UserAction:
             Browse...ボタンをクリック - ファイル選択ダイアログが開き、選択パスが入力欄に設定される。
         """
-        file_path: str = fws_view_lib_dialog_utils.ask_open_file(
+        file_path: str = fws_gui_util_dialog.ask_open_file(
             title="Select Import File",
             filetypes=(("CSV/TSV Files", "*.csv *.tsv"), ("All Files", "*.*")),
             parent=self._fws_view_sqlite_viewer_bulk_insert_obj,
@@ -171,6 +178,7 @@ class FwsEventSqliteViewerBulkInsert:
         UserAction:
             Executeボタンをクリック - バリデーション後にバルクインサートが実行され、結果が通知される。
         """
+        # 1. 入力ソースに応じたデータ取得（Text末尾の自動改行を除外するため "end-1c" を使用）と検証
         is_file: bool = self._fws_view_sqlite_viewer_bulk_insert_obj.var_source.get() == "file"
         data: str = (
             self._fws_view_sqlite_viewer_bulk_insert_obj.var_filepath.get()
@@ -180,13 +188,14 @@ class FwsEventSqliteViewerBulkInsert:
 
         is_valid, warn_msg = self._fws_logic_sqlite_viewer_bulk_insert_obj.validate_input(data, is_file)
         if not is_valid:
-            fws_view_lib_dialog_utils.show_warning(
+            fws_gui_util_dialog.show_warning(
                 fws_const_sqlite_viewer.get_message(fws_const_sqlite_viewer.MSG_PARAM_WARNING),
                 warn_msg,
                 parent=self._fws_view_sqlite_viewer_bulk_insert_obj,
             )
             return
 
+        # 2. UI表示ラベルから実区切り文字・ヘッダー有無を解決
         delimiter: str = (
             "\t"
             if "\\t" in self._fws_view_sqlite_viewer_bulk_insert_obj.var_delimiter.get()
@@ -194,6 +203,7 @@ class FwsEventSqliteViewerBulkInsert:
         )
         has_header: bool = self._fws_view_sqlite_viewer_bulk_insert_obj.var_header.get()
 
+        # 3. コールバック経由で一括挿入を実行し、結果ダイアログ通知後にダイアログを閉じる
         try:
             rowcount: int = self._on_execute_callback(
                 self._table_name,
@@ -203,7 +213,7 @@ class FwsEventSqliteViewerBulkInsert:
                 delimiter,
                 has_header,
             )
-            fws_view_lib_dialog_utils.show_info(
+            fws_gui_util_dialog.show_info(
                 fws_const_sqlite_viewer.get_message(fws_const_sqlite_viewer.MSG_PARAM_DONE),
                 fws_const_sqlite_viewer.get_message(
                     fws_const_sqlite_viewer.MSG_INFO_RECORDS_INSERTED,
@@ -213,7 +223,7 @@ class FwsEventSqliteViewerBulkInsert:
             )
             self._fws_view_sqlite_viewer_bulk_insert_obj.destroy()
         except Exception as exc:
-            fws_view_lib_dialog_utils.show_error(
+            fws_gui_util_dialog.show_error(
                 fws_const_sqlite_viewer.get_message(fws_const_sqlite_viewer.MSG_PARAM_ERROR),
                 fws_const_sqlite_viewer.get_message(
                     fws_const_sqlite_viewer.MSG_ERR_ACTION_FAILED,
@@ -253,10 +263,11 @@ class FwsEventSqliteViewerBulkInsert:
             None - 戻り値なし。
         """
         is_file_mode: bool = self._fws_view_sqlite_viewer_bulk_insert_obj.var_source.get() == "file"
+        # tk.Text は ttk テーマによる自動グレーアウトが効かないため、背景・前景色を明示切替する
         if is_file_mode:
             self._fws_view_sqlite_viewer_bulk_insert_obj.ent_filepath.configure(state="normal")
             self._fws_view_sqlite_viewer_bulk_insert_obj.btn_browse.configure(state="normal")
-            text_bg, text_fg = fws_util_lib_style.get_text_colors(is_disabled=True)
+            text_bg, text_fg = fws_gui_util_style.get_text_colors(is_disabled=True)
             self._fws_view_sqlite_viewer_bulk_insert_obj.txt_data.configure(
                 state="disabled",
                 background=text_bg,
@@ -265,7 +276,7 @@ class FwsEventSqliteViewerBulkInsert:
         else:
             self._fws_view_sqlite_viewer_bulk_insert_obj.ent_filepath.configure(state="disabled")
             self._fws_view_sqlite_viewer_bulk_insert_obj.btn_browse.configure(state="disabled")
-            text_bg, text_fg = fws_util_lib_style.get_text_colors(is_disabled=False)
+            text_bg, text_fg = fws_gui_util_style.get_text_colors(is_disabled=False)
             self._fws_view_sqlite_viewer_bulk_insert_obj.txt_data.configure(
                 state="normal",
                 background=text_bg,
@@ -283,10 +294,12 @@ class FwsEventSqliteViewerBulkInsert:
         Returns:
             None - 戻り値なし。
         """
+        # <Destroy> は子孫ウィジェット破棄時にもバブリング発火するため、ダイアログ本体のみを対象とする
         if event is not None and event.widget is not self._fws_view_sqlite_viewer_bulk_insert_obj:
             return
         w: int = self._fws_view_sqlite_viewer_bulk_insert_obj.winfo_width()
         h: int = self._fws_view_sqlite_viewer_bulk_insert_obj.winfo_height()
+        # 未描画時の初期サイズ (1x1) によるセッション値上書きを防止
         if w > 1 and h > 1:
             fws_const_sqlite_viewer.save_window_geometry(
                 fws_const_sqlite_viewer.VIEW_NAME_FWS_VIEW_SQLITE_VIEWER_BULK_INSERT,

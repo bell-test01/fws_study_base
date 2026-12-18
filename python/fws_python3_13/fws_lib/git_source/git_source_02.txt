@@ -1,0 +1,2715 @@
+<<<FWS_BUNDLE_META app="fws_lib" part="2/2" files="11" >>>
+<<<FWS_FILE_BEGIN path="gui/utils/fws_gui_util_tooltip.py" sha256="c1d72b5b3b87e485ced9094310319529ae31cdec4deb517f6fa03a24ee971fe9" eof_nl="1" >>>
+"""
+Summary:
+    任意ウィジェットへのツールチップ表示機能付与ユーティリティモジュール。
+Description:
+    マウスホバー時の遅延表示、カーソル追従、クリック・離脱・破棄時の自動非表示、
+    および現在のライト/ダークカラーモードに応じた配色切替を備えたツールチップ機能を提供します。
+Attachment:
+    なし
+Version:
+    2.3.0.1
+"""
+#region imports
+import tkinter as tk
+from typing import Any
+
+from fws_lib.gui.utils import fws_gui_util_style
+#endregion
+
+#region classes
+class _FwsTooltipHandler:
+    """
+    Summary:
+        単一ウィジェットのツールチップ表示状態とイベントを制御する内部クラス。
+    Description:
+        ホバー待機タイマー（after）の予約・解除とポップアップウィンドウの生成・移動・破棄を管理します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        widget: tk.Misc,
+        text: str,
+        delay_ms: int,
+        offset_x: int,
+        offset_y: int,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            対象ウィジェットへのイベントバインドとツールチップ状態変数の初期化を行います。
+        Args:
+            widget: tk.Misc - ツールチップ付与対象ウィジェット。
+            text: str - 表示する説明文字列。
+            delay_ms: int - 表示までの待機時間（ミリ秒）。
+            offset_x: int - X方向オフセット（ピクセル）。
+            offset_y: int - Y方向オフセット（ピクセル）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._widget: tk.Misc = widget
+        """tk.Misc - ツールチップ付与対象ウィジェット"""
+        self._text: str = text
+        """str - ツールチップ表示テキスト"""
+        self._delay_ms: int = delay_ms
+        """int - ホバーから表示までの待機時間（ミリ秒）"""
+        self._offset_x: int = offset_x
+        """int - カーソルからのX方向表示オフセット"""
+        self._offset_y: int = offset_y
+        """int - カーソルからのY方向表示オフセット"""
+        self._after_id: str | None = None
+        """str | None - 遅延表示用 after ジョブID"""
+        self._popup: tk.Toplevel | None = None
+        """tk.Toplevel | None - 表示中のツールチップウィンドウ"""
+        self._x_root: int = 0
+        """int - 直近のマウスカーソルX座標（スクリーン座標）"""
+        self._y_root: int = 0
+        """int - 直近のマウスカーソルY座標（スクリーン座標）"""
+
+        self._bind_events()
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            対象ウィジェットへホバーおよび非表示トリガーのイベントをバインドします。
+        Description:
+            Enter, Motion, Leave, ButtonPress, Destroy の各イベントを add="+" で登録します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        # 対象ウィジェット側の既存バインドを潰さないよう add="+" で追記登録
+        self._widget.bind("<Enter>", self._on_enter, add="+")
+        self._widget.bind("<Motion>", self._on_motion, add="+")
+        self._widget.bind("<Leave>", self._hide_tooltip, add="+")
+        self._widget.bind("<ButtonPress>", self._hide_tooltip, add="+")
+        self._widget.bind("<Destroy>", self._hide_tooltip, add="+")
+    #endregion
+
+    #region Private Methods
+    def _cancel_timer(self) -> None:
+        """
+        Summary:
+            予約済みの遅延表示タイマーを安全にキャンセルします。
+        Description:
+            after_id が存在する場合は after_cancel を呼び出し、TclError を安全に保護します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._after_id is not None:
+            try:
+                self._widget.after_cancel(self._after_id)
+            except tk.TclError:
+                pass
+            self._after_id = None
+
+    def _hide_tooltip(self, _event: Any = None) -> None:
+        """
+        Summary:
+            タイマーを解除し、表示中のツールチップウィンドウを破棄します。
+        Description:
+            待機タイマーのキャンセルおよびポップアップ Toplevel の破棄を行います。
+        Args:
+            _event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._cancel_timer()
+        if self._popup is not None:
+            popup: tk.Toplevel = self._popup
+            self._popup = None
+            try:
+                popup.destroy()
+            except tk.TclError:
+                pass
+
+    def _show_tooltip(self) -> None:
+        """
+        Summary:
+            現在テーマに応じた配色でツールチップウィンドウを生成・表示します。
+        Description:
+            fws_gui_util_style.is_dark_mode() に応じて背景色・文字色・枠線色を切り替え、
+            ウィジェット生存確認後にツールチップを表示します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._after_id = None
+        try:
+            # 遅延タイマー発火前にウィジェットが破棄された場合は安全に中断
+            if self._popup is not None or not self._widget.winfo_exists():
+                return
+        except tk.TclError:
+            return
+
+        pos_x: int = self._x_root + self._offset_x
+        pos_y: int = self._y_root + self._offset_y
+
+        if fws_gui_util_style.is_dark_mode():
+            bg_color: str = fws_gui_util_style.DARK_PALETTE["panel_bg"]
+            fg_color: str = fws_gui_util_style.DARK_PALETTE["fg"]
+            border_color: str = fws_gui_util_style.DARK_PALETTE["border"]
+        else:
+            bg_color = "#ffffe0"
+            fg_color = "#1f1f1f"
+            border_color = fws_gui_util_style.LIGHT_PALETTE["border"]
+
+        popup: tk.Toplevel = tk.Toplevel(self._widget)
+        # タイトルバー・OS枠を持たないツールチップ専用の枠なしフローティングウィンドウ化
+        popup.wm_overrideredirect(True)
+        popup.wm_geometry(f"+{pos_x}+{pos_y}")
+        popup.configure(background=border_color)
+        try:
+            # 親が最前面固定(-topmost)の場合、ツールチップが背面に隠れないよう最前面属性を継承
+            if bool(self._widget.winfo_toplevel().attributes("-topmost")):
+                popup.wm_attributes("-topmost", True)
+        except tk.TclError:
+            pass
+
+        lbl_tip: tk.Label = tk.Label(
+            popup,
+            text=self._text,
+            justify=tk.LEFT,
+            background=bg_color,
+            foreground=fg_color,
+            relief=tk.FLAT,
+            borderwidth=0,
+            padx=6,
+            pady=3,
+        )
+        # 外側 Toplevel の背景色を1px枠線として見せるため、内側 Label に 1px の外周余白を設定
+        lbl_tip.pack(padx=1, pady=1)
+        self._popup = popup
+
+    def _on_enter(self, event: tk.Event) -> None:
+        """
+        Summary:
+            マウス進入時の座標記録と表示タイマー予約を行います。
+        Description:
+            カーソル座標を保持し、既存タイマーを解除した上で遅延表示を予約します。
+        Args:
+            event: tk.Event - Enter イベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._x_root = event.x_root
+        self._y_root = event.y_root
+        self._cancel_timer()
+        self._after_id = self._widget.after(self._delay_ms, self._show_tooltip)
+
+    def _on_motion(self, event: tk.Event) -> None:
+        """
+        Summary:
+            マウス移動に合わせてツールチップの表示位置を更新します。
+        Description:
+            カーソル座標を更新し、ツールチップが表示中であればウィンドウ座標を移動します。
+        Args:
+            event: tk.Event - Motion イベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._x_root = event.x_root
+        self._y_root = event.y_root
+        if self._popup is not None:
+            pos_x: int = event.x_root + self._offset_x
+            pos_y: int = event.y_root + self._offset_y
+            self._popup.wm_geometry(f"+{pos_x}+{pos_y}")
+    #endregion
+#endregion
+
+#region Public Functions
+def attach_tooltip(
+    widget: tk.Misc,
+    text: str,
+    delay_ms: int = 400,
+    offset_x: int = 12,
+    offset_y: int = 16,
+) -> None:
+    """
+    Summary:
+        指定されたウィジェットにマウスホバー時のツールチップ表示機能を付与します。
+    Description:
+        対象ウィジェットの各種マウスイベントおよび破棄イベントにツールチップ制御をバインドし、
+        現在のカラーモード（ライト／ダーク）に適した配色でツールチップを表示できるようにします。
+    Args:
+        widget: tk.Misc - ツールチップを付与する対象ウィジェット。
+        text: str - ツールチップに表示する説明文字列。
+        delay_ms: int - ホバー開始から表示するまでの待機時間（ミリ秒）。デフォルトは 400。
+        offset_x: int - マウスカーソル位置からのX方向オフセット（ピクセル）。デフォルトは 12。
+        offset_y: int - マウスカーソル位置からのY方向オフセット（ピクセル）。デフォルトは 16。
+    Returns:
+        None - 戻り値なし。
+    """
+    _FwsTooltipHandler(
+        widget=widget,
+        text=text,
+        delay_ms=delay_ms,
+        offset_x=offset_x,
+        offset_y=offset_y,
+    )
+#endregion
+<<<FWS_FILE_END path="gui/utils/fws_gui_util_tooltip.py" >>>
+<<<FWS_FILE_BEGIN path="gui/utils/fws_gui_util_widget.py" sha256="7f6f007ffc1fe592a887b30dc849f353ea20ca8312a92f34853cdbd0be4a2267" eof_nl="1" >>>
+"""
+Summary:
+    Tkinterのウィジェット操作に関するユーティリティモジュール。
+Description:
+    テキストエリアのスクロール、入力補助など、
+    各ウィジェットに対する共通操作を提供します。
+Attachment:
+    なし
+Version:
+    2.4.0.0
+"""
+
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+
+#region Public Functions
+def scroll_to_bottom(text_widget: tk.Text) -> None:
+    """
+    Summary:
+        テキストウィジェットを末尾までスクロールします。
+    Description:
+        チャットやログ表示など、最新の行を表示させたい場合に使用します。
+    Args:
+        text_widget: tk.Text - 対象のテキストウィジェット。
+    Returns:
+        None - 戻り値なし。
+    """
+    text_widget.see(tk.END)
+
+def insert_text_at_cursor(text_widget: tk.Text, insert_text: str) -> None:
+    """
+    Summary:
+        テキストウィジェットの現在のカーソル位置に文字列を挿入します。
+    Description:
+        記号や定型文などをカーソル位置に入力する際に使用します。
+    Args:
+        text_widget: tk.Text - 対象のテキストウィジェット。
+        insert_text: str - 挿入する文字列。
+    Returns:
+        None - 戻り値なし。
+    """
+    text_widget.insert(tk.INSERT, insert_text)
+
+def clear_text_widget(text_widget: tk.Text) -> None:
+    """
+    Summary:
+        テキストウィジェットの内容をすべて消去します。
+    Description:
+        テキストウィジェット内の文字列をクリアします。
+    Args:
+        text_widget: tk.Text - 対象のテキストウィジェット。
+    Returns:
+        None - 戻り値なし。
+    """
+    text_widget.delete("1.0", tk.END)
+
+def get_all_text(text_widget: tk.Text) -> str:
+    """
+    Summary:
+        テキストウィジェット内のすべての文字列を取得します。
+    Description:
+        テキストウィジェットに入力されている全テキストを取得して返します。末尾の改行は除外されます。
+    Args:
+        text_widget: tk.Text - 対象のテキストウィジェット。
+    Returns:
+        str - 取得した文字列。
+    """
+    return text_widget.get("1.0", "end-1c")
+
+def set_state(widget: tk.Widget | ttk.Widget, is_enabled: bool) -> None:
+    """
+    Summary:
+        ウィジェットの活性/非活性状態を切り替えます。
+    Description:
+        is_enabled が True の場合は 'normal'、False の場合は 'disabled' に設定します。
+    Args:
+        widget: tk.Widget | ttk.Widget - 対象のウィジェット。
+        is_enabled: bool - 活性化する場合は True。
+    Returns:
+        None - 戻り値なし。
+    """
+    state: str = "normal" if is_enabled else "disabled"
+    widget["state"] = state
+
+def clear_treeview(treeview: ttk.Treeview) -> None:
+    """
+    Summary:
+        Treeview の全行データを消去します。
+    Description:
+        Treeview に登録されているすべての子アイテムを削除します。
+    Args:
+        treeview: ttk.Treeview - 対象の Treeview ウィジェット。
+    Returns:
+        None - 戻り値なし。
+    """
+    treeview.delete(*treeview.get_children())
+
+def update_combobox(combobox: ttk.Combobox, values: list[Any]) -> None:
+    """
+    Summary:
+        Combobox の選択肢を更新します。
+    Description:
+        Combobox の既存の値をクリアし、新しいリストをセットします。
+    Args:
+        combobox: ttk.Combobox - 対象の Combobox ウィジェット。
+        values: list[Any] - セットする新しい選択肢のリスト。
+    Returns:
+        None - 戻り値なし。
+    """
+    combobox.set("")
+    combobox["values"] = values
+
+def get_treeview_selected_items(treeview: ttk.Treeview) -> list[dict[str, Any]]:
+    """
+    Summary:
+        Treeview で現在選択されている行のデータをすべて取得します。
+    Description:
+        選択されている各行の item(iid) の戻り値（辞書）をリストにまとめて返します。
+    Args:
+        treeview: ttk.Treeview - 対象の Treeview ウィジェット。
+    Returns:
+        list[dict[str, Any]] - 選択行のデータ辞書のリスト。
+    """
+    selected_iids: tuple[str, ...] = treeview.selection()
+    return [treeview.item(iid) for iid in selected_iids]
+
+def insert_treeview_items(treeview: ttk.Treeview, items_list: list[list[Any]]) -> None:
+    """
+    Summary:
+        複数のデータを一括で Treeview に挿入します。
+    Description:
+        提供された値のリストを Treeview の末尾に追加します。
+    Args:
+        treeview: ttk.Treeview - 対象の Treeview ウィジェット。
+        items_list: list[list[Any]] - 挿入する行データのリスト（各行の表示値のリスト）。
+    Returns:
+        None - 戻り値なし。
+    """
+    for values in items_list:
+        treeview.insert("", tk.END, values=values)
+
+def has_focus(widget: tk.Widget | ttk.Widget) -> bool:
+    """
+    Summary:
+        ウィジェットにフォーカスが当たっているかを判定します。
+    Description:
+        対象のウィジェットが現在フォーカスを持っている場合に True を返します。
+    Args:
+        widget: tk.Widget | ttk.Widget - 対象のウィジェット。
+    Returns:
+        bool - フォーカスがある場合は True。
+    """
+    return widget.focus_displayof() == widget
+
+
+def enable_mousewheel_scroll_chain(target_window: tk.Misc) -> None:
+    """
+    Summary:
+        指定ウィンドウ全体に、ホバー要素優先および多段祖先スクロールコンテナ自動検出のマウスホイール連動をバインドします。
+    Description:
+        マウスポインタ直下のウィジェットから親方向（祖先）へツリーを探索し、
+        Textウィジェットの端到達時伝播および祖先Canvasの多段バブリングスクロールを実行します。
+        Canvasスクロール時は現在のyview範囲を確認し、端到達済みまたはスクロール不要時は
+        さらに上位の祖先Canvasへバブリングし、いずれもスクロール不可の場合はオーバースクロールを抑止します。
+        また、TCombobox の <MouseWheel> クラスバインドを解除し、コンボボックス上のホイール操作による意図しない選択値変更を抑止して親スクロールコンテナへの伝播を有効化します。
+    Args:
+        target_window: tk.Misc - イベントをバインドする対象ウィンドウまたはウィジェット。
+    Returns:
+        None - 戻り値なし。
+    """
+    # TCombobox 上のホイール操作による誤った選択値変更を防ぎつつ、親コンテナへのスクロール伝播を有効化
+    target_window.unbind_class("TCombobox", "<MouseWheel>")
+    target_window.bind_all("<MouseWheel>", _on_mousewheel)
+
+
+def copy_to_clipboard(widget: tk.Misc, text: str) -> None:
+    """
+    Summary:
+        指定された文字列をOSのクリップボードへコピーします。
+    Description:
+        クリップボードの既存内容をクリアした上で文字列を追加し、
+        フォーカス喪失後やアプリ終了後も内容を維持するため update() を実行します。
+    Args:
+        widget: tk.Misc - クリップボード操作の基準となるウィジェット。
+        text: str - クリップボードへコピーする文字列。
+    Returns:
+        None - 戻り値なし。
+    """
+    widget.clipboard_clear()
+    widget.clipboard_append(text)
+    # フォーカス喪失やアプリ終了後もクリップボード内容をOS側で維持させるため即時更新を実行
+    widget.update()
+
+
+def get_from_clipboard(widget: tk.Misc) -> str:
+    """
+    Summary:
+        OSのクリップボードから文字列を取得します。
+    Description:
+        クリップボードに格納されているテキストを取得して返却します。
+        空またはテキスト以外のデータが格納されていて取得できない場合は空文字を返します。
+    Args:
+        widget: tk.Misc - クリップボード操作の基準となるウィジェット。
+    Returns:
+        str - 取得したクリップボード文字列。取得できない場合は空文字。
+    """
+    try:
+        return str(widget.clipboard_get())
+    except tk.TclError:
+        return ""
+#endregion
+
+
+#region Private Functions
+def _find_ancestor_widget[T: tk.Misc](widget: Any, widget_type: type[T]) -> T | None:
+    """
+    Summary:
+        指定ウィジェット自身またはその祖先にある指定型のウィジェットを探索します。
+    Description:
+        対象ウィジェットから master 属性を親方向へ辿り、
+        最初に見つかった widget_type のインスタンスを返します。
+    Args:
+        widget: Any - 探索を開始するウィジェット。
+        widget_type: type[T] - 探索対象のウィジェットクラス。
+    Returns:
+        T | None - 見つかったウィジェット。存在しない場合は None。
+    """
+    curr: Any = widget
+    while curr is not None:
+        if isinstance(curr, widget_type):
+            return curr
+        curr = getattr(curr, "master", None)
+    return None
+
+
+def _scroll_canvas(canvas: tk.Canvas, scroll_units: int) -> bool:
+    """
+    Summary:
+        Canvasの現在位置を確認した上で垂直スクロールを実行します。
+    Description:
+        yview() の表示範囲を確認し、上端または下端に到達済み（スクロール不要時を含む）の場合は
+        yview_scroll を実行せず False を返し、マイナス座標等への不要なスクロールを抑止します。
+    Args:
+        canvas: tk.Canvas - スクロール対象のCanvasウィジェット。
+        scroll_units: int - スクロール量（負で上方向、正で下方向）。
+    Returns:
+        bool - スクロールを実行した場合は True、端到達済み等で実行しなかった場合は False。
+    """
+    c_top, c_bottom = canvas.yview()
+    # 浮動小数誤差を考慮して端到達を判定し、不要時は False を返して上位Canvasへのバブリング・過スクロールを抑止
+    if (scroll_units < 0 and c_top <= 0.001) or (scroll_units > 0 and c_bottom >= 0.999):
+        return False
+    canvas.yview_scroll(scroll_units, "units")
+    return True
+
+
+def _bubble_canvas_scroll(start_widget: Any, scroll_units: int) -> bool:
+    """
+    Summary:
+        指定ウィジェットから祖先方向のCanvasを辿り、スクロール可能な最初のCanvasをスクロールします。
+    Description:
+        直近の祖先Canvasが端到達済みまたはスクロール不要である場合は、
+        さらに上位の祖先Canvasへとバブリングしてスクロールを試みます。
+    Args:
+        start_widget: Any - 探索を開始するウィジェット。
+        scroll_units: int - スクロール量（負で上方向、正で下方向）。
+    Returns:
+        bool - いずれかのCanvasでスクロールを実行した場合は True、見つからないかすべて端到達済みの場合は False。
+    """
+    curr: Any = start_widget
+    while curr is not None:
+        canvas: tk.Canvas | None = _find_ancestor_widget(curr, tk.Canvas)
+        if canvas is None:
+            return False
+        if _scroll_canvas(canvas, scroll_units):
+            return True
+        curr = getattr(canvas, "master", None)
+    return False
+
+
+def _on_mousewheel(event: Any) -> str | None:
+    """
+    Summary:
+        マウスホイールイベントを受け取り、ホバー中ウィジェットまたは祖先Canvasをスクロールします。
+    Description:
+        ポインタ直下のウィジェットから祖先方向を探索し、tk.Text を優先してスクロールします。
+        tk.Text が端に到達している場合や配下に無い場合は、祖先Canvasへ多段バブリングしてスクロールを実行します。
+    Args:
+        event: Any - Tkinter の MouseWheel イベントオブジェクト。
+    Returns:
+        str | None - イベント伝播を停止する場合は "break"、対象外の場合は None。
+    """
+    if not hasattr(event, "delta") or event.delta == 0:
+        return None
+    # 1ノッチ=120基準の単位変換と、高精度トラックパッド等の微小delta(0丸め)に対する ±1 補正
+    scroll_units: int = int(-1 * (event.delta / 120))
+    if scroll_units == 0:
+        scroll_units = -1 if event.delta > 0 else 1
+    target_widget: Any = None
+    try:
+        # フォーカス先ではなくマウスカーソル直下のホバー中ウィジェットを探索起点とする
+        target_widget = event.widget.winfo_containing(event.x_root, event.y_root)
+    except Exception:
+        target_widget = getattr(event, "widget", None)
+    if target_widget is None:
+        return None
+
+    # 優先度1: target_widget またはその祖先が tk.Text の場合
+    text_widget: tk.Text | None = _find_ancestor_widget(target_widget, tk.Text)
+    if text_widget is not None:
+        try:
+            top, bottom = text_widget.yview()
+            if (scroll_units < 0 and top <= 0.001) or (scroll_units > 0 and bottom >= 0.999):
+                # 端到達: 親方向のCanvasへ多段バブリング伝播
+                _bubble_canvas_scroll(getattr(text_widget, "master", None), scroll_units)
+            else:
+                text_widget.yview_scroll(scroll_units, "units")
+            return "break"
+        except Exception:
+            pass
+
+    # 優先度2: target_widget の祖先にある tk.Canvas を自動探索（多段バブリング）
+    try:
+        if _bubble_canvas_scroll(target_widget, scroll_units):
+            return "break"
+    except Exception:
+        pass
+
+    return None
+#endregion
+
+
+
+<<<FWS_FILE_END path="gui/utils/fws_gui_util_widget.py" >>>
+<<<FWS_FILE_BEGIN path="gui/utils/fws_gui_util_window.py" sha256="9fd304c453f303adf04e88bbece9e48cdc2324889c8a4545932d3a4e3d4aca1e" eof_nl="1" >>>
+"""
+Summary:
+    Tkinterのウィンドウ操作に関するユーティリティモジュール。
+Description:
+    ウィンドウの最前面表示、透過度設定、中央配置など、
+    Tkinterのウィンドウ(TkまたはToplevel)に対する共通操作を提供します。
+Attachment:
+    なし
+Version:
+    2.3.0.1
+"""
+
+import tkinter as tk
+from typing import Union
+
+def set_window_topmost(window: Union[tk.Tk, tk.Toplevel], is_topmost: bool) -> None:
+    """
+    Summary:
+        ウィンドウの最前面表示設定を切り替えます。
+    Description:
+        指定されたウィンドウの最前面表示(topmost)属性を、is_topmostの値に応じて設定します。
+    Args:
+        window: Union[tk.Tk, tk.Toplevel] - 対象のウィンドウオブジェクト。
+        is_topmost: bool - Trueの場合は最前面に固定し、Falseの場合は解除します。
+    Returns:
+        None - 戻り値なし。
+    """
+    window.attributes("-topmost", is_topmost)
+
+def set_window_alpha(window: Union[tk.Tk, tk.Toplevel], alpha: float) -> None:
+    """
+    Summary:
+        ウィンドウの透過度を設定します。
+    Description:
+        指定されたウィンドウの透過度(alpha)属性を設定します。
+    Args:
+        window: Union[tk.Tk, tk.Toplevel] - 対象のウィンドウオブジェクト。
+        alpha: float - 透過度 (0.0: 完全に透明 ～ 1.0: 完全に不透明)。
+    Returns:
+        None - 戻り値なし。
+    """
+    window.attributes("-alpha", alpha)
+
+def center_window(window: Union[tk.Tk, tk.Toplevel], width: int, height: int) -> None:
+    """
+    Summary:
+        ウィンドウを画面の中央に配置します。
+    Description:
+        指定された幅と高さで、ウィンドウをディスプレイの水平・垂直方向の中央に配置します。
+    Args:
+        window: Union[tk.Tk, tk.Toplevel] - 対象のウィンドウオブジェクト。
+        width: int - ウィンドウの幅 (ピクセル)。
+        height: int - ウィンドウの高さ (ピクセル)。
+    Returns:
+        None - 戻り値なし。
+    """
+    # 画面の幅と高さを取得
+    screen_width = window.winfo_screenwidth()
+    screen_height = window.winfo_screenheight()
+
+    # 中央に配置するためのX, Y座標を計算
+    x = int((screen_width - width) / 2)
+    y = int((screen_height - height) / 2)
+
+    # ジオメトリを設定
+    window.geometry(f"{width}x{height}+{x}+{y}")
+
+def maximize_window(window: Union[tk.Tk, tk.Toplevel]) -> None:
+    """
+    Summary:
+        ウィンドウを最大化します。
+    Description:
+        ウィンドウをディスプレイの最大サイズに設定します（ズーム）。
+    Args:
+        window: Union[tk.Tk, tk.Toplevel] - 対象のウィンドウオブジェクト。
+    Returns:
+        None - 戻り値なし。
+    """
+    window.state("zoomed")
+
+def bring_to_front(window: Union[tk.Tk, tk.Toplevel]) -> None:
+    """
+    Summary:
+        ウィンドウを最前面にアクティブ化します。
+    Description:
+        他のウィンドウの後ろに隠れているウィンドウを前に出し、フォーカスを当てます。
+    Args:
+        window: Union[tk.Tk, tk.Toplevel] - 対象のウィンドウオブジェクト。
+    Returns:
+        None - 戻り値なし。
+    """
+    window.lift()
+    window.focus_force()
+
+def set_min_size(window: Union[tk.Tk, tk.Toplevel], width: int, height: int) -> None:
+    """
+    Summary:
+        ウィンドウの最小サイズを設定します。
+    Description:
+        ウィンドウがこれ以上小さくならないように最小の幅と高さを制限します。
+    Args:
+        window: Union[tk.Tk, tk.Toplevel] - 対象のウィンドウオブジェクト。
+        width: int - 最小の幅 (ピクセル)。
+        height: int - 最小の高さ (ピクセル)。
+    Returns:
+        None - 戻り値なし。
+    """
+    window.minsize(width, height)
+
+def toggle_fullscreen(window: Union[tk.Tk, tk.Toplevel], is_fullscreen: bool) -> None:
+    """
+    Summary:
+        ウィンドウのフルスクリーン表示を切り替えます。
+    Description:
+        is_fullscreen が True の場合はフルスクリーン化し、False の場合は解除します。
+    Args:
+        window: Union[tk.Tk, tk.Toplevel] - 対象のウィンドウオブジェクト。
+        is_fullscreen: bool - フルスクリーンにする場合は True。
+    Returns:
+        None - 戻り値なし。
+    """
+    window.attributes("-fullscreen", is_fullscreen)
+
+def bind_escape_to_close(window: Union[tk.Tk, tk.Toplevel]) -> None:
+    """
+    Summary:
+        Escapeキーでウィンドウを閉じるイベントをバインドします。
+    Description:
+        ウィンドウ上でEscapeキーが押下された際に、ウィンドウを破棄(destroy)するように設定します。
+    Args:
+        window: Union[tk.Tk, tk.Toplevel] - 対象のウィンドウオブジェクト。
+    Returns:
+        None - 戻り値なし。
+    """
+    window.bind("<Escape>", lambda e: window.destroy())
+
+
+def setup_child_window(
+    window: tk.Toplevel,
+    parent: tk.Widget,
+    geometry_str: str,
+    default_width: int,
+    default_height: int,
+) -> None:
+    """
+    Summary:
+        子ウィンドウ（ダイアログ）の最前面継承および親画面中央配置を行います。
+    Description:
+        親ウィンドウが最前面固定（-topmost）である場合は子ウィンドウへ継承し、
+        geometry_str（"WxH"）を解析（失敗時は default_width, default_height）して
+        親ウィンドウの中央座標へジオメトリを設定します。
+    Args:
+        window: tk.Toplevel - 配置対象の子ウィンドウ。
+        parent: tk.Widget - 親ウィンドウ。
+        geometry_str: str - 保存済みジオメトリ文字列（"WxH" 形式）。
+        default_width: int - パース失敗時のデフォルト幅。
+        default_height: int - パース失敗時のデフォルト高さ。
+    Returns:
+        None - 戻り値なし。
+    """
+    # 親画面が最前面固定の場合、子画面が親の背面に隠れて操作不能になるのを防ぐため -topmost を継承
+    if bool(parent.attributes("-topmost")):
+        window.attributes("-topmost", True)
+
+    w: int = default_width
+    h: int = default_height
+    # 保存済みジオメトリのパース失敗時はデフォルトサイズへフォールバック
+    try:
+        w, h = map(int, geometry_str.split("x"))
+    except ValueError:
+        pass
+
+    # 親の最新座標・実サイズを確定させた上で子画面を親ウィンドウの中央へ配置
+    parent.update_idletasks()
+    x: int = parent.winfo_x() + (parent.winfo_width() - w) // 2
+    y: int = parent.winfo_y() + (parent.winfo_height() - h) // 2
+    window.geometry(f"{w}x{h}+{x}+{y}")
+
+<<<FWS_FILE_END path="gui/utils/fws_gui_util_window.py" >>>
+<<<FWS_FILE_BEGIN path="gui/widgets/fws_gui_wgt_folder_file_list.py" sha256="ac6b7b166c185b664bec435a38c9e4a1126c86b0367c474c2a68e344b0c97a31" eof_nl="1" >>>
+"""
+Summary:
+    指定フォルダ内ファイル一覧表示コンポーネントモジュール。
+Description:
+    ttk.Frame を継承し、内部に tk.Listbox と縦・横 ttk.Scrollbar を配置して、
+    指定フォルダ直下の通常ファイルのみをファイル名単一列で一覧表示し、
+    行のダブルクリックでOS標準アプリケーション（または指定コールバック）を起動する
+    シンプルな汎用ウィジェットを提供します。
+Attachment:
+    なし
+Version:
+    2.3.0.1
+"""
+#region imports
+from collections.abc import Callable
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.general import fws_process
+from fws_lib.gui.utils import fws_gui_util_style
+#endregion
+
+
+#region classes
+class FwsFolderFileList(ttk.Frame):
+    """
+    Summary:
+        指定フォルダ直下のファイル名一覧表示・ダブルクリック起動ウィジェットクラス。
+    Description:
+        階層表示や親フォルダ列を持たず、指定されたフォルダ直下のファイルのみをファイル名で一覧表示します。
+        縦横スクロールバーを備え、リスト項目のダブルクリック時にOS関連付けアプリケーション
+        （fws_process.open_by_os）または差し替えられたコールバックへ実ファイルパスを通知します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: Any,
+        folder_path: str = "",
+        height: int = 3,
+        ignore_prefixes: tuple[str, ...] = ("~$",),
+        on_file_double_click: Callable[[str], None] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            内部の Listbox および縦・横スクロールバーを構築・交差配置し、
+            ダブルクリックイベントバインド、テーマ適用、および初期フォルダ読み込みを行います。
+        Args:
+            parent: Any - 親ウィジェット。
+            folder_path: str - 表示対象のフォルダパス（デフォルト ""）。
+            height: int - Listbox の表示行数（デフォルト 3）。
+            ignore_prefixes: tuple[str, ...] - 除外するファイル名先頭プレフィックス群（デフォルト ("~$",)）。
+            on_file_double_click: Callable[[str], None] | None - ダブルクリック時コールバック（省略時は OS標準アプリで起動）。
+            **kwargs: Any - ttk.Frame に渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(parent, **kwargs)
+        self._folder_path: str = ""
+        """str - 現在対象としているフォルダパス"""
+        self._ignore_prefixes: tuple[str, ...] = tuple(ignore_prefixes)
+        """tuple[str, ...] - 一覧から除外するファイル名先頭プレフィックス群"""
+        self._file_paths: list[str] = []
+        """list[str] - Listbox 各行に対応する実ファイルパスリスト"""
+        self._is_disabled: bool = False
+        """bool - 非活性状態フラグ"""
+        self._on_file_double_click: Callable[[str], None] | None = on_file_double_click
+        """Callable[[str], None] | None - ファイルダブルクリック時起動コールバック（None時はOS標準アプリで起動）"""
+
+        self.rowconfigure(0, weight=1)
+        self.columnconfigure(0, weight=1)
+
+        self.scb_v: ttk.Scrollbar = ttk.Scrollbar(self, orient=tk.VERTICAL)
+        """ttk.Scrollbar - 垂直スクロールバー"""
+        self.scb_h: ttk.Scrollbar = ttk.Scrollbar(self, orient=tk.HORIZONTAL)
+        """ttk.Scrollbar - 水平スクロールバー"""
+        self.lst_files: tk.Listbox = tk.Listbox(
+            self,
+            height=height,
+            selectmode=tk.SINGLE,
+            # 別ウィジェットへフォーカスが移っても選択状態を保持する
+            exportselection=False,
+            yscrollcommand=self.scb_v.set,
+            xscrollcommand=self.scb_h.set,
+        )
+        """tk.Listbox - ファイル名一覧表示用リストボックス"""
+        self.scb_v.configure(command=self.lst_files.yview)
+        self.scb_h.configure(command=self.lst_files.xview)
+
+        self.lst_files.grid(row=0, column=0, sticky=tk.NSEW)
+        self.scb_v.grid(row=0, column=1, sticky=tk.NS)
+        self.scb_h.grid(row=1, column=0, sticky=tk.EW)
+
+        self.lst_files.bind("<Double-1>", self._on_double_click)
+        fws_gui_util_style.apply_widget_theme(self)
+        self.set_folder_path(folder_path)
+    #endregion
+
+    #region Public Methods
+    def set_callbacks(self, on_file_double_click: Callable[[str], None] | None) -> None:
+        """
+        Summary:
+            ファイルダブルクリック時の起動コールバックを設定します。
+        Description:
+            コールバックが指定された場合はその関数を、None が指定された場合は
+            既定の OS関連付け起動（fws_process.open_by_os）を使用します。
+        Args:
+            on_file_double_click: Callable[[str], None] | None - 実ファイルパスを受け取るコールバック関数。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._on_file_double_click = on_file_double_click
+
+    def set_folder_path(self, folder_path: str) -> None:
+        """
+        Summary:
+            表示対象のフォルダパスを設定し、直下のファイル一覧を更新します。
+        Description:
+            指定フォルダ直下の通常ファイルのみをファイル名昇順で収集し、
+            ファイル名のみを Listbox へ反映します。フォルダが存在しない場合は空一覧にします。
+        Args:
+            folder_path: str - 表示対象のフォルダパス。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._folder_path = folder_path.strip()
+        self.refresh()
+
+    def refresh(self) -> None:
+        """
+        Summary:
+            現在設定されているフォルダパスを再走査してファイル名一覧を更新します。
+        Description:
+            非活性状態（disabled）中であっても一時的に normal へ戻してリスト内容を更新した後に
+            元の state へ復帰します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        entries: list[Path] = self._collect_folder_files(self._folder_path)
+        self._file_paths = [str(entry) for entry in entries]
+
+        # disabled状態のままでは項目更新を受け付けないため、一時的にnormalへ戻してから再反映する
+        self.lst_files.configure(state="normal")
+        self.lst_files.delete(0, tk.END)
+        for entry in entries:
+            self.lst_files.insert(tk.END, entry.name)
+        if self._is_disabled:
+            self.lst_files.configure(state="disabled")
+
+    def get_file_names(self) -> list[str]:
+        """
+        Summary:
+            現在表示中のファイル名リストを取得します。
+        Args:
+            なし
+        Returns:
+            list[str] - 表示中ファイル名文字列のリスト。
+        """
+        return [str(item) for item in self.lst_files.get(0, tk.END)]
+
+    def get_file_paths(self) -> list[str]:
+        """
+        Summary:
+            現在一覧に保持している実ファイルパスのリストを取得します。
+        Args:
+            なし
+        Returns:
+            list[str] - 実ファイルパス文字列のリスト。
+        """
+        return list(self._file_paths)
+
+    def set_disabled(self, is_disabled: bool) -> None:
+        """
+        Summary:
+            ファイル一覧の活性/非活性状態を切り替えます。
+        Description:
+            内部フラグおよび Listbox の state（disabled / normal）を更新し、
+            非活性時はダブルクリックによるファイル起動を抑止します。
+        Args:
+            is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._is_disabled = bool(is_disabled)
+        self.lst_files.configure(state="disabled" if self._is_disabled else "normal")
+    #endregion
+
+    #region Private Methods
+    def _collect_folder_files(self, folder_path: str) -> list[Path]:
+        """
+        Summary:
+            指定フォルダ直下の通常ファイルをファイル名昇順で収集します。
+        Description:
+            サブディレクトリは走査せず、folder_path 直下に存在する通常ファイルのうち
+            ignore_prefixes に一致しないもののみを抽出して大文字小文字無視の名前昇順で返却します。
+        Args:
+            folder_path: str - 走査対象のフォルダパス。
+        Returns:
+            list[Path] - 抽出・ソート済みのファイル Path オブジェクトリスト。
+        """
+        if not folder_path:
+            return []
+        dir_obj: Path = Path(folder_path)
+        try:
+            if not dir_obj.is_dir():
+                return []
+            # サブディレクトリは辿らず、対象フォルダ直下の通常ファイル（除外プレフィックス以外）のみ収集する
+            entries: list[Path] = [
+                entry
+                for entry in dir_obj.iterdir()
+                if entry.is_file() and not any(entry.name.startswith(prefix) for prefix in self._ignore_prefixes)
+            ]
+        except OSError:
+            return []
+
+        # OS間のソート差異を抑えるため大文字小文字を無視したファイル名昇順に揃える
+        entries.sort(key=lambda p: p.name.lower())
+        return entries
+
+    def _on_double_click(self, event: tk.Event) -> None:
+        """
+        Summary:
+            リスト行ダブルクリック時に該当ファイルの起動コールバックを呼び出します。
+        Description:
+            非活性状態、空一覧、およびアイテム領域外の余白ダブルクリックを除外し、
+            クリック座標が実際に行の描画矩形（bbox）内に含まれる場合のみ対象ファイルパスを通知します。
+        Args:
+            event: tk.Event - ダブルクリックイベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._is_disabled or not self._file_paths:
+            return
+        index: int = self.lst_files.nearest(event.y)
+        if index < 0 or index >= len(self._file_paths):
+            return
+        # nearest()は末尾より下の余白クリックでも最終行を返すため、実際の描画矩形内か検証する
+        bbox: tuple[int, int, int, int] | None = self.lst_files.bbox(index)
+        if bbox is None or not (bbox[1] <= event.y < bbox[1] + bbox[3]):
+            return
+        file_path: str = self._file_paths[index]
+        if not file_path:
+            return
+        # 外部コールバック優先、未指定時はOS標準アプリケーションで起動する
+        if self._on_file_double_click is not None:
+            self._on_file_double_click(file_path)
+        else:
+            fws_process.open_by_os(file_path)
+    #endregion
+#endregion
+<<<FWS_FILE_END path="gui/widgets/fws_gui_wgt_folder_file_list.py" >>>
+<<<FWS_FILE_BEGIN path="gui/widgets/fws_gui_wgt_frame_accordion.py" sha256="5a57ad78b0bf86982d51c03fc118d367db0e85e1a17620826a1b4a753a961342" eof_nl="1" >>>
+"""
+Summary:
+    アコーディオンブロックコンポーネントモジュール。
+Description:
+    開閉トグルボタンとタイトルラベルを備えたヘッダー、および折りたたみ可能なコンテンツコンテナを内包する
+    アコーディオンブロックフレームを提供します。
+Attachment:
+    なし
+Version:
+    2.3.0.1
+"""
+#region imports
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+#endregion
+
+#region classes
+class FwsFrameAccordion(ttk.Frame):
+    """
+    Summary:
+        アコーディオンブロッククラス。
+    Description:
+        ttk.Frame を継承し、ヘッダー（タイトルラベル、トグルボタン）とコンテンツコンテナを配置して、
+        トグルボタン押下によるコンテンツ領域の表示・非表示を自律制御します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: Any,
+        title: str = "",
+        is_expanded: bool = True,
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            Border.TFrame 枠線スタイルを設定し、ヘッダーフレーム（トグルボタン、タイトル）とコンテンツ用コンテナを構築します。
+        Args:
+            parent: Any - 親ウィジェット。
+            title: str - ヘッダーに表示するタイトル文字列（デフォルト ""）。
+            is_expanded: bool - 初期展開状態フラグ（デフォルト True）。
+            **kwargs: Any - ttk.Frame に渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(parent, style="Border.TFrame", **kwargs)
+        self.frm_header: ttk.Frame
+        """ttk.Frame - ヘッダーフレーム"""
+        self.frm_header_actions: ttk.Frame
+        """ttk.Frame - ヘッダー右端アクションウィジェット配置用フレーム"""
+        self.btn_toggle: ttk.Button
+        """ttk.Button - 開閉トグルボタン"""
+        self.lbl_title: ttk.Label
+        """ttk.Label - ヘッダータイトルラベル"""
+        self.container: ttk.Frame
+        """ttk.Frame - 外部ウィジェット配置用コンテンツコンテナ"""
+        self.is_expanded: bool = is_expanded
+        """bool - コンテンツコンテナの展開状態フラグ"""
+
+        self._init_layout(title)
+
+    def _init_layout(self, title: str) -> None:
+        """
+        Summary:
+            レイアウト初期化を行います。
+        Description:
+            ヘッダーフレーム（トグルボタン、タイトルラベル、右端アクション領域）およびコンテンツコンテナを配置します。
+        Args:
+            title: str - 表示するタイトル文字列。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.frm_header = ttk.Frame(self)
+        self.frm_header.pack(side=tk.TOP, fill=tk.X, padx=3, pady=3)
+
+        self.btn_toggle = ttk.Button(
+            self.frm_header,
+            text="▼" if self.is_expanded else "▶",
+            width=3,
+            command=self.toggle,
+        )
+        self.btn_toggle.pack(side=tk.LEFT)
+
+        self.lbl_title = ttk.Label(self.frm_header, text=title)
+        self.lbl_title.pack(side=tk.LEFT, padx=5)
+
+        self.frm_header_actions = ttk.Frame(self.frm_header)
+        self.frm_header_actions.pack(side=tk.RIGHT)
+
+        self.container = ttk.Frame(self)
+        if self.is_expanded:
+            self.container.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=2, pady=2)
+    #endregion
+
+    #region Public Methods
+    def expand(self) -> None:
+        """
+        Summary:
+            アコーディオンを展開してコンテンツコンテナを表示します。
+        Description:
+            既に展開中の場合は何もせず終了します。
+            折りたたみ中の場合はコンテナを表示し、トグルボタン表記を「▼」へ更新して <<AccordionToggled>> 仮想イベントを発行します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        # 既に展開済みなら仮想イベントの重複発火を防ぐため早期リターン
+        if self.is_expanded:
+            return
+        self.container.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=2, pady=2)
+        self.btn_toggle.configure(text="▼")
+        self.is_expanded = True
+        # 親側のスクロール領域追従等を促すため状態変更後に仮想イベントを発行
+        self.event_generate("<<AccordionToggled>>")
+
+    def collapse(self) -> None:
+        """
+        Summary:
+            アコーディオンを折りたたんでコンテンツコンテナを非表示にします。
+        Description:
+            既に折りたたみ中の場合は何もせず終了します。
+            展開中の場合はコンテナを非表示にし、トグルボタン表記を「▶」へ更新して <<AccordionToggled>> 仮想イベントを発行します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        # 既に折りたたみ済みなら仮想イベントの重複発火を防ぐため早期リターン
+        if not self.is_expanded:
+            return
+        # 内部ウィジェットの状態を保持したまま非表示化するため pack_forget() を使用する
+        self.container.pack_forget()
+        self.btn_toggle.configure(text="▶")
+        self.is_expanded = False
+        # 親側のスクロール領域追従等を促すため状態変更後に仮想イベントを発行
+        self.event_generate("<<AccordionToggled>>")
+
+    def toggle(self) -> None:
+        """
+        Summary:
+            コンテンツコンテナの開閉（トグル）を行います。
+        Description:
+            現在の展開状態に応じて collapse() または expand() を呼び出し、開閉状態を切り替えます。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        if self.is_expanded:
+            self.collapse()
+        else:
+            self.expand()
+
+    def set_title(self, title: str) -> None:
+        """
+        Summary:
+            ヘッダーのタイトル文字列を更新します。
+        Description:
+            タイトルラベルの表示文字列を指定された文字列に変更します。
+        Args:
+            title: str - 新しいタイトル文字列。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.lbl_title.configure(text=title)
+
+    def get_title(self) -> str:
+        """
+        Summary:
+            現在のヘッダータイトル文字列を取得します。
+        Description:
+            タイトルラベルに設定されているテキストを文字列として返却します。
+        Args:
+            なし
+        Returns:
+            str - 現在のタイトル文字列。
+        """
+        return str(self.lbl_title.cget("text"))
+    #endregion
+#endregion
+<<<FWS_FILE_END path="gui/widgets/fws_gui_wgt_frame_accordion.py" >>>
+<<<FWS_FILE_BEGIN path="gui/widgets/fws_gui_wgt_frame_scrolled.py" sha256="7c23bb0bb01a509cdc7ca32499662248bc6237a247b8f2505ea7149014e7596b" eof_nl="1" >>>
+"""
+Summary:
+    スクロール可能フレームコンポーネントモジュール。
+Description:
+    内部に Canvas と縦スクロールバーを内包し、子要素のサイズ変化に応じて
+    スクロール領域を自動追従するスクロール可能フレームを提供します。
+Attachment:
+    なし
+Version:
+    2.3.0.1
+"""
+#region imports
+import tkinter as tk
+from tkinter import ttk
+from typing import Any, Callable
+
+from fws_lib.gui.utils import fws_gui_util_style, fws_gui_util_widget
+#endregion
+
+#region classes
+class FwsFrameScrolled(ttk.Frame):
+    """
+    Summary:
+        スクロール可能フレームクラス。
+    Description:
+        ttk.Frame を継承し、Canvas と垂直スクロールバーを grid 配置して、
+        コンテンツフレームの動的サイズ変更や親幅レスポンシブ追従、マウスホイール連動スクロールを自律制御します。
+    """
+
+    RESIZE_DEBOUNCE_MS: int = 40
+    """int - 2回目以降のCanvas幅変更追従デバウンス時間（ミリ秒）"""
+
+    #region Constructor
+    def __init__(self, parent: Any, **kwargs: Any) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            Canvasおよび垂直スクロールバーを初期化し、内部コンテンツフレームの生成とリサイズイベントのバインドを行います。
+        Args:
+            parent: Any - 親ウィジェット。
+            **kwargs: Any - ttk.Frame に渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(parent, **kwargs)
+        self.content_frame: ttk.Frame
+        """ttk.Frame - 外部ウィジェット配置用コンテンツフレーム"""
+        self._cvs_scroll: tk.Canvas
+        """tk.Canvas - 内部スクロールキャンバス"""
+        self._scb_v: ttk.Scrollbar
+        """ttk.Scrollbar - 垂直スクロールバー"""
+        self._cvs_window_id: int
+        """int - キャンバス内に作成したコンテンツフレームのウィンドウID"""
+        self._last_canvas_width: int = -1
+        """int - 直近で適用したキャンバスウィンドウ幅"""
+        self._pending_canvas_width: int = -1
+        """int - after / after_idle で適用待ちのキャンバス幅"""
+        self._canvas_resize_after_id: str | None = None
+        """str | None - Canvas幅変更の遅延反映用 after / after_idle ジョブID"""
+        self._scrollregion_after_id: str | None = None
+        """str | None - スクロール領域同期の遅延反映用 after_idle ジョブID"""
+
+        self._init_layout()
+        self._bind_events()
+
+    def _init_layout(self) -> None:
+        """
+        Summary:
+            レイアウト初期化を行います。
+        Description:
+            grid の伸縮設定を行い、Canvas、垂直スクロールバー、およびコンテンツフレームを配置します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.rowconfigure(0, weight=1)
+        self.columnconfigure(0, weight=1)
+
+        self._scb_v = ttk.Scrollbar(self, orient=tk.VERTICAL)
+        self._cvs_scroll = tk.Canvas(
+            self,
+            highlightthickness=0,
+            yscrollcommand=self._scb_v.set,
+        )
+        self._scb_v.configure(command=self._cvs_scroll.yview)
+
+        self._cvs_scroll.grid(row=0, column=0, sticky="nsew")
+        self._scb_v.grid(row=0, column=1, sticky="ns")
+
+        self.content_frame = ttk.Frame(self._cvs_scroll)
+        self._cvs_window_id = self._cvs_scroll.create_window(
+            (0, 0),
+            window=self.content_frame,
+            anchor=tk.NW,
+        )
+        fws_gui_util_style.apply_widget_theme(self._cvs_scroll)
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            イベントバインドを行います。
+        Description:
+            コンテンツフレームの <Configure>・<Unmap> イベント、Canvasの <Configure> イベント、
+            破棄時の後始末用 <Destroy> イベント、ならびにマウスホイールスクロールチェーンを設定します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.content_frame.bind("<Configure>", self._on_content_configure)
+        # アコーディオン折りたたみ等で子要素が非表示化された際もスクロール領域を再同期する
+        self.content_frame.bind("<Unmap>", self._on_content_configure)
+        self._cvs_scroll.bind("<Configure>", self._on_canvas_configure)
+        self.bind("<Destroy>", self._on_destroy, add="+")
+        # 子ウィジェット上のマウスホイール操作を親スクロール領域へバブリング連動させる
+        fws_gui_util_widget.enable_mousewheel_scroll_chain(self)
+    #endregion
+
+    #region Public Methods
+    def yview(self, *args: Any) -> Any:
+        """
+        Summary:
+            垂直スクロールバー設定または位置取得を行います。
+        Description:
+            内部の Canvas.yview メソッドに処理を委譲します。
+        Args:
+            *args: Any - 可変長引数。
+        Returns:
+            Any - スクロール位置情報またはNone。
+        """
+        return self._cvs_scroll.yview(*args)
+
+    def yview_moveto(self, fraction: float) -> None:
+        """
+        Summary:
+            キャンバスの垂直スクロール位置を移動します。
+        Description:
+            内部の Canvas.yview_moveto メソッドに処理を委譲します。
+        Args:
+            fraction: float - 移動先位置（0.0〜1.0）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._cvs_scroll.yview_moveto(fraction)
+
+    def scroll_to_top(self) -> None:
+        """
+        Summary:
+            垂直スクロール位置を先頭へ移動します。
+        Description:
+            内部の Canvas.yview_moveto(0.0) を呼び出し、表示位置を最上部へ移動します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._cvs_scroll.yview_moveto(0.0)
+
+    def scroll_to_bottom(self) -> None:
+        """
+        Summary:
+            垂直スクロール位置を末尾へ移動します。
+        Description:
+            内部の Canvas.yview_moveto(1.0) を呼び出し、表示位置を最下部へ移動します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._cvs_scroll.yview_moveto(1.0)
+
+    def bind_background_click(self, callback: Callable[[Any], None]) -> None:
+        """
+        Summary:
+            空白領域クリック時のイベントコールバックを登録します。
+        Description:
+            内部の Canvas（_cvs_scroll）およびコンテンツフレーム（content_frame）に対して
+            <ButtonPress-1> イベントを add="+" でバインドします。
+        Args:
+            callback: Callable[[Any], None] - クリック時に呼び出すコールバック関数。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._cvs_scroll.bind("<ButtonPress-1>", callback, add="+")
+        self.content_frame.bind("<ButtonPress-1>", callback, add="+")
+    #endregion
+
+    #region Private Methods
+    def _on_content_configure(self, event: Any) -> None:
+        """
+        Summary:
+            コンテンツフレームのリサイズおよび状態変化イベント処理を行います。
+        Description:
+            子ウィジェット追加・折りたたみ等によるコンテンツサイズや表示状態の変化に応じて、
+            after_idle 経由でのスクロール領域（scrollregion）および表示位置の同期を予約します。
+        Args:
+            event: Any - イベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._schedule_scrollregion_sync()
+
+    def _on_canvas_configure(self, event: Any) -> None:
+        """
+        Summary:
+            Canvasのリサイズイベント処理を行います。
+        Description:
+            Canvasの横幅変更を即時に itemconfig へ反映せず、初回（_last_canvas_width < 0）は after_idle で、
+            2回目以降の連続変更時は既存予約をキャンセルした上で RESIZE_DEBOUNCE_MS ミリ秒のデバウンス後に反映します。
+            前回適用幅と同じ値へ戻った場合など不要時は進行中の幅変更予約をキャンセルし、
+            スクロール領域位置補正を予約します。
+        Args:
+            event: Any - イベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        new_width: int = int(event.width)
+        # 未レイアウト時のダミー幅(1px以下)を除外し、初回はafter_idle、2回目以降はデバウンスで負荷を抑える
+        if new_width > 1 and new_width != self._last_canvas_width:
+            self._pending_canvas_width = new_width
+            if self._last_canvas_width < 0:
+                if self._canvas_resize_after_id is None:
+                    self._canvas_resize_after_id = self.after_idle(self._flush_canvas_resize)
+            else:
+                self._cancel_canvas_resize_job()
+                self._canvas_resize_after_id = self.after(
+                    self.RESIZE_DEBOUNCE_MS,
+                    self._flush_canvas_resize,
+                )
+        else:
+            # デバウンス待機中に元の幅へ戻った場合は不要な幅更新予約を取り消す
+            if self._canvas_resize_after_id is not None:
+                self._pending_canvas_width = new_width
+                self._cancel_canvas_resize_job()
+            self._schedule_scrollregion_sync()
+
+    def _flush_canvas_resize(self) -> None:
+        """
+        Summary:
+            予約されたCanvas横幅変更をコンテンツフレームへ遅延適用します。
+        Description:
+            自身の生存確認後、保持中の保留幅が有効かつ前回適用値と異なる場合のみ
+            itemconfig(width=...) でコンテンツフレーム幅を更新し、スクロール領域同期を予約します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._canvas_resize_after_id = None
+        try:
+            if not self.winfo_exists() or not self._cvs_scroll.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        target_width: int = self._pending_canvas_width
+        if target_width > 1 and target_width != self._last_canvas_width:
+            self._last_canvas_width = target_width
+            # 内部コンテンツフレームの幅をCanvas表示幅に同期させ、横方向いっぱいへ追従させる
+            self._cvs_scroll.itemconfig(
+                self._cvs_window_id,
+                width=target_width,
+            )
+        self._schedule_scrollregion_sync()
+
+    def _schedule_scrollregion_sync(self) -> None:
+        """
+        Summary:
+            Canvasのスクロール領域同期を after_idle で1フレーム1回へ集約予約します。
+        Description:
+            既に同期ジョブが予約されていない場合のみ _flush_scrollregion_sync() を登録します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        # 同一イベントループ内の複数Configure発火を1回のafter_idle同期へ集約する
+        if self._scrollregion_after_id is None:
+            self._scrollregion_after_id = self.after_idle(self._flush_scrollregion_sync)
+
+    def _flush_scrollregion_sync(self) -> None:
+        """
+        Summary:
+            予約されたCanvasのスクロール領域同期を実行します。
+        Description:
+            自身および内部Canvasの生存確認後、_sync_scrollregion() を呼び出します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._scrollregion_after_id = None
+        try:
+            if not self.winfo_exists() or not self._cvs_scroll.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._sync_scrollregion()
+
+    def _on_destroy(self, event: Any = None) -> None:
+        """
+        Summary:
+            ウィジェット破棄時の保留ジョブ後始末を行います。
+        Description:
+            自身の破棄イベント時に _cancel_pending_jobs() を呼び出して未実行の after / after_idle ジョブを破棄します。
+        Args:
+            event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        """
+        # 子ウィジェット由来のDestroyバブリングを無視し、自身の破棄時のみ予約ジョブを解除する
+        if event is not None and event.widget is not self:
+            return
+        self._cancel_pending_jobs()
+
+    def _cancel_canvas_resize_job(self) -> None:
+        """
+        Summary:
+            予約済みのCanvas幅変更ジョブをキャンセルします。
+        Description:
+            _canvas_resize_after_id が存在する場合は after_cancel() で安全に解除して None へ戻します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._canvas_resize_after_id is not None:
+            try:
+                self.after_cancel(self._canvas_resize_after_id)
+            except tk.TclError:
+                pass
+            self._canvas_resize_after_id = None
+
+    def _cancel_pending_jobs(self) -> None:
+        """
+        Summary:
+            予約済みのリサイズおよびスクロール領域同期ジョブをキャンセルします。
+        Description:
+            _cancel_canvas_resize_job() および _scrollregion_after_id の after_cancel() を呼び出して
+            未実行ジョブを安全に解除し None へ戻します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._cancel_canvas_resize_job()
+        if self._scrollregion_after_id is not None:
+            try:
+                self.after_cancel(self._scrollregion_after_id)
+            except tk.TclError:
+                pass
+            self._scrollregion_after_id = None
+
+    def _sync_scrollregion(self) -> None:
+        """
+        Summary:
+            Canvasのスクロール領域と表示位置を同期します。
+        Description:
+            Canvas全体の境界ボックス（bbox）と現在の scrollregion を比較し、
+            差分がある場合のみ scrollregion を更新します。
+            また、コンテンツ高さがCanvas高さ以下に収まっている状態で表示位置が先頭からずれている場合は先頭へ補正します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        bbox: tuple[int, int, int, int] | None = self._cvs_scroll.bbox("all")
+        if bbox is None:
+            return
+        target_scrollregion: str = f"{bbox[0]} {bbox[1]} {bbox[2]} {bbox[3]}"
+        # 値変化時のみscrollregionを更新して不要な再描画ループを防ぐ
+        if str(self._cvs_scroll.cget("scrollregion")) != target_scrollregion:
+            self._cvs_scroll.configure(scrollregion=bbox)
+        canvas_h: int = self._cvs_scroll.winfo_height()
+        # コンテンツがCanvas高さ以下に収まった際は過去のスクロール残りを解消して先頭へ戻す
+        if canvas_h > 1 and (bbox[3] - bbox[1]) <= canvas_h and self._cvs_scroll.canvasy(0) != 0.0:
+            self._cvs_scroll.yview_moveto(0.0)
+    #endregion
+#endregion
+<<<FWS_FILE_END path="gui/widgets/fws_gui_wgt_frame_scrolled.py" >>>
+<<<FWS_FILE_BEGIN path="gui/widgets/fws_gui_wgt_hyperlink.py" sha256="bd7f86f791f31b9e9590078308aa9e34d5ebe3c6fc8e1f3c0a3de00199ccde0d" eof_nl="1" >>>
+"""
+Summary:
+    ハイパーリンクコンポーネントモジュール。
+Description:
+    ttk.Frame を継承し、内部に1行表示の tk.Text と水平 ttk.Scrollbar を配置して、
+    文字列の選択・コピーおよびクリック時の遷移先起動を両立する汎用ハイパーリンクウィジェットを提供します。
+Attachment:
+    なし
+Version:
+    2.3.0.1
+"""
+#region imports
+from collections.abc import Callable
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.general import fws_process
+from fws_lib.gui.utils import fws_gui_util_style
+#endregion
+
+#region classes
+class FwsHyperlink(ttk.Frame):
+    """
+    Summary:
+        スクロール付きテキスト型ハイパーリンククラス。
+    Description:
+        ttk.Frame を継承し、読み取り専用・折り返しなしの1行 tk.Text と常時表示の水平 ttk.Scrollbar を配置します。
+        短押しクリックで遷移先を起動し、ドラッグ選択時は選択状態を維持して Ctrl+C コピーを可能にします。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: Any,
+        url: str = "",
+        width: int = 1,
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            内部の1行テキストウィジェットおよび水平スクロールバーを構築・配置し、
+            ハイパーリンクタグ設定、イベントバインド、テーマ適用、および初期リンク設定を行います。
+        Args:
+            parent: Any - 親ウィジェット。
+            url: str - 遷移先URLまたはパス文字列（デフォルト ""）。
+            width: int - テキストウィジェットの初期幅文字数（デフォルト 1）。
+            **kwargs: Any - ttk.Frame に渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(parent, **kwargs)
+        self._url: str = ""
+        """str - クリック時の遷移先URLまたはパス文字列"""
+        self._on_click_callback: Callable[[str], None] = fws_process.open_url
+        """Callable[[str], None] - クリック時の遷移コールバック関数"""
+        self._txt_link: tk.Text = tk.Text(
+            self,
+            height=1,
+            width=width,
+            wrap=tk.NONE,
+            state="disabled",
+            borderwidth=0,
+            relief=tk.FLAT,
+            highlightthickness=1,
+            undo=False,
+        )
+        """tk.Text - ハイパーリンク表示用の1行テキストウィジェット"""
+        self._scb_h: ttk.Scrollbar = ttk.Scrollbar(
+            self,
+            orient=tk.HORIZONTAL,
+            command=self._txt_link.xview,
+        )
+        """ttk.Scrollbar - 水平スクロールバー"""
+
+        self.columnconfigure(0, weight=1)
+        self._txt_link.configure(xscrollcommand=self._scb_h.set)
+        self._txt_link.grid(row=0, column=0, sticky=tk.EW)
+        self._scb_h.grid(row=1, column=0, sticky=tk.EW)
+
+        self._txt_link.tag_configure("hyperlink", underline=True)
+        # ドラッグ選択範囲の視認性を保つため、hyperlinkタグより選択タグ(SEL)を前面に優先する
+        self._txt_link.tag_lower("hyperlink", tk.SEL)
+
+        self._bind_events()
+        fws_gui_util_style.apply_widget_theme(self)
+        self.set_link(url=url)
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            イベントバインドを行います。
+        Description:
+            左ボタン押下（<Button-1>）、ドラッグ移動（<B1-Motion>）、
+            および左ボタン解放（<ButtonRelease-1>）のイベントハンドラを設定します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._txt_link.bind("<Button-1>", self._on_button_press)
+        self._txt_link.bind("<B1-Motion>", self._on_motion)
+        self._txt_link.bind("<ButtonRelease-1>", self._on_click)
+    #endregion
+
+    #region Public Methods
+    def set_callbacks(self, on_click: Callable[[str], None]) -> None:
+        """
+        Summary:
+            クリック時の遷移コールバック関数を設定します。
+        Description:
+            ハイパーリンククリック時に呼び出されるコールバック関数を差し替えます。
+        Args:
+            on_click: Callable[[str], None] - 遷移先文字列を受け取るコールバック関数。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._on_click_callback = on_click
+
+    def set_link(self, url: str, text: str = "") -> None:
+        """
+        Summary:
+            ハイパーリンクの遷移先URLおよび表示テキストを更新します。
+        Description:
+            url の前後空白を除去し、非空の場合は hyperlink タグ付きで表示テキストとハンドカーソルを設定します。
+            空文字の場合は表示内容をクリアし、カーソルを標準状態に戻して水平スクロール位置を先頭へリセットします。
+        Args:
+            url: str - 遷移先URLまたはパス文字列。
+            text: str - 表示文字列（省略時は url を表示）。
+        Returns:
+            None - 戻り値なし。
+        """
+        trimmed_url: str = url
+        self._url = trimmed_url
+
+        # disabled状態のままでは編集できないため一時的にnormalへ戻して書き換え、非活性保護へ戻す
+        self._txt_link.configure(state="normal")
+        self._txt_link.delete("1.0", tk.END)
+        if trimmed_url:
+            display_text: str = text if text else trimmed_url
+            self._txt_link.insert("1.0", display_text, "hyperlink")
+            cursor_name: str = "hand2"
+        else:
+            cursor_name = ""
+        self._txt_link.configure(state="disabled", cursor=cursor_name)
+        self._txt_link.xview_moveto(0.0)
+    #endregion
+
+    #region Private Methods
+    def _on_button_press(self, event: Any = None) -> None:
+        """
+        Summary:
+            左ボタン押下時のフォーカス設定処理を行います。
+        Description:
+            有効なリンクが設定されている場合、ドラッグ選択後の Ctrl+C コピーを可能にするためテキストウィジェットへフォーカスを設定します。
+        Args:
+            event: Any - Tkinterイベントオブジェクト（省略時はNone）。
+        Returns:
+            None - 戻り値なし。
+        """
+        # 有効リンク設定時のみフォーカスを付与し、ドラッグ選択後の Ctrl+C コピーを有効にする
+        if self._url:
+            self._txt_link.focus_set()
+
+    def _on_motion(self, event: Any = None) -> None:
+        """
+        Summary:
+            左ボタンドラッグ中の縦スクロール位置補正を行います。
+        Description:
+            1行テキストでドラッグ選択した際に縦方向のスクロール位置がずれるのを防ぐため先頭行へ戻します。
+        Args:
+            event: Any - Tkinterイベントオブジェクト（省略時はNone）。
+        Returns:
+            None - 戻り値なし。
+        """
+        # 1行Textのドラッグ選択で縦スクロールがずれて文字が欠けるのを防ぐ
+        self._txt_link.yview_moveto(0.0)
+
+    def _on_click(self, event: Any = None) -> None:
+        """
+        Summary:
+            左ボタン解放時のリンク起動判定を行います。
+        Description:
+            縦スクロール位置を先頭へ戻した上で、有効なリンクが設定されており且つテキスト選択範囲が存在しない
+            短押しクリックの場合のみコールバック関数を呼び出します。
+        Args:
+            event: Any - Tkinterイベントオブジェクト（省略時はNone）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._txt_link.yview_moveto(0.0)
+        # 選択範囲(SEL)がある場合はCtrl+Cコピー意図とみなして起動せず、短押しクリック時のみ起動する
+        if self._url and not self._txt_link.tag_ranges(tk.SEL):
+            self._on_click_callback(self._url)
+    #endregion
+#endregion
+<<<FWS_FILE_END path="gui/widgets/fws_gui_wgt_hyperlink.py" >>>
+<<<FWS_FILE_BEGIN path="gui/widgets/fws_gui_wgt_resize_grip.py" sha256="ae0e4760898344ed8f6ad7eaa2abc0df7443b9440b477052dd1275ee47171bfe" eof_nl="1" >>>
+"""
+Summary:
+    テキストウィジェット等用リサイズグリップコンポーネントモジュール。
+Description:
+    マウスドラッグ操作により対象ウィジェットの高さを動的に伸縮させるリサイズグリップフレームを提供します。
+Attachment:
+    なし
+Version:
+    2.3.0.1
+"""
+#region imports
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+#endregion
+
+#region classes
+class FwsResizeGrip(ttk.Frame):
+    """
+    Summary:
+        リサイズグリップクラス。
+    Description:
+        ttk.Frame を継承し、水平セパレータとリサイズカーソルを表示して、
+        ドラッグ操作に応じて対象ウィジェットの行数（height）を自律的に増減制御します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: Any,
+        target_widget: Any,
+        min_lines: int = 1,
+        max_lines: int = 40,
+        line_height_px: int = 18,
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            対象ウィジェットおよび伸縮制約値を保持し、セパレータの配置とマウスドラッグイベントのバインドを行います。
+        Args:
+            parent: Any - 親ウィジェット。
+            target_widget: Any - 高さリサイズ対象のウィジェット（configure(height=...) および cget('height') をサポートするオブジェクト）。
+            min_lines: int - 最小許容行数（デフォルト 1）。
+            max_lines: int - 最大許容行数（デフォルト 40）。
+            line_height_px: int - 1行あたりのピクセル移動量（デフォルト 18）。
+            **kwargs: Any - ttk.Frame に渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(parent, height=7, cursor="sb_v_double_arrow", **kwargs)
+        self.sep_grip: ttk.Separator
+        """ttk.Separator - リサイズグリップ表示用水平セパレータ"""
+        self._target_widget: Any = target_widget
+        """Any - リサイズ対象ウィジェット"""
+        self._min_lines: int = min_lines
+        """int - 最小行数"""
+        self._max_lines: int = max_lines
+        """int - 最大行数"""
+        self._line_height_px: int = line_height_px
+        """int - 1行のピクセル高"""
+        self._drag_start_y: int = 0
+        """int - ドラッグ開始時Y座標"""
+        self._drag_start_height: int = 1
+        """int - ドラッグ開始時の行数"""
+
+        self._init_layout()
+        self._bind_events()
+
+    def _init_layout(self) -> None:
+        """
+        Summary:
+            レイアウト初期化を行います。
+        Description:
+            内部に水平セパレータを全幅配置します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.sep_grip = ttk.Separator(self, orient=tk.HORIZONTAL)
+        self.sep_grip.pack(fill=tk.X, pady=2)
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            イベントバインドを行います。
+        Description:
+            自身およびセパレータに対してマウス左ボタンドラッグイベントを設定します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        # セパレータ上とフレーム余白のどちらを掴んでもドラッグ開始できるよう両方にバインドする
+        self.bind("<ButtonPress-1>", self._on_press)
+        self.bind("<B1-Motion>", self._on_drag)
+        self.sep_grip.bind("<ButtonPress-1>", self._on_press)
+        self.sep_grip.bind("<B1-Motion>", self._on_drag)
+    #endregion
+
+    #region Private Methods
+    def _on_press(self, event: Any) -> None:
+        """
+        Summary:
+            グリップ押下時のイベント処理を行います。
+        Description:
+            ドラッグ開始時のマウスY座標と対象ウィジェットの現在の高さを記録します。
+        Args:
+            event: Any - マウスイベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._drag_start_y = event.y_root
+        try:
+            self._drag_start_height = int(self._target_widget.cget("height"))
+        except (ValueError, TypeError, tk.TclError):
+            # 対象ウィジェットから高さ取得できない場合は最小行数でフォールバック保護する
+            self._drag_start_height = self._min_lines
+
+    def _on_drag(self, event: Any) -> None:
+        """
+        Summary:
+            グリップドラッグ時のイベント処理を行います。
+        Description:
+            ドラッグ移動量（dy // line_height_px）に応じて対象ウィジェットの行数を動的に変更します。
+        Args:
+            event: Any - マウスイベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        dy: int = event.y_root - self._drag_start_y
+        delta_lines: int = dy // self._line_height_px
+        # ピクセル移動量を行数差分へ換算し、最小行数〜最大行数の範囲にクランプして高さを保護する
+        new_height: int = max(self._min_lines, min(self._max_lines, self._drag_start_height + delta_lines))
+        self._target_widget.configure(height=new_height)
+    #endregion
+#endregion
+<<<FWS_FILE_END path="gui/widgets/fws_gui_wgt_resize_grip.py" >>>
+<<<FWS_FILE_BEGIN path="gui/widgets/fws_gui_wgt_text_resizable_scrolled.py" sha256="b874a084b061ae6c8cc543ec496969c1eb6069d60edee92b6d358156c481c94c" eof_nl="1" >>>
+"""
+Summary:
+    縦横スクロールバー付き・右下ドラッグでリサイズ可能な Text ウィジェットモジュール。
+Description:
+    tk.Text を継承しつつ外枠コンテナフレームへスクロールバーとリサイズグリップを配置し、
+    ジオメトリメソッドを外枠コンテナへ転送するリサイズ対応テキストウィジェットを提供します。
+Attachment:
+    なし
+Version:
+    2.3.0.1
+"""
+#region imports
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.gui._internal import fws_gui_internal_geometry, fws_gui_internal_scroll
+from fws_lib.gui.utils import fws_gui_util_style
+#endregion
+
+#region classes
+class FwsTextResizableScrolled(tk.Text):
+    """
+    Summary:
+        縦横スクロールバーと右下リサイズグリップを備えた Text ウィジェットクラス。
+    Description:
+        tk.Text を単一継承し、外枠コンテナ（FwsManagedContainer）内に縦横スクロールバーと
+        ドラッグ操作可能なリサイズグリップを配置して、pack/grid/place 操作を外枠へ転送します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        master: tk.Misc,
+        width: int = 400,
+        height: int = 200,
+        min_width: int = 120,
+        min_height: int = 80,
+        wrap: str = tk.NONE,
+        undo: bool = True,
+        **text_kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            外枠コンテナ、Text本体、縦横スクロールバー、リサイズグリップを初期化・配置し、
+            テーマ適用とジオメトリ転送を設定します。
+        Args:
+            master: tk.Misc - 親ウィジェット。
+            width: int - 初期幅（ピクセル）。デフォルトは 400。
+            height: int - 初期高さ（ピクセル）。デフォルトは 200。
+            min_width: int - リサイズ時の最小幅（ピクセル）。デフォルトは 120。
+            min_height: int - リサイズ時の最小高さ（ピクセル）。デフォルトは 80。
+            wrap: str - テキスト折り返し設定。デフォルトは tk.NONE。
+            undo: bool - Undo機能の有効化フラグ。デフォルトは True。
+            **text_kwargs: Any - tk.Text に渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._fws_managed_container_obj: fws_gui_internal_geometry.FwsManagedContainer = (
+            fws_gui_internal_geometry.FwsManagedContainer(
+                master,
+                width=width,
+                height=height,
+            )
+        )
+        """fws_gui_internal_geometry.FwsManagedContainer - 外枠コンテナフレーム"""
+        # 内部Text要求サイズによるコンテナ自動伸縮を止め、指定・ドラッグ変更サイズを維持する
+        self._fws_managed_container_obj.grid_propagate(False)
+        self._fws_managed_container_obj.columnconfigure(0, weight=1)
+        self._fws_managed_container_obj.rowconfigure(0, weight=1)
+
+        super().__init__(self._fws_managed_container_obj, undo=undo, wrap=wrap, **text_kwargs)
+
+        self._is_destroying: bool = False
+        """bool - 破棄処理中フラグ（再入・無限再帰防止用）"""
+        self.min_width: int = min_width
+        """int - リサイズ時の最小幅（ピクセル）"""
+        self.min_height: int = min_height
+        """int - リサイズ時の最小高さ（ピクセル）"""
+        self._drag_start_x: int = 0
+        """int - ドラッグ開始時のスクリーンX座標"""
+        self._drag_start_y: int = 0
+        """int - ドラッグ開始時のスクリーンY座標"""
+        self._start_width: int = width
+        """int - ドラッグ開始時のコンテナ幅"""
+        self._start_height: int = height
+        """int - ドラッグ開始時のコンテナ高さ"""
+        self.scb_vertical: ttk.Scrollbar | None = None
+        """ttk.Scrollbar | None - 垂直スクロールバー"""
+        self.scb_horizontal: ttk.Scrollbar | None = None
+        """ttk.Scrollbar | None - 水平スクロールバー"""
+        self.lbl_grip: ttk.Label
+        """ttk.Label - 右下リサイズグリップ"""
+
+        super().grid(row=0, column=0, sticky=tk.NSEW)
+        self.scb_vertical, self.scb_horizontal = fws_gui_internal_scroll.attach_scrollbars(
+            self._fws_managed_container_obj,
+            self,
+        )
+
+        self.lbl_grip = ttk.Label(
+            self._fws_managed_container_obj,
+            text="◢",
+            cursor="size_nw_se",
+            anchor=tk.SE,
+        )
+        self.lbl_grip.grid(row=1, column=1, sticky=tk.NSEW)
+
+        self._bind_events()
+        # 呼び出し元の pack/grid/place 操作を外枠コンテナへ転送し、単一Textのように扱わせる
+        fws_gui_internal_geometry.bind_container_geometry(self, self._fws_managed_container_obj)
+        fws_gui_util_style.apply_widget_theme(self)
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            リサイズグリップのマウスドラッグイベントをバインドします。
+        Description:
+            左クリック押下およびドラッグ移動イベントをグリップラベルへ登録します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.lbl_grip.bind("<ButtonPress-1>", self._on_grip_press)
+        self.lbl_grip.bind("<B1-Motion>", self._on_grip_drag)
+    #endregion
+
+    #region Public Methods
+    def destroy(self) -> None:
+        """
+        Summary:
+            ウィジェット本体と外枠コンテナを安全に破棄します。
+        Description:
+            再入防止フラグにより無限再帰を回避しつつ、自身の Text ウィジェットと
+            外枠コンテナフレームを順次破棄します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        # Text本体と外枠コンテナの相互destroy呼び出しによる無限再帰を防ぐ再入防止ガード
+        if self._is_destroying:
+            return
+        self._is_destroying = True
+        super().destroy()
+        # 外枠側から先に破棄進行中の場合は二重破棄しない
+        if (
+            not self._fws_managed_container_obj.is_destroying
+            and self._fws_managed_container_obj.winfo_exists()
+        ):
+            self._fws_managed_container_obj.destroy()
+    #endregion
+
+    #region Private Methods
+    def _on_grip_press(self, event: tk.Event) -> None:
+        """
+        Summary:
+            リサイズグリップ押下時に初期座標および現在サイズを記録します。
+        Description:
+            ドラッグ開始時のカーソル座標と外枠コンテナの現在幅・高さを保持します。
+        Args:
+            event: tk.Event - マウスボタン押下イベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._drag_start_x = event.x_root
+        self._drag_start_y = event.y_root
+        self._start_width = self._fws_managed_container_obj.winfo_width()
+        self._start_height = self._fws_managed_container_obj.winfo_height()
+
+    def _on_grip_drag(self, event: tk.Event) -> None:
+        """
+        Summary:
+            リサイズグリップのドラッグ量に応じて外枠コンテナのサイズを更新します。
+        Description:
+            最小幅・最小高さを下回らない範囲で外枠コンテナの幅と高さを更新します。
+        Args:
+            event: tk.Event - マウスドラッグイベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        delta_x: int = event.x_root - self._drag_start_x
+        delta_y: int = event.y_root - self._drag_start_y
+
+        # ドラッグ縮小時に最小幅・最小高さを下回って操作不能になるのを防ぐ
+        new_width: int = max(self.min_width, self._start_width + delta_x)
+        new_height: int = max(self.min_height, self._start_height + delta_y)
+
+        self._fws_managed_container_obj.configure(width=new_width, height=new_height)
+    #endregion
+#endregion
+<<<FWS_FILE_END path="gui/widgets/fws_gui_wgt_text_resizable_scrolled.py" >>>
+<<<FWS_FILE_BEGIN path="gui/widgets/fws_gui_wgt_text_scrolled.py" sha256="61b01031bfb875142d42a271b7074670269840e4741cfdb30e55eccdb89fd96f" eof_nl="1" >>>
+"""
+Summary:
+    スクロール付きテキストウィジェットコンポーネントモジュール。
+Description:
+    内部に tk.Text と縦・横スクロールバーを grid で交差配置し、
+    主要なテキスト操作メソッドを委譲する複合テキストコンポーネントを提供します。
+Attachment:
+    なし
+Version:
+    2.3.0.1
+"""
+#region imports
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+#endregion
+
+#region classes
+class FwsTextScrolled(ttk.Frame):
+    """
+    Summary:
+        スクロール付きテキストウィジェットクラス。
+    Description:
+        ttk.Frame を継承し、内部に tk.Text と縦・横スクロールバーを OS標準の交差レイアウトで配置します。
+        get, insert, delete, configure, cget, focus_set 等のメソッドを内部 Text ウィジェットへ委譲します。
+    """
+
+    #region Constructor
+    def __init__(self, parent: Any, **kwargs: Any) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            undo や wrap などの Text オプションを抽出し、内部 Text ウィジェットおよびスクロールバーを構築・連携配置します。
+        Args:
+            parent: Any - 親ウィジェット。
+            **kwargs: Any - tk.Text に渡す追加オプション（undo, wrap, font, height 等）。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(parent)
+        self.text_widget: tk.Text
+        """tk.Text - 内部テキストウィジェット本体"""
+        self.scb_v: ttk.Scrollbar
+        """ttk.Scrollbar - 垂直スクロールバー"""
+        self.scb_h: ttk.Scrollbar
+        """ttk.Scrollbar - 水平スクロールバー"""
+
+        self._init_layout(**kwargs)
+
+    def _init_layout(self, **kwargs: Any) -> None:
+        """
+        Summary:
+            レイアウト初期化を行います。
+        Description:
+            内部 Text ウィジェットと縦横スクロールバーを生成し、交差 grid 配置およびスクロール連動を設定します。
+        Args:
+            **kwargs: Any - tk.Text 生成オプション。
+        Returns:
+            None - 戻り値なし。
+        """
+        # 未指定時はプロジェクト規約のUndo有効化と横スクロール前提の折り返しなしを既定にする
+        undo: bool = kwargs.pop("undo", True)
+        wrap: str = kwargs.pop("wrap", tk.NONE)
+
+        # Text本体セルのみ伸縮させ、縦横スクロールバーは外辺に追従させる
+        self.rowconfigure(0, weight=1)
+        self.columnconfigure(0, weight=1)
+
+        self.text_widget = tk.Text(self, undo=undo, wrap=wrap, **kwargs)
+        self.scb_v = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.text_widget.yview)
+        self.scb_h = ttk.Scrollbar(self, orient=tk.HORIZONTAL, command=self.text_widget.xview)
+        self.text_widget.configure(yscrollcommand=self.scb_v.set, xscrollcommand=self.scb_h.set)
+
+        self.text_widget.grid(row=0, column=0, sticky="nsew")
+        self.scb_v.grid(row=0, column=1, sticky="ns")
+        self.scb_h.grid(row=1, column=0, sticky="ew")
+    #endregion
+
+    #region Public Methods
+    def get(self, *args: Any, **kwargs: Any) -> Any:
+        """
+        Summary:
+            テキストウィジェットから文字列を取得します。
+        Description:
+            内部の Text.get メソッドに処理を委譲します。
+        Args:
+            *args: Any - 可変長引数（例: "1.0", tk.END 等）。
+            **kwargs: Any - キーワード引数。
+        Returns:
+            Any - 取得したテキスト。
+        """
+        return self.text_widget.get(*args, **kwargs)
+
+    def insert(self, *args: Any, **kwargs: Any) -> Any:
+        """
+        Summary:
+            テキストウィジェットに文字列を挿入します。
+        Description:
+            内部の Text.insert メソッドに処理を委譲します。
+        Args:
+            *args: Any - 可変長引数（例: tk.INSERT, "文字列" 等）。
+            **kwargs: Any - キーワード引数。
+        Returns:
+            Any - 戻り値。
+        """
+        return self.text_widget.insert(*args, **kwargs)
+
+    def delete(self, *args: Any, **kwargs: Any) -> Any:
+        """
+        Summary:
+            テキストウィジェットから文字列を削除します。
+        Description:
+            内部の Text.delete メソッドに処理を委譲します。
+        Args:
+            *args: Any - 可変長引数（例: "1.0", tk.END 等）。
+            **kwargs: Any - キーワード引数。
+        Returns:
+            Any - 戻り値。
+        """
+        return self.text_widget.delete(*args, **kwargs)
+
+    def configure(self, cnf: Any = None, **kwargs: Any) -> Any:
+        """
+        Summary:
+            テキストウィジェットの設定属性を変更または取得します。
+        Description:
+            内部の Text.configure メソッドに処理を委譲します。
+        Args:
+            cnf: Any - 設定辞書（省略可）。
+            **kwargs: Any - 設定キーワード引数。
+        Returns:
+            Any - 設定情報またはNone。
+        """
+        return self.text_widget.configure(cnf, **kwargs)
+
+    # tk.Text 互換の config() エイリアスを公開
+    config = configure
+
+    def cget(self, key: str) -> Any:
+        """
+        Summary:
+            テキストウィジェットの設定属性値を取得します。
+        Description:
+            内部の Text.cget メソッドに処理を委譲します。
+        Args:
+            key: str - 設定キー名。
+        Returns:
+            Any - 設定値。
+        """
+        return self.text_widget.cget(key)
+
+    def focus_set(self) -> None:
+        """
+        Summary:
+            テキストウィジェットにフォーカスを設定します。
+        Description:
+            内部の Text.focus_set メソッドに処理を委譲します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.text_widget.focus_set()
+
+    def see(self, index: Any) -> None:
+        """
+        Summary:
+            指定インデックスのテキストを表示領域内にスクロールします。
+        Description:
+            内部の Text.see メソッドに処理を委譲します。
+        Args:
+            index: Any - 表示対象の位置。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.text_widget.see(index)
+    #endregion
+#endregion
+<<<FWS_FILE_END path="gui/widgets/fws_gui_wgt_text_scrolled.py" >>>
+<<<FWS_FILE_BEGIN path="gui/widgets/fws_gui_wgt_treeview_editable.py" sha256="c104b19653b9fa8c95317078b26063bb1d9614b6fb33ce98e4f413aa25e3c8e2" eof_nl="1" >>>
+"""
+Summary:
+    縦横スクロールバー・列ソート・セル直接編集・行ドラッグ並べ替え対応 Treeview モジュール。
+Description:
+    ttk.Treeview を単一継承し、外枠コンテナへのスクロールバー配置、列ヘッダークリックでのソート、
+    セルダブルクリックによるインライン編集、および行のドラッグ並べ替え機能を提供します。
+Attachment:
+    なし
+Version:
+    2.5.0.0
+"""
+#region imports
+import functools
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.gui._internal import fws_gui_internal_geometry, fws_gui_internal_scroll
+#endregion
+
+#region classes
+class FwsTreeviewEditable(ttk.Treeview):
+    """
+    Summary:
+        スクロールバー・ソート・セル直接編集・行並べ替え機能を備えた Treeview クラス。
+    Description:
+        ttk.Treeview を継承し、外枠コンテナ（FwsManagedContainer）内に縦横スクロールバーを配置し、
+        列ソート、インラインセル編集（値変更時のみ last_edited_info 更新・<<TreeviewCellEdited>> 発火）、
+        行ドラッグ並べ替え（<<TreeviewRowReordered>> 発火）を提供します。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        master: tk.Misc,
+        editable_columns: list[str] | tuple[str, ...] | None = None,
+        enable_sort: bool = True,
+        enable_row_drag: bool = True,
+        **tree_kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            外枠コンテナ、Treeview本体、縦横スクロールバーを構築し、
+            編集・ソート・ドラッグ並べ替え用イベントおよびジオメトリ転送を設定します。
+        Args:
+            master: tk.Misc - 親ウィジェット。
+            editable_columns: list[str] | tuple[str, ...] | None - 編集を許可する列ID群。Noneの場合は全列編集可。
+            enable_sort: bool - 列ヘッダークリックによるソートを有効化する場合は True。
+            enable_row_drag: bool - 行のマウスドラッグ並べ替えを有効化する場合は True。
+            **tree_kwargs: Any - ttk.Treeview に渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._fws_managed_container_obj: fws_gui_internal_geometry.FwsManagedContainer = (
+            fws_gui_internal_geometry.FwsManagedContainer(master)
+        )
+        """fws_gui_internal_geometry.FwsManagedContainer - 外枠コンテナフレーム"""
+        self._fws_managed_container_obj.columnconfigure(0, weight=1)
+        self._fws_managed_container_obj.rowconfigure(0, weight=1)
+
+        super().__init__(self._fws_managed_container_obj, **tree_kwargs)
+
+        self._is_destroying: bool = False
+        """bool - 破棄処理中フラグ（再入・無限再帰防止用）"""
+        self.editable_columns: set[str] | None = (
+            set(editable_columns) if editable_columns is not None else None
+        )
+        """set[str] | None - 編集許可列IDセット（Noneの場合は全列編集可能）"""
+        self.enable_sort: bool = enable_sort
+        """bool - 列ソート有効化フラグ"""
+        self.enable_row_drag: bool = enable_row_drag
+        """bool - 行ドラッグ並べ替え有効化フラグ"""
+        self._sort_reverse: dict[str, bool] = {}
+        """dict[str, bool] - 列ごとの次回ソート順（降順フラグ）"""
+        self._drag_item_id: str | None = None
+        """str | None - ドラッグ中の行アイテムID"""
+        self._drag_moved: bool = False
+        """bool - ドラッグ中に行位置の移動が発生したか"""
+        self._active_editor: ttk.Entry | None = None
+        """ttk.Entry | None - 表示中のセル編集用オーバーレイEntry"""
+        self.last_edited_info: dict[str, str] | None = None
+        """dict[str, str] | None - 直近のセル編集内容（row_id, column, old_value, new_value）"""
+        self.scb_vertical: ttk.Scrollbar | None = None
+        """ttk.Scrollbar | None - 垂直スクロールバー"""
+        self.scb_horizontal: ttk.Scrollbar | None = None
+        """ttk.Scrollbar | None - 水平スクロールバー"""
+
+        super().grid(row=0, column=0, sticky=tk.NSEW)
+        self.scb_vertical, self.scb_horizontal = fws_gui_internal_scroll.attach_scrollbars(
+            self._fws_managed_container_obj,
+            self,
+        )
+
+        self._bind_events()
+        # 呼び出し元の pack/grid/place 操作を外枠コンテナへ転送し、単一Treeviewのように扱わせる
+        fws_gui_internal_geometry.bind_container_geometry(self, self._fws_managed_container_obj)
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            ダブルクリック編集および行ドラッグ並べ替えのイベントをバインドします。
+        Description:
+            Double-1 イベントおよび enable_row_drag 有効時のマウスドラッグ関連イベントを登録します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.bind("<Double-1>", self._on_double_click, add="+")
+        if self.enable_row_drag:
+            self.bind("<ButtonPress-1>", self._on_drag_start, add="+")
+            self.bind("<B1-Motion>", self._on_drag_motion, add="+")
+            self.bind("<ButtonRelease-1>", self._on_drag_end, add="+")
+    #endregion
+
+    #region Public Methods
+    def heading(self, column: str | int, option: str | None = None, **kw: Any) -> Any:
+        """
+        Summary:
+            列ヘッダーの設定または取得を行い、ソート有効時はコマンドを自動登録します。
+        Description:
+            enable_sort が有効かつ設定更新時（option 未指定かつ kw 非空）で command 未指定の場合、
+            functools.partial を用いて sort_by_column をヘッダークリックコマンドへ設定します。
+        Args:
+            column: str | int - 対象の列IDまたはインデックス。
+            option: str | None - 取得するオプション名。
+            **kw: Any - ヘッダーに設定するオプション。
+        Returns:
+            Any - ttk.Treeview.heading の戻り値。
+        """
+        # 参照取得(option指定)や明示的command指定は上書きせず、ヘッダー設定時のみ自動ソートを登録する
+        if self.enable_sort and option is None and kw and "command" not in kw:
+            col_key: str = str(column)
+            kw["command"] = functools.partial(self.sort_by_column, col_key)
+        return super().heading(column, option, **kw)
+
+    def sort_by_column(self, column: str, reverse: bool | None = None) -> None:
+        """
+        Summary:
+            指定された列の値で行を昇順または降順にソートします。
+        Description:
+            数値として解釈可能な値は数値順、それ以外は小文字化した文字列順でソートし、
+            次回呼び出し時のためにソート順を反転記録します。
+        Args:
+            column: str - ソート対象の列ID（ツリー列の場合は "#0"）。
+            reverse: bool | None - 降順にする場合は True、昇順は False。None の場合は前回から自動反転。
+        Returns:
+            None - 戻り値なし。
+        """
+        is_reverse: bool = self._sort_reverse.get(column, False) if reverse is None else reverse
+
+        items: tuple[str, ...] = self.get_children("")
+        if column == "#0":
+            key_pairs: list[tuple[str, str]] = [
+                (str(self.item(item_id, "text")), item_id) for item_id in items
+            ]
+        else:
+            key_pairs = [
+                (str(self.set(item_id, column)), item_id) for item_id in items
+            ]
+
+        key_pairs.sort(key=self._extract_sort_key, reverse=is_reverse)
+        for index, (_, item_id) in enumerate(key_pairs):
+            self.move(item_id, "", index)
+
+        self._sort_reverse[column] = not is_reverse
+
+    def destroy(self) -> None:
+        """
+        Summary:
+            編集用オーバーレイ・Treeview本体・外枠コンテナを安全に破棄します。
+        Description:
+            再入防止フラグにより無限再帰を回避しつつ、編集中の Entry を閉じてから
+            自身の Treeview と外枠コンテナフレームを順次破棄します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        # 本体と外枠コンテナの相互destroy呼び出しによる無限再帰を防ぐ再入防止ガード
+        if self._is_destroying:
+            return
+        self._is_destroying = True
+        self._close_editor()
+        super().destroy()
+        # 外枠側から先に破棄進行中の場合は二重破棄しない
+        if (
+            not self._fws_managed_container_obj.is_destroying
+            and self._fws_managed_container_obj.winfo_exists()
+        ):
+            self._fws_managed_container_obj.destroy()
+    #endregion
+
+    #region Private Methods
+    @staticmethod
+    def _extract_sort_key(pair: tuple[str, str]) -> tuple[int, float | str]:
+        """
+        Summary:
+            ソート用の比較キー（数値優先・文字列フォールバック）を生成します。
+        Description:
+            先頭要素が浮動小数点数として解釈できる場合は (0, float値)、
+            それ以外は (1, 小文字化文字列) のタプルを返却します。
+        Args:
+            pair: tuple[str, str] - (セル表示値, アイテムID) のタプル。
+        Returns:
+            tuple[int, float | str] - ソート比較用キー。
+        """
+        raw_val: str = pair[0]
+        try:
+            return (0, float(raw_val))
+        except (ValueError, TypeError):
+            return (1, str(raw_val).lower())
+
+    def _on_double_click(self, event: tk.Event) -> None:
+        """
+        Summary:
+            セルのダブルクリック時に入力用 Entry をオーバーレイ表示して編集を開始します。
+        Description:
+            クリック位置のセルおよび編集可否を検証し、対象セルの境界上に ttk.Entry を配置して
+            確定・キャンセルイベントをバインドします。
+        Args:
+            event: tk.Event - マウスダブルクリックイベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self.identify_region(event.x, event.y) != "cell":
+            return
+
+        row_id: str = self.identify_row(event.y)
+        col_id: str = self.identify_column(event.x)
+        if not row_id or not col_id:
+            return
+
+        # identify_columnが返す "#1" 形式を columns の0始まり添字へ変換（"#0"ツリー列は -1 で除外）
+        col_index: int = int(col_id.lstrip("#")) - 1
+        columns: Any = self["columns"]
+        if col_index < 0 or col_index >= len(columns):
+            return
+        col_name: str = str(columns[col_index])
+
+        if self.editable_columns is not None and col_name not in self.editable_columns:
+            return
+
+        # 不可視やスクロール範囲外のセルでは bbox() が空文字を返すため編集開始を中断する
+        bbox: tuple[int, int, int, int] | str = self.bbox(row_id, col_id)
+        if not isinstance(bbox, tuple):
+            return
+
+        self._close_editor()
+
+        pos_x, pos_y, width, height = bbox
+        current_value: str = str(self.set(row_id, col_name))
+
+        # 対象セルの矩形にぴったり重なるインラインEntryをplace配置し、Enter・FocusOutで確定する
+        entry: ttk.Entry = ttk.Entry(self)
+        entry.insert(0, current_value)
+        entry.select_range(0, tk.END)
+        entry.place(x=pos_x, y=pos_y, width=width, height=height)
+        entry.focus_set()
+        self._active_editor = entry
+
+        commit_handler: functools.partial[None] = functools.partial(
+            self._commit_edit,
+            row_id,
+            col_name,
+        )
+        entry.bind("<Return>", commit_handler)
+        entry.bind("<Escape>", self._handle_editor_cancel)
+        entry.bind("<FocusOut>", commit_handler)
+
+    def _handle_editor_cancel(self, _event: Any = None) -> None:
+        """
+        Summary:
+            編集用 Entry からのキャンセルイベントを受け取り編集を破棄します。
+        Description:
+            Escape キー押下時に変更を反映せず _close_editor() を呼び出します。
+        Args:
+            _event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._close_editor()
+
+    def _commit_edit(self, row_id: str, col_name: str, _event: Any = None) -> None:
+        """
+        Summary:
+            編集中の Entry の内容をセルに確定反映し、値が変化した場合のみ仮想イベントを発火します。
+        Description:
+            編集前後の値を比較した上でエディタを閉じ、値が変化している場合のみ
+            対象セルを更新して last_edited_info へメタ情報を記録し、
+            <<TreeviewCellEdited>> 仮想イベントを発火します。
+        Args:
+            row_id: str - 対象行のアイテムID。
+            col_name: str - 対象列のID名。
+            _event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        """
+        # Return確定後のdestroy等でFocusOutが連続発火した際の二重確定を防ぐ再入防止ガード
+        if self._active_editor is None:
+            return
+        old_value: str = str(self.set(row_id, col_name))
+        new_value: str = self._active_editor.get()
+        # セル更新や仮想イベント発火時のフォーカス移動で再入しないよう先にエディタを閉じる
+        self._close_editor()
+
+        # 編集前後で値が変化していない場合はセル更新・イベント発火を抑止する
+        if new_value == old_value:
+            return
+
+        self.set(row_id, col_name, new_value)
+        self.last_edited_info = {
+            "row_id": row_id,
+            "column": col_name,
+            "old_value": old_value,
+            "new_value": new_value,
+        }
+        self.event_generate("<<TreeviewCellEdited>>")
+
+    def _close_editor(self) -> None:
+        """
+        Summary:
+            オーバーレイ表示中の編集用 Entry を破棄します。
+        Description:
+            _active_editor が存在する場合は参照を解放した上で Entry ウィジェットを破棄します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._active_editor is not None:
+            editor: ttk.Entry = self._active_editor
+            # editor.destroy() 実行中に発火する <FocusOut> で _commit_edit が再入しないよう先に参照を外す
+            self._active_editor = None
+            editor.destroy()
+
+    def _on_drag_start(self, event: tk.Event) -> None:
+        """
+        Summary:
+            行ドラッグ開始時の対象アイテムIDを記録します。
+        Description:
+            クリック位置が cell または tree 領域である場合に行アイテムIDを保持します。
+        Args:
+            event: tk.Event - マウスボタン押下イベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self.identify_region(event.x, event.y) not in ("cell", "tree"):
+            self._drag_item_id = None
+            return
+        row_id: str = self.identify_row(event.y)
+        self._drag_item_id = row_id if row_id else None
+        self._drag_moved = False
+
+    def _on_drag_motion(self, event: tk.Event) -> None:
+        """
+        Summary:
+            ドラッグ中のマウス位置に合わせて行の表示順序を移動します。
+        Description:
+            カーソル下の別行インデックスへドラッグ対象行を移動し、移動済みフラグを立てます。
+        Args:
+            event: tk.Event - マウスドラッグイベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        if not self._drag_item_id:
+            return
+        target_row: str = self.identify_row(event.y)
+        if target_row and target_row != self._drag_item_id:
+            target_index: int = self.index(target_row)
+            self.move(self._drag_item_id, "", target_index)
+            self._drag_moved = True
+
+    def _on_drag_end(self, _event: tk.Event) -> None:
+        """
+        Summary:
+            行ドラッグ完了時に状態をリセットし、移動が発生していれば仮想イベントを発火します。
+        Description:
+            移動発生時は <<TreeviewRowReordered>> を発火し、ドラッグ状態変数を初期化します。
+        Args:
+            _event: tk.Event - マウスボタン解放イベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        # 実際に位置が移動した場合のみ並べ替え完了イベントを発火し、単なるクリックを除外する
+        if self._drag_item_id and self._drag_moved:
+            self.event_generate("<<TreeviewRowReordered>>")
+        self._drag_item_id = None
+        self._drag_moved = False
+    #endregion
+#endregion
+<<<FWS_FILE_END path="gui/widgets/fws_gui_wgt_treeview_editable.py" >>>

@@ -6,14 +6,16 @@ Description:
     ウィンドウサイズ復元、および2タブ構成（SQLビューア／設定）のレイアウト配置を行います。
 Attachment:
     なし
+Version:
+    2.1.0.2
 """
 #region imports
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
 
-from fws_lib.tkinter.util import fws_util_lib_style
-from fws_lib.tkinter.views.view.component import fws_view_component_lib_scrolled_text
+from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.widgets import fws_gui_wgt_text_scrolled
 
 from fws_apps.tkinter.fws_sqlite_viewer.constant import fws_const_sqlite_viewer
 #endregion
@@ -73,6 +75,8 @@ class FwsViewSqliteViewer(tk.Tk):
         """ttk.LabelFrame - テーブル一覧フレーム"""
         self.trv_tables: ttk.Treeview
         """ttk.Treeview - テーブル・ビュー一覧ツリービュー"""
+        self.frm_tables_drop_indicator: tk.Frame
+        """tk.Frame - テーブル一覧D&Dドロップ位置インジケータ"""
         self.mnu_tables: tk.Menu
         """tk.Menu - テーブル一覧右クリックコンテキストメニュー"""
         self.frm_schema: ttk.LabelFrame
@@ -117,6 +121,7 @@ class FwsViewSqliteViewer(tk.Tk):
         self.title(fws_const_sqlite_viewer.WINDOW_TITLE)
         self.minsize(fws_const_sqlite_viewer.WINDOW_MIN_WIDTH, fws_const_sqlite_viewer.WINDOW_MIN_HEIGHT)
 
+        # 名前付きフォントをTkinter標準オプションとttkルートスタイル双方へ適用しUI全体のフォントを統一
         self.app_font = tkfont.Font(
             family=fws_const_sqlite_viewer.APP_FONT_NAME,
             size=fws_const_sqlite_viewer.load_font_size(),
@@ -239,6 +244,9 @@ class FwsViewSqliteViewer(tk.Tk):
         scr_tables.pack(side=tk.RIGHT, fill=tk.Y)
         self.trv_tables.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
+        # スキーマノードD&D時の挿入境界線（ドラッグ中のみ place 配置して表示）
+        self.frm_tables_drop_indicator = tk.Frame(self.trv_tables, height=3)
+
         self.mnu_tables = tk.Menu(self.trv_tables, tearoff=0)
         self.mnu_tables.add_command(label="Refresh")
         self.mnu_tables.add_command(label="Detach Database")
@@ -297,6 +305,7 @@ class FwsViewSqliteViewer(tk.Tk):
         )
         self.txt_sql.configure(yscrollcommand=scr_sql_y.set, xscrollcommand=scr_sql_x.set)
 
+        # 下部ボタン・スクロールバーを先に pack して領域を確保し、残余領域へテキストエリアを拡張配置
         self.btn_run_query = ttk.Button(self.frm_sql, text="Run Query")
         self.btn_run_query.pack(side=tk.BOTTOM, anchor=tk.E, pady=5, padx=5)
         scr_sql_x.pack(side=tk.BOTTOM, fill=tk.X)
@@ -327,8 +336,9 @@ class FwsViewSqliteViewer(tk.Tk):
         self.mnu_results = tk.Menu(self.trv_results, tearoff=0)
         self.mnu_results.add_command(label="Insert New Row")
 
-        even_bg, odd_bg = fws_util_lib_style.get_treeview_stripe_colors()
-        fg_color: str = fws_util_lib_style.get_status_fg_color()
+        # スキーマ・結果グリッド双方へ現在のカラーモードに応じた偶数/奇数行ストライプ配色タグを設定
+        even_bg, odd_bg = fws_gui_util_style.get_treeview_stripe_colors()
+        fg_color: str = fws_gui_util_style.get_status_fg_color()
         self.trv_schema.tag_configure("even", background=even_bg, foreground=fg_color)
         self.trv_schema.tag_configure("odd", background=odd_bg, foreground=fg_color)
         self.trv_results.tag_configure("even", background=even_bg, foreground=fg_color)
@@ -367,7 +377,7 @@ class FwsViewSqliteViewer(tk.Tk):
         width: int,
         height: int,
         initial_text: str,
-    ) -> tuple[ttk.Frame, fws_view_component_lib_scrolled_text.FwsViewComponentLibScrolledText]:
+    ) -> tuple[ttk.Frame, fws_gui_wgt_text_scrolled.FwsTextScrolled]:
         """
         Summary:
             クエリ結果セル用のインライン編集ポップアップを生成・配置します。
@@ -381,14 +391,15 @@ class FwsViewSqliteViewer(tk.Tk):
             height: int - ポップアップ高さ。
             initial_text: str - 編集開始時に設定する初期文字列。
         Returns:
-            tuple[ttk.Frame, fws_view_component_lib_scrolled_text.FwsViewComponentLibScrolledText] - 編集フレームとスクロールテキストのタプル。
+            tuple[ttk.Frame, fws_gui_wgt_text_scrolled.FwsTextScrolled] - 編集フレームとスクロールテキストのタプル。
         """
         frm_edit: ttk.Frame = ttk.Frame(self.trv_results, relief=tk.SOLID, borderwidth=1)
         frm_edit.place(x=x, y=y, width=width, height=height)
 
+        # 複数行・インデントの視認性確保のため編集ポップアップは等幅フォント（Consolas）を使用
         font_size: int = int(self.app_font.cget("size"))
-        txt_edit: fws_view_component_lib_scrolled_text.FwsViewComponentLibScrolledText = (
-            fws_view_component_lib_scrolled_text.FwsViewComponentLibScrolledText(
+        txt_edit: fws_gui_wgt_text_scrolled.FwsTextScrolled = (
+            fws_gui_wgt_text_scrolled.FwsTextScrolled(
                 frm_edit,
                 wrap=tk.NONE,
                 font=("Consolas", font_size),
@@ -397,10 +408,45 @@ class FwsViewSqliteViewer(tk.Tk):
         )
         txt_edit.pack(fill=tk.BOTH, expand=True)
 
-        fws_util_lib_style.apply_widget_theme(frm_edit)
+        # テーマ配色を適用してから初期値を挿入し、即座にキー入力できるようフォーカスを移す
+        fws_gui_util_style.apply_widget_theme(frm_edit)
 
         txt_edit.insert("1.0", initial_text)
         txt_edit.focus_set()
         return (frm_edit, txt_edit)
+
+    def show_tables_drop_indicator(self, y: int) -> None:
+        """
+        Summary:
+            テーブル一覧ツリー上にD&Dドロップ位置インジケータを表示します。
+        Description:
+            現在のカラーモードに応じたアクセント色を背景色へ設定し、
+            trv_tables 上の指定された Y 座標へ水平ラインを最前面配置します。
+        Args:
+            y: int - インジケータを表示する trv_tables 内の Y 座標。
+        Returns:
+            None - 戻り値なし。
+        """
+        accent_bg: str = (
+            fws_gui_util_style.DARK_PALETTE["accent_bg"]
+            if fws_gui_util_style.is_dark_mode()
+            else fws_gui_util_style.LIGHT_PALETTE["accent_bg"]
+        )
+        self.frm_tables_drop_indicator.configure(background=accent_bg)
+        self.frm_tables_drop_indicator.place(x=0, y=y, relwidth=1.0, height=3)
+        self.frm_tables_drop_indicator.lift()
+
+    def hide_tables_drop_indicator(self) -> None:
+        """
+        Summary:
+            テーブル一覧ツリー上のD&Dドロップ位置インジケータを非表示にします。
+        Description:
+            place_forget によりドロップ位置インジケータの配置を解除します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.frm_tables_drop_indicator.place_forget()
     #endregion
 #endregion

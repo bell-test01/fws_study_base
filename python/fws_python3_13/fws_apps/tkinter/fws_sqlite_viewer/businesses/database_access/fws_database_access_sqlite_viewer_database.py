@@ -6,6 +6,8 @@ Description:
     およびSQL実行・バルクインサート・レコード更新/挿入・トランザクション制御を行います。
 Attachment:
     なし
+Version:
+    2.1.0.2
 """
 #region imports
 from pathlib import Path
@@ -149,6 +151,7 @@ class FwsDatabaseAccessSqliteViewerDatabase:
 
             tables_dict: dict[str, dict[str, list[str]]] = {}
             for _db_seq, db_name, _db_file in db_list:
+                # 各DBの sqlite_master を参照し、アクセス不可・未初期化スキーマはスキップして取得を継続する
                 try:
                     quoted_db: str = self._quote_identifier(str(db_name))
                     cursor.execute(
@@ -237,6 +240,7 @@ class FwsDatabaseAccessSqliteViewerDatabase:
         if self._connection_obj is None:
             return []
 
+        # PRAGMA句はバインド変数を使用できないため、エイリアスとテーブル名を個別にエスケープする
         quoted_alias: str = self._quote_identifier(alias)
         escaped_table: str = table_name.replace("'", "''")
         cursor: sqlite3.Cursor = self._connection_obj.cursor()
@@ -352,6 +356,7 @@ class FwsDatabaseAccessSqliteViewerDatabase:
         )
         insert_sql: str = f"INSERT INTO {target_table} VALUES ({placeholders})"
 
+        # 先読み済みの先頭行と残りのイテレータを連結し、executemany へ1ストリームとして供給する
         def _row_generator() -> Any:
             yield first_row
             yield from row_iterator
@@ -362,6 +367,7 @@ class FwsDatabaseAccessSqliteViewerDatabase:
             self._connection_obj.commit()
             return cursor.rowcount
         except Exception as exc:
+            # 読み取り途中のエンコーディング/CSV解析エラー等も含めて確実にロールバックする
             self._connection_obj.rollback()
             if isinstance(exc, sqlite3.Error):
                 raise RuntimeError(str(exc)) from exc
@@ -397,6 +403,7 @@ class FwsDatabaseAccessSqliteViewerDatabase:
 
         for col_name, old_val in old_row_dict.items():
             quoted_col: str = self._quote_identifier(col_name)
+            # SQLでは NULL と '= ?' の比較が常に真にならないため IS NULL へ分岐する
             if old_val is None:
                 where_clauses.append(f"{quoted_col} IS NULL")
             else:
@@ -502,6 +509,7 @@ class FwsDatabaseAccessSqliteViewerDatabase:
         """
         try:
             cursor.execute(sql_text)
+            # cursor.description の有無で結果セットを返す文（SELECT等）と更新系SQLを判別する
             if cursor.description:
                 columns: list[str] = [str(desc[0]) for desc in cursor.description]
                 rows: list[tuple[Any, ...]] = cursor.fetchall()
@@ -588,6 +596,7 @@ class FwsDatabaseAccessSqliteViewerDatabase:
         Returns:
             str - エスケープおよびクォート済みの識別子。
         """
+        # SQLite標準の識別子エスケープ規則に従い、内部のダブルクォートを二重化する
         escaped: str = identifier.replace('"', '""')
         return f'"{escaped}"'
 
@@ -602,6 +611,7 @@ class FwsDatabaseAccessSqliteViewerDatabase:
         Returns:
             str - クォート済みのSQLテーブル識別子。
         """
+        # "schema.table" 形式の場合はピリオドを区切りとしてスキーマ名・テーブル名を個別にクォートする
         if "." in table_name:
             schema_name, raw_table_name = table_name.split(".", 1)
             return f"{self._quote_identifier(schema_name)}.{self._quote_identifier(raw_table_name)}"

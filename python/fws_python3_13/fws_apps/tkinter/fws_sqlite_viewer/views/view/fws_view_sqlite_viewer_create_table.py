@@ -6,6 +6,8 @@ Description:
     カラム定義行コンポーネント（FwsViewSqliteViewerCreateTableColumnRow）のUIレイアウトを構築します。
 Attachment:
     なし
+Version:
+    2.1.0.2
 """
 #region imports
 from __future__ import annotations
@@ -14,10 +16,10 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Any, Callable
 
-from fws_lib.tkinter.util import fws_util_lib_style
-from fws_lib.tkinter.views.view.component import (
-    fws_view_component_lib_scrollable_frame,
-    fws_view_component_lib_scrolled_text,
+from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.widgets import (
+    fws_gui_wgt_frame_scrolled,
+    fws_gui_wgt_text_scrolled,
 )
 
 from fws_apps.tkinter.fws_sqlite_viewer.constant import fws_const_sqlite_viewer
@@ -54,12 +56,12 @@ class FwsViewSqliteViewerCreateTable(tk.Toplevel):
         """list[FwsViewSqliteViewerCreateTableColumnRow] - カラム定義行オブジェクトリスト"""
         self.ent_table_name: ttk.Entry
         """ttk.Entry - テーブル名入力欄"""
-        self.scr_columns: fws_view_component_lib_scrollable_frame.FwsViewComponentLibScrollableFrame
-        """fws_view_component_lib_scrollable_frame.FwsViewComponentLibScrollableFrame - カラム定義一覧用スクロールフレーム"""
+        self.scr_columns: fws_gui_wgt_frame_scrolled.FwsFrameScrolled
+        """fws_gui_wgt_frame_scrolled.FwsFrameScrolled - カラム定義一覧用スクロールフレーム"""
         self.btn_add_column: ttk.Button
         """ttk.Button - カラム行追加ボタン"""
-        self.txt_preview: fws_view_component_lib_scrolled_text.FwsViewComponentLibScrolledText
-        """fws_view_component_lib_scrolled_text.FwsViewComponentLibScrolledText - SQLプレビューテキストエリア"""
+        self.txt_preview: fws_gui_wgt_text_scrolled.FwsTextScrolled
+        """fws_gui_wgt_text_scrolled.FwsTextScrolled - SQLプレビューテキストエリア"""
         self.btn_cancel: ttk.Button
         """ttk.Button - キャンセルボタン"""
         self.btn_execute: ttk.Button
@@ -97,6 +99,7 @@ class FwsViewSqliteViewerCreateTable(tk.Toplevel):
         pw_main.add(frm_middle, weight=3)
 
         frm_header: ttk.Frame = ttk.Frame(frm_middle)
+        # スクロールバー幅分（右22px）の余白を設け、下部のカラム定義行と列幅・最小幅を一致させて整列させる
         frm_header.pack(fill=tk.X, padx=(5, 22), pady=2)
 
         frm_header.columnconfigure(0, weight=1)
@@ -113,7 +116,7 @@ class FwsViewSqliteViewerCreateTable(tk.Toplevel):
         ttk.Label(frm_header, text="Default").grid(row=0, column=4, sticky="w", padx=2)
         ttk.Label(frm_header, text="Del").grid(row=0, column=5, sticky="w", padx=2)
 
-        self.scr_columns = fws_view_component_lib_scrollable_frame.FwsViewComponentLibScrollableFrame(frm_middle)
+        self.scr_columns = fws_gui_wgt_frame_scrolled.FwsFrameScrolled(frm_middle)
         self.scr_columns.pack(fill=tk.BOTH, expand=True)
 
         frm_middle_btn: ttk.Frame = ttk.Frame(frm_middle)
@@ -125,7 +128,7 @@ class FwsViewSqliteViewerCreateTable(tk.Toplevel):
         frm_preview: ttk.LabelFrame = ttk.LabelFrame(pw_main, text="SQL Preview")
         pw_main.add(frm_preview, weight=1)
 
-        self.txt_preview = fws_view_component_lib_scrolled_text.FwsViewComponentLibScrolledText(
+        self.txt_preview = fws_gui_wgt_text_scrolled.FwsTextScrolled(
             frm_preview,
             height=5,
             wrap=tk.WORD,
@@ -164,7 +167,8 @@ class FwsViewSqliteViewerCreateTable(tk.Toplevel):
             )
         )
         fws_view_sqlite_viewer_create_table_column_row_obj.pack(fill=tk.X, padx=5, pady=2)
-        fws_util_lib_style.apply_widget_theme(fws_view_sqlite_viewer_create_table_column_row_obj)
+        # 動的に追加された行ウィジェットへ現在のダーク／ライトテーマ配色を即時反映
+        fws_gui_util_style.apply_widget_theme(fws_view_sqlite_viewer_create_table_column_row_obj)
         self.column_rows.append(fws_view_sqlite_viewer_create_table_column_row_obj)
         return fws_view_sqlite_viewer_create_table_column_row_obj
 
@@ -185,6 +189,7 @@ class FwsViewSqliteViewerCreateTable(tk.Toplevel):
         if fws_view_sqlite_viewer_create_table_column_row_obj in self.column_rows:
             self.column_rows.remove(fws_view_sqlite_viewer_create_table_column_row_obj)
         fws_view_sqlite_viewer_create_table_column_row_obj.delete()
+        # 全行削除時はスクロールコンテナの残留高さを1pxへ縮小し、不要な余白やスクロール領域を残さない
         if not self.column_rows:
             self.scr_columns.content_frame.configure(height=1)
         self.update_idletasks()
@@ -307,6 +312,7 @@ class FwsViewSqliteViewerCreateTableColumnRow(ttk.Frame):
         Returns:
             None - 戻り値なし。
         """
+        # 親画面の見出し行（frm_header）と同一の列ウェイト・最小幅を設定して列位置を揃える
         self.columnconfigure(0, weight=1)
         self.columnconfigure(1, weight=0, minsize=150)
         self.columnconfigure(2, weight=0, minsize=40)
@@ -346,6 +352,7 @@ class FwsViewSqliteViewerCreateTableColumnRow(ttk.Frame):
             None - 戻り値なし。
         """
         self.btn_del.configure(command=self._on_delete_click)
+        # ドロップダウン展開時・選択完了時は候補を全件に戻し、文字入力中のみ部分一致フィルタを適用する
         self.cmb_type.configure(postcommand=self._reset_type_values)
         self.cmb_type.bind("<<ComboboxSelected>>", self._on_type_selected)
         self.cmb_type.bind("<KeyRelease>", self._on_type_key_release)
@@ -438,6 +445,7 @@ class FwsViewSqliteViewerCreateTableColumnRow(ttk.Frame):
             None - 戻り値なし。
         """
         value: str = self.cmb_type.get().lower()
+        # 空文字はすべての候補文字列に部分一致するため分岐なしで全件復元される
         filtered: list[str] = [
             t for t in fws_const_sqlite_viewer.SQL_DATA_TYPES if value in t.lower()
         ]

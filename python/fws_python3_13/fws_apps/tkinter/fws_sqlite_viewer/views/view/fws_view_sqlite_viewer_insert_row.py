@@ -5,13 +5,15 @@ Description:
     対象テーブルのスキーマ定義に基づいて動的に入力フォームを生成するダイアログUIを構築します。
 Attachment:
     なし
+Version:
+    2.1.0.2
 """
 #region imports
 import tkinter as tk
 from tkinter import ttk
 from typing import Any
 
-from fws_lib.tkinter.views.view.component import fws_view_component_lib_scrollable_frame
+from fws_lib.gui.widgets import fws_gui_wgt_frame_scrolled
 #endregion
 
 #region classes
@@ -51,14 +53,15 @@ class FwsViewSqliteViewerInsertRow(tk.Toplevel):
         """list[dict[str, Any]] - カラムスキーマ情報リスト"""
         self.entries: dict[str, ttk.Entry] = {}
         """dict[str, ttk.Entry] - カラム名をキーとする入力エントリー辞書"""
-        self.scr_form: fws_view_component_lib_scrollable_frame.FwsViewComponentLibScrollableFrame
-        """fws_view_component_lib_scrollable_frame.FwsViewComponentLibScrollableFrame - 入力フォーム用スクロールフレーム"""
+        self.scr_form: fws_gui_wgt_frame_scrolled.FwsFrameScrolled
+        """fws_gui_wgt_frame_scrolled.FwsFrameScrolled - 入力フォーム用スクロールフレーム"""
         self.btn_insert: ttk.Button
         """ttk.Button - レコード挿入実行ボタン"""
         self.btn_cancel: ttk.Button
         """ttk.Button - キャンセルボタン"""
 
         self._create_widgets()
+        # 動的生成した入力フォームの要求サイズを確定させ、呼び出し元のウィンドウ配置計算に備える
         self.update_idletasks()
 
     def _create_widgets(self) -> None:
@@ -75,7 +78,7 @@ class FwsViewSqliteViewerInsertRow(tk.Toplevel):
         frm_main: ttk.Frame = ttk.Frame(self)
         frm_main.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
 
-        self.scr_form = fws_view_component_lib_scrollable_frame.FwsViewComponentLibScrollableFrame(frm_main)
+        self.scr_form = fws_gui_wgt_frame_scrolled.FwsFrameScrolled(frm_main)
         self.scr_form.pack(fill=tk.BOTH, expand=True)
 
         content_frame: ttk.Frame = self.scr_form.content_frame
@@ -83,6 +86,7 @@ class FwsViewSqliteViewerInsertRow(tk.Toplevel):
 
         for idx, schema in enumerate(self._schema_list):
             col_name: str = str(schema.get("name", ""))
+            # 主キー（pk > 0）および NOT NULL（notnull == 1）の制約情報をラベル表記へ付加
             lbl_text: str = col_name
             if int(schema.get("pk", 0)) > 0:
                 lbl_text += " (PK)"
@@ -95,6 +99,7 @@ class FwsViewSqliteViewerInsertRow(tk.Toplevel):
             ent_val: ttk.Entry = ttk.Entry(content_frame)
             ent_val.grid(row=idx, column=1, sticky=tk.EW, pady=2, padx=(0, 5))
 
+            # PRAGMA table_info の dflt_value は SQL リテラルの外周クォートを含む場合があるため除去して設定
             dflt_value: Any = schema.get("dflt_value")
             if dflt_value is not None:
                 ent_val.insert(0, str(dflt_value).strip("'\""))

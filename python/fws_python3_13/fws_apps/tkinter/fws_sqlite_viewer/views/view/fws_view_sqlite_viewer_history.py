@@ -5,12 +5,14 @@ Description:
     複数クエリの実行履歴一覧をポップアップ表示するダイアログUIを構築します。
 Attachment:
     なし
+Version:
+    2.1.0.2
 """
 #region imports
 import tkinter as tk
 from tkinter import ttk
 
-from fws_lib.tkinter.util import fws_util_lib_style
+from fws_lib.gui.utils import fws_gui_util_style
 #endregion
 
 #region classes
@@ -35,6 +37,7 @@ class FwsViewSqliteViewerHistory(tk.Toplevel):
             None - 戻り値なし。
         """
         super().__init__(parent)
+        # 親ウィンドウに紐づくモーダルダイアログとして最前面関係と入力専有を設定
         self.transient(parent)
         self.grab_set()
         self.title("Query Execution History")
@@ -81,8 +84,9 @@ class FwsViewSqliteViewerHistory(tk.Toplevel):
         self.trv_history.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.scr_history.pack(side=tk.RIGHT, fill=tk.Y)
 
-        even_bg, odd_bg = fws_util_lib_style.get_treeview_stripe_colors()
-        fg_color: str = fws_util_lib_style.get_status_fg_color()
+        # 現在のカラーモードに応じた偶数／奇数行ストライプ配色タグを設定
+        even_bg, odd_bg = fws_gui_util_style.get_treeview_stripe_colors()
+        fg_color: str = fws_gui_util_style.get_status_fg_color()
         self.trv_history.tag_configure("even", background=even_bg, foreground=fg_color)
         self.trv_history.tag_configure("odd", background=odd_bg, foreground=fg_color)
 

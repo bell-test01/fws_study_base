@@ -5,6 +5,8 @@ Description:
     バルクインサート実行前のファイルパス・テキストデータ入力値検証ロジックを提供します。
 Attachment:
     なし
+Version:
+    2.1.0.2
 """
 #region imports
 from fws_apps.tkinter.fws_sqlite_viewer.constant import fws_const_sqlite_viewer
@@ -47,6 +49,7 @@ class FwsLogicSqliteViewerBulkInsert:
         Returns:
             tuple[bool, str] - (検証結果フラグ, エラー時警告メッセージ)。
         """
+        # 取り込みモード（ファイルパス / 直接テキスト）に応じて必須エラー時の項目名パラメータを切り替える
         if not data.strip():
             param_id: str = (
                 fws_const_sqlite_viewer.MSG_PARAM_IMPORT_FILE

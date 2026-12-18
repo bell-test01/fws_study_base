@@ -62,3 +62,28 @@ python fws_apps/tkinter/fws_sqlite_viewer/fws_sqlite_viewer.pyw
 - **v1.0.0.2 (2026/09/21)**: スキーマ詳細ペインのタイトルへ「スキーマ名.テーブル名」を動的表示する機能を追加。また、タイトルやテーブルツリーのダブルクリックで「スキーマ名.テーブル名」をクリップボードにコピーする機能を実装。
 - **v1.0.0.1 (2026/09/21)**: プロジェクトのコーディング規約違反箇所を一掃するリファクタリングを実施。
 - **v1.0.0.0 (2026/09/21)**: 初回リリース、バージョン管理導入。
+
+## バージョン別更新ファイル履歴
+
+### 2.1.0.2
+- `constant/fws_const_sqlite_viewer.py`
+- `businesses/business/fws_business_sqlite_viewer.py`
+- `businesses/database_access/fws_database_access_sqlite_viewer_database.py`
+- `views/logic/fws_logic_sqlite_viewer.py`
+- `views/logic/fws_logic_sqlite_viewer_bulk_insert.py`
+- `views/logic/fws_logic_sqlite_viewer_create_table.py`
+- `views/logic/fws_logic_sqlite_viewer_insert_row.py`
+- `views/view/fws_view_sqlite_viewer.py`
+- `views/view/fws_view_sqlite_viewer_bulk_insert.py`
+- `views/view/fws_view_sqlite_viewer_create_table.py`
+- `views/view/fws_view_sqlite_viewer_history.py`
+- `views/view/fws_view_sqlite_viewer_insert_row.py`
+- `views/event/fws_event_sqlite_viewer.py`
+- `views/event/fws_event_sqlite_viewer_bulk_insert.py`
+- `views/event/fws_event_sqlite_viewer_create_table.py`
+- `views/event/fws_event_sqlite_viewer_insert_row.py`
+- `docs_fws_sqlite_viewer/01_architecture_and_spec.md`
+- `docs_fws_sqlite_viewer/02_active_tasks_and_handover.md`
+- `docs_fws_sqlite_viewer/03_resolved_archive.md`
+- `README.md`
+- `git_structure.txt`

@@ -6,6 +6,8 @@ Description:
     および CREATE TABLE 文全体の組み立てロジックを提供します。
 Attachment:
     なし
+Version:
+    2.1.0.2
 """
 #region imports
 from typing import Any
@@ -93,6 +95,7 @@ class FwsLogicSqliteViewerCreateTable:
                     ),
                 )
 
+            # SQLiteのカラム名大文字小文字非区別仕様に合わせて小文字化して重複判定する
             if col_name.lower() in col_names_set:
                 return (
                     False,
@@ -120,6 +123,7 @@ class FwsLogicSqliteViewerCreateTable:
 
             columns_def.append(col_sql)
 
+        # 複合主キーにも対応するため、列定義内ではなくテーブル制約として末尾にPRIMARY KEY句を付与する
         if pk_columns:
             columns_def.append(f"PRIMARY KEY ({', '.join(pk_columns)})")
 
@@ -156,6 +160,7 @@ class FwsLogicSqliteViewerCreateTable:
         Returns:
             str - SQLのDEFAULT句に埋め込む値文字列。
         """
+        # SQL標準の定数・予約語、数値（負数・小数含む）、および既クォート式はそのまま出力する
         if raw_default.upper() in ("NULL", "CURRENT_TIMESTAMP", "CURRENT_DATE", "CURRENT_TIME"):
             return raw_default
         if raw_default.replace(".", "", 1).isdigit() or (
@@ -164,6 +169,7 @@ class FwsLogicSqliteViewerCreateTable:
             return raw_default
         if raw_default.startswith("'") and raw_default.endswith("'"):
             return raw_default
+        # 通常文字列は内部のシングルクォートを二重化エスケープしてリテラル化する
         escaped: str = raw_default.replace("'", "''")
         return f"'{escaped}'"
     #endregion

@@ -5,6 +5,8 @@ Description:
     テーブルスキーマ情報とUI入力値から、INSERT文実行用のカラム・値辞書を構築するロジックを提供します。
 Attachment:
     なし
+Version:
+    2.1.0.2
 """
 #region imports
 from typing import Any
@@ -61,6 +63,7 @@ class FwsLogicSqliteViewerInsertRow:
             if val == "":
                 is_pk: bool = int(schema.get("pk", 0)) > 0
                 type_name: str = str(schema.get("type_name", "")).upper()
+                # PKかつINT系型で空欄の場合はSQLiteのROWID/AUTOINCREMENT自動採番を発動させるため挿入キーから除外する
                 if is_pk and "INT" in type_name:
                     continue
                 new_row_dict[col_name] = ""

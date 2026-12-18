@@ -5,12 +5,14 @@ Description:
     CSV/TSVファイルまたはテキストデータのバルクインサート設定を行うダイアログUIを構築します。
 Attachment:
     なし
+Version:
+    2.1.0.2
 """
 #region imports
 import tkinter as tk
 from tkinter import ttk
 
-from fws_lib.tkinter.views.view.component import fws_view_component_lib_scrolled_text
+from fws_lib.gui.widgets import fws_gui_wgt_text_scrolled
 #endregion
 
 #region classes
@@ -36,6 +38,7 @@ class FwsViewSqliteViewerBulkInsert(tk.Toplevel):
             None - 戻り値なし。
         """
         super().__init__(parent)
+        # 親ウィンドウに紐づくモーダルダイアログとして最前面関係と入力専有を設定
         self.transient(parent)
         self.grab_set()
         self.title("Bulk Insert")
@@ -52,8 +55,8 @@ class FwsViewSqliteViewerBulkInsert(tk.Toplevel):
         """ttk.Entry - 取り込みファイルパス入力欄"""
         self.btn_browse: ttk.Button
         """ttk.Button - ファイル参照ボタン"""
-        self.txt_data: fws_view_component_lib_scrolled_text.FwsViewComponentLibScrolledText
-        """fws_view_component_lib_scrolled_text.FwsViewComponentLibScrolledText - 取り込みテキストデータ入力欄"""
+        self.txt_data: fws_gui_wgt_text_scrolled.FwsTextScrolled
+        """fws_gui_wgt_text_scrolled.FwsTextScrolled - 取り込みテキストデータ入力欄"""
         self.var_delimiter: tk.StringVar
         """tk.StringVar - 区切り文字選択変数"""
         self.cmb_delimiter: ttk.Combobox
@@ -111,7 +114,7 @@ class FwsViewSqliteViewerBulkInsert(tk.Toplevel):
 
         frm_text: ttk.LabelFrame = ttk.LabelFrame(self, text="Text Data")
         frm_text.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
-        self.txt_data = fws_view_component_lib_scrolled_text.FwsViewComponentLibScrolledText(
+        self.txt_data = fws_gui_wgt_text_scrolled.FwsTextScrolled(
             frm_text,
             height=10,
             undo=True,
@@ -123,6 +126,7 @@ class FwsViewSqliteViewerBulkInsert(tk.Toplevel):
 
         ttk.Label(frm_options, text="Delimiter:").pack(side=tk.LEFT, padx=5)
         self.var_delimiter = tk.StringVar(value=", (Comma)")
+        # 表示用ラベルから実際の区切り文字（"," / "\t"）への変換はイベント層で実施
         self.cmb_delimiter = ttk.Combobox(
             frm_options,
             textvariable=self.var_delimiter,

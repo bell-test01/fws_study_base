@@ -7,13 +7,15 @@ ScreenName:
     実行履歴ダイアログ
 Attachment:
     なし
+Version:
+    2.1.0.1
 """
 #region imports
 import tkinter as tk
 from tkinter import ttk
 from typing import Any
 
-from fws_lib.tkinter.util import fws_util_lib_style, fws_util_lib_window
+from fws_lib.gui.utils import fws_gui_util_style, fws_gui_util_window
 
 from fws_apps.tkinter.fws_sqlite_viewer.constant import fws_const_sqlite_viewer
 from fws_apps.tkinter.fws_sqlite_viewer.views.logic import fws_logic_sqlite_viewer_history
@@ -64,13 +66,13 @@ class FwsEventSqliteViewerHistory:
         Returns:
             None - 戻り値なし。
         """
-        fws_util_lib_style.apply_widget_theme(self._fws_view_sqlite_viewer_history_obj)
+        fws_gui_util_style.apply_widget_theme(self._fws_view_sqlite_viewer_history_obj)
 
         geom: str = fws_const_sqlite_viewer.load_window_geometry(
             fws_const_sqlite_viewer.VIEW_NAME_FWS_VIEW_SQLITE_VIEWER_HISTORY,
             "600x400",
         )
-        fws_util_lib_window.setup_child_window(
+        fws_gui_util_window.setup_child_window(
             self._fws_view_sqlite_viewer_history_obj,
             parent,
             geom,

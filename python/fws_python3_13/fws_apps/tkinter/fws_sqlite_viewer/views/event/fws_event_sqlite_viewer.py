@@ -9,6 +9,8 @@ ScreenName:
     SQLite Viewer メイン画面
 Attachment:
     なし
+Version:
+    2.1.0.2
 """
 #region imports
 from functools import partial
@@ -18,10 +20,13 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Any
 
-from fws_lib.common import fws_file_util
-from fws_lib.tkinter.util import fws_util_lib_style, fws_util_lib_window
-from fws_lib.tkinter.views.view import fws_view_lib_dialog_utils
-from fws_lib.tkinter.views.view.component import fws_view_component_lib_scrolled_text
+from fws_lib.general import fws_file
+from fws_lib.gui.utils import (
+    fws_gui_util_dialog,
+    fws_gui_util_style,
+    fws_gui_util_window,
+)
+from fws_lib.gui.widgets import fws_gui_wgt_text_scrolled
 
 from fws_apps.tkinter.fws_sqlite_viewer.constant import fws_const_sqlite_viewer
 from fws_apps.tkinter.fws_sqlite_viewer.views.event import (
@@ -74,6 +79,14 @@ class FwsEventSqliteViewer:
         """str - 直近実行SQLクエリ文字列"""
         self._last_query_result: dict[str, Any] | None = None
         """dict[str, Any] | None - 直近実行クエリの結果辞書"""
+        self._drag_schema_item: str = ""
+        """str - ドラッグ中のスキーマツリーアイテムID（未選択時は空文字）"""
+        self._drag_start_y: int = 0
+        """int - スキーマD&D開始時のスクリーンY座標"""
+        self._is_dragging_schema: bool = False
+        """bool - スキーマD&D移動中フラグ"""
+        self._drag_target_index: int = -1
+        """int - スキーマD&D中の挿入予定インデックス"""
 
         self._bind_events()
         self._load_initial_display()
@@ -105,7 +118,11 @@ class FwsEventSqliteViewer:
             self._fws_view_sqlite_viewer_obj.txt_sql.bind(key_bind, self.btn_run_query_click)
         self._fws_view_sqlite_viewer_obj.txt_sql.bind("<Return>", self.txt_sql_key_press)
 
+        # テーブル一覧ツリー：選択・D&D並び替え（Press/Motion/Release）・右クリック・ダブルクリック
         self._fws_view_sqlite_viewer_obj.trv_tables.bind("<<TreeviewSelect>>", self.trv_tables_select)
+        self._fws_view_sqlite_viewer_obj.trv_tables.bind("<ButtonPress-1>", self.trv_tables_drag_press)
+        self._fws_view_sqlite_viewer_obj.trv_tables.bind("<B1-Motion>", self.trv_tables_drag_motion)
+        self._fws_view_sqlite_viewer_obj.trv_tables.bind("<ButtonRelease-1>", self.trv_tables_drag_release)
         self._fws_view_sqlite_viewer_obj.trv_tables.bind("<Button-3>", self.trv_tables_right_click)
         self._fws_view_sqlite_viewer_obj.trv_tables.bind("<Double-1>", self.trv_tables_double_click)
 
@@ -138,18 +155,20 @@ class FwsEventSqliteViewer:
         Returns:
             None - 戻り値なし。
         """
+        # 1. フォントサイズとカラーモードをセッションから復元して画面全体へ反映
         current_font_size: int = fws_const_sqlite_viewer.load_font_size()
         self._fws_view_sqlite_viewer_obj.ent_font_size.delete(0, tk.END)
         self._fws_view_sqlite_viewer_obj.ent_font_size.insert(0, str(current_font_size))
 
         is_dark: bool = fws_const_sqlite_viewer.load_dark_mode()
         self._fws_view_sqlite_viewer_obj.var_dark_mode.set(is_dark)
-        fws_util_lib_style.apply_color_mode(
+        fws_gui_util_style.apply_color_mode(
             self._fws_view_sqlite_viewer_obj,
             is_dark,
             app_font=self._fws_view_sqlite_viewer_obj.app_font,
         )
 
+        # 2. ステータス初期化および前回接続DB（メイン＋アタッチ）の自動復元
         self._set_status(fws_const_sqlite_viewer.get_message(fws_const_sqlite_viewer.MSG_INFO_READY))
         self._restore_connected_dbs()
     #endregion
@@ -183,7 +202,7 @@ class FwsEventSqliteViewer:
             最前面固定チェックボックスをクリック - ウィンドウの最前面固定が切り替わる。
         """
         is_topmost: bool = self._fws_view_sqlite_viewer_obj.var_topmost.get()
-        fws_util_lib_window.set_window_topmost(self._fws_view_sqlite_viewer_obj, is_topmost)
+        fws_gui_util_window.set_window_topmost(self._fws_view_sqlite_viewer_obj, is_topmost)
 
     @fws_const_sqlite_viewer.APP_EVENT_EXCEPTION.catch_exception
     def scl_alpha_change(self, event: Any = None) -> None:
@@ -200,7 +219,7 @@ class FwsEventSqliteViewer:
             透過度スライダーを操作 - ウィンドウの透過度が動的に変化する。
         """
         alpha_val: float = float(self._fws_view_sqlite_viewer_obj.scl_alpha.get())
-        fws_util_lib_window.set_window_alpha(self._fws_view_sqlite_viewer_obj, alpha_val)
+        fws_gui_util_window.set_window_alpha(self._fws_view_sqlite_viewer_obj, alpha_val)
 
     @fws_const_sqlite_viewer.APP_EVENT_EXCEPTION.catch_exception
     def chk_dark_mode_click(self) -> None:
@@ -217,7 +236,7 @@ class FwsEventSqliteViewer:
             ダークモードチェックボックスをクリック - 画面全体のカラーモードが切り替わり設定が保存される。
         """
         is_dark: bool = self._fws_view_sqlite_viewer_obj.var_dark_mode.get()
-        fws_util_lib_style.apply_color_mode(
+        fws_gui_util_style.apply_color_mode(
             self._fws_view_sqlite_viewer_obj,
             is_dark,
             app_font=self._fws_view_sqlite_viewer_obj.app_font,
@@ -281,7 +300,7 @@ class FwsEventSqliteViewer:
         UserAction:
             Open DBボタンをクリック - ファイル選択ダイアログが開き、選択したDBを読み込む。
         """
-        file_path: str = fws_view_lib_dialog_utils.ask_open_file(
+        file_path: str = fws_gui_util_dialog.ask_open_file(
             title="Select SQLite Database",
             filetypes=(("SQLite DB", "*.db *.sqlite *.sqlite3"), ("All Files", "*.*")),
             parent=self._fws_view_sqlite_viewer_obj,
@@ -303,7 +322,7 @@ class FwsEventSqliteViewer:
         UserAction:
             New DBボタンをクリック - 指定パスへ新規DBを作成して接続する。
         """
-        file_path: str = fws_view_lib_dialog_utils.ask_save_as_file(
+        file_path: str = fws_gui_util_dialog.ask_save_as_file(
             title="Create New SQLite Database",
             filetypes=(("SQLite DB", "*.db *.sqlite *.sqlite3"), ("All Files", "*.*")),
             defaultextension=".db",
@@ -313,7 +332,7 @@ class FwsEventSqliteViewer:
             return
 
         try:
-            fws_file_util.create_empty_file(file_path)
+            fws_file.create_empty_file(file_path)
             self._load_db(file_path)
         except Exception as exc:
             self._set_status(
@@ -369,6 +388,7 @@ class FwsEventSqliteViewer:
             else:
                 break
         event.widget.insert("insert", "\n" + leading_whitespace)
+        # 標準の改行挿入を重ねて実行させないため "break" を返す
         return "break"
 
     @fws_const_sqlite_viewer.APP_EVENT_EXCEPTION.catch_exception
@@ -408,6 +428,7 @@ class FwsEventSqliteViewer:
 
         item_id: str = selection[0]
         values: Any = self._fws_view_sqlite_viewer_obj.trv_tables.item(item_id, "values")
+        # DBノードや Tables/Views フォルダノードは values が空のため、スキーマ詳細をクリアして終了
         if not values:
             self._update_schema_list([])
             self._fws_view_sqlite_viewer_obj.frm_schema.configure(text="Schema Details")
@@ -454,6 +475,7 @@ class FwsEventSqliteViewer:
         parent_id: str = trv_tables.parent(item)
         mnu_tables: tk.Menu = self._fws_view_sqlite_viewer_obj.mnu_tables
 
+        # DBルートノード（親なし）とテーブルノード（tbl_接頭辞）で有効化するメニュー項目を切り替え
         if not parent_id:
             alias: str = str(trv_tables.item(item, "text"))
             mnu_tables.entryconfigure("Refresh", state="normal", command=self.mnu_refresh_db_tables_click)
@@ -521,6 +543,129 @@ class FwsEventSqliteViewer:
             copy_text = str(trv_tables.item(item, "text"))
 
         self._copy_text_to_clipboard(copy_text)
+
+    @fws_const_sqlite_viewer.APP_EVENT_EXCEPTION.catch_exception
+    def trv_tables_drag_press(self, event: Any) -> None:
+        """
+        Summary:
+            テーブル一覧ツリー押下時にスキーマノードのD&D開始準備を行います。
+        Description:
+            ルート直下かつ main 以外のアタッチ済みDBノードがクリックされた場合のみ、
+            ドラッグ対象アイテムと開始Y座標を記録します（標準の選択・開閉は阻害しません）。
+        Args:
+            event: Any - Tkinterマウスイベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            テーブル一覧のアタッチ済みDBノード上で左マウスボタンを押下 - ドラッグ移動の待機状態になる。
+        """
+        self._reset_schema_drag_state()
+        trv_tables: ttk.Treeview = self._fws_view_sqlite_viewer_obj.trv_tables
+        item_id: str = trv_tables.identify_row(event.y)
+        # 並び替え対象はルート直下かつ main 以外のアタッチ済みDBノードのみに限定
+        if not item_id or trv_tables.parent(item_id) != "" or item_id == "db_main":
+            return
+
+        self._drag_schema_item = item_id
+        self._drag_start_y = int(event.y_root)
+
+    @fws_const_sqlite_viewer.APP_EVENT_EXCEPTION.catch_exception
+    def trv_tables_drag_motion(self, event: Any) -> str | None:
+        """
+        Summary:
+            スキーマノードD&D中の位置算出、自動スクロール、およびインジケータ更新を行います。
+        Description:
+            開始Y座標から5px以上移動した時点でドラッグ開始とみなし、上下端25px以内での自動スクロール追従と
+            可視行ベースのドロップ位置計算を行い、ドロップ位置インジケータを表示・更新します。
+        Args:
+            event: Any - Tkinterマウスイベントオブジェクト。
+        Returns:
+            str | None - ドラッグ中は標準の選択追従を抑止するため "break"、待機時は None。
+        UserAction:
+            アタッチ済みDBノードを押下したまま上下にドラッグ - 挿入予定位置にインジケータが表示される。
+        """
+        if not self._drag_schema_item:
+            return None
+
+        y_root: int = int(event.y_root)
+        # 1. クリック／ダブルクリックの誤判定を防ぐため5px以上の移動でドラッグ開始とみなす
+        if not self._is_dragging_schema:
+            if abs(y_root - self._drag_start_y) < 5:
+                return None
+            self._is_dragging_schema = True
+            self._fws_view_sqlite_viewer_obj.trv_tables.configure(cursor="fleur")
+
+        # 2. Treeview上下端25px以内での自動スクロール追従と即時レイアウト反映
+        trv_tables: ttk.Treeview = self._fws_view_sqlite_viewer_obj.trv_tables
+        trv_top: int = trv_tables.winfo_rooty()
+        trv_bottom: int = trv_top + trv_tables.winfo_height()
+        top_frac, bottom_frac = trv_tables.yview()
+        scrolled: bool = False
+        if y_root < trv_top + 25 and float(top_frac) > 0.0:
+            trv_tables.yview("scroll", -1, "units")
+            scrolled = True
+        elif y_root > trv_bottom - 25 and float(bottom_frac) < 1.0:
+            trv_tables.yview("scroll", 1, "units")
+            scrolled = True
+        if scrolled:
+            trv_tables.update_idletasks()
+
+        # 3. 挿入予定位置を算出し、位置変化時またはスクロール時のみインジケータを再描画
+        local_y: int = y_root - trv_top
+        target_index, indicator_y = self._calc_schema_drop_position(local_y)
+        if target_index != self._drag_target_index or scrolled:
+            self._drag_target_index = target_index
+            self._show_schema_drop_indicator(indicator_y)
+        # ドラッグ中の標準の行選択追従を抑制
+        return "break"
+
+    @fws_const_sqlite_viewer.APP_EVENT_EXCEPTION.catch_exception
+    def trv_tables_drag_release(self, event: Any) -> None:
+        """
+        Summary:
+            スキーマノードD&D終了時に並び替え確定およびセッション永続化を行います。
+        Description:
+            ドラッグ状態とインジケータをリセットし、位置が変化した場合のみ全スキーマノードを配下ごと再配置して
+            Logic層へ新しい表示順を反映し session.json へ即時保存します。
+        Args:
+            event: Any - Tkinterマウスイベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ドラッグ中のマウスボタンを離上 - アタッチ済みDBの表示順が確定しセッションへ保存される。
+        """
+        if not self._drag_schema_item:
+            return
+
+        # 早期リターン時もカーソル・インジケータが残らないよう先にドラッグ状態をリセット
+        drag_item: str = self._drag_schema_item
+        was_dragging: bool = self._is_dragging_schema
+        target_index: int = self._drag_target_index
+        self._reset_schema_drag_state()
+
+        trv_tables: ttk.Treeview = self._fws_view_sqlite_viewer_obj.trv_tables
+        db_nodes: list[str] = list(trv_tables.get_children(""))
+        if not was_dragging or target_index < 1 or drag_item not in db_nodes:
+            return
+
+        old_index: int = db_nodes.index(drag_item)
+        # main(index 0)より前へ移動させない下限1の固定と、後方移動時の自身抜き取りによる1つズレ補正
+        new_index: int = max(1, target_index - 1 if target_index > old_index else target_index)
+        if new_index == old_index:
+            return
+
+        # ドラッグ対象ノードを移動してTreeview順序・選択状態を復元し、Logic層経由で永続化
+        db_nodes.pop(old_index)
+        db_nodes.insert(new_index, drag_item)
+        for idx, node_id in enumerate(db_nodes):
+            trv_tables.move(node_id, "", idx)
+
+        trv_tables.selection_set(drag_item)
+        trv_tables.focus(drag_item)
+        trv_tables.see(drag_item)
+
+        ordered_aliases: list[str] = [str(trv_tables.item(node_id, "text")) for node_id in db_nodes]
+        self._fws_logic_sqlite_viewer_obj.reorder_attached_dbs(ordered_aliases)
 
     @fws_const_sqlite_viewer.APP_EVENT_EXCEPTION.catch_exception
     def frm_schema_double_click(self, event: Any) -> None:
@@ -661,6 +806,7 @@ class FwsEventSqliteViewer:
         UserAction:
             クエリ結果グリッドのセルをダブルクリック - 該当セルの編集ポップアップが表示される。
         """
+        # 1. クリックセルの特定と直近SELECT文からの単一更新対象テーブル解決
         trv_results: ttk.Treeview = self._fws_view_sqlite_viewer_obj.trv_results
         item_id: str = trv_results.identify_row(event.y)
         column_id: str = trv_results.identify_column(event.x)
@@ -683,6 +829,7 @@ class FwsEventSqliteViewer:
         alias, tbl_name = parsed
         table_name: str = f"{alias}.{tbl_name}" if alias != "main" else tbl_name
 
+        # 2. Treeview行インデックスおよび列ID("#1"始まり)から元レコードタプルと対象カラム名を解決
         try:
             row_index: int = trv_results.index(item_id)
             original_tuple: tuple[Any, ...] = self._last_query_result["rows"][row_index]
@@ -877,6 +1024,7 @@ class FwsEventSqliteViewer:
         UserAction:
             ウィンドウの閉じるボタンをクリック - セッション情報が保存されアプリが終了する。
         """
+        # ウィンドウ破棄後のafter発火によるTclErrorを防ぐため、先に待機中タイマーを解除
         if self._status_timer_id is not None:
             self._fws_view_sqlite_viewer_obj.after_cancel(self._status_timer_id)
             self._status_timer_id = None
@@ -908,6 +1056,7 @@ class FwsEventSqliteViewer:
                 path: str = att.get("path", "")
                 alias: str = att.get("alias", "")
                 if path and alias and Path(path).exists():
+                    # 個別のアタッチ失敗（破損・ロック等）では警告ログに留め、他DBの復元を継続する
                     try:
                         self._fws_logic_sqlite_viewer_obj.attach_db(path, alias)
                     except Exception as exc:
@@ -999,6 +1148,7 @@ class FwsEventSqliteViewer:
                 ),
                 is_error=True,
             )
+            # 不正入力時は警告表示のうえ直前の有効値へ入力欄をロールバック
             current_valid_size: int = fws_const_sqlite_viewer.load_font_size()
             self._fws_view_sqlite_viewer_obj.ent_font_size.delete(0, tk.END)
             self._fws_view_sqlite_viewer_obj.ent_font_size.insert(0, str(current_valid_size))
@@ -1006,7 +1156,8 @@ class FwsEventSqliteViewer:
 
         fws_const_sqlite_viewer.save_font_size(new_size)
         self._fws_view_sqlite_viewer_obj.app_font.configure(size=new_size)
-        fws_util_lib_style.sync_treeview_rowheight(
+        # フォント拡大時にTreeviewの行文字切れが起きないよう行高を同期更新
+        fws_gui_util_style.sync_treeview_rowheight(
             self._fws_view_sqlite_viewer_obj,
             self._fws_view_sqlite_viewer_obj.app_font,
         )
@@ -1036,6 +1187,7 @@ class FwsEventSqliteViewer:
         self._last_query_result = result_data
 
         self._update_results(result_data)
+        # セミコロン区切り等で複数ステートメントが実行された場合のみ履歴ポップアップを表示
         if len(result_data["execution_history"]) > 1:
             self._show_execution_history_dialog(result_data["execution_history"])
 
@@ -1110,7 +1262,8 @@ class FwsEventSqliteViewer:
         x, y, w, h = bbox_val
 
         current_val: str = str(trv_target.set(item_id, column_id))
-        frm_edit, fws_view_component_lib_scrolled_text_obj = (
+        # 狭いセルでも複数行編集しやすいよう最小サイズ (250x80) を確保してポップアップを生成
+        frm_edit, fws_text_scrolled_obj = (
             self._fws_view_sqlite_viewer_obj.create_inline_edit_popup(
                 x=int(x),
                 y=int(y),
@@ -1120,14 +1273,14 @@ class FwsEventSqliteViewer:
             )
         )
 
-        fws_view_component_lib_scrolled_text_obj.text_widget.bind(
+        fws_text_scrolled_obj.text_widget.bind(
             "<Return>",
             partial(
                 self._on_inline_edit_commit,
                 trv_target,
                 item_id,
                 frm_edit,
-                fws_view_component_lib_scrolled_text_obj,
+                fws_text_scrolled_obj,
                 current_val,
                 table_name,
                 original_tuple,
@@ -1135,11 +1288,11 @@ class FwsEventSqliteViewer:
                 target_col_name,
             ),
         )
-        fws_view_component_lib_scrolled_text_obj.text_widget.bind(
+        fws_text_scrolled_obj.text_widget.bind(
             "<Escape>",
             partial(self._on_inline_edit_cancel, frm_edit),
         )
-        fws_view_component_lib_scrolled_text_obj.text_widget.bind(
+        fws_text_scrolled_obj.text_widget.bind(
             "<FocusOut>",
             partial(self._on_inline_edit_cancel, frm_edit),
         )
@@ -1150,7 +1303,7 @@ class FwsEventSqliteViewer:
         trv_target: ttk.Treeview,
         item_id: str,
         frm_edit: ttk.Frame,
-        fws_view_component_lib_scrolled_text_obj: fws_view_component_lib_scrolled_text.FwsViewComponentLibScrolledText,
+        fws_text_scrolled_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled,
         current_val: str,
         table_name: str,
         original_tuple: tuple[Any, ...],
@@ -1168,7 +1321,7 @@ class FwsEventSqliteViewer:
             trv_target: ttk.Treeview - 結果表示用Treeview。
             item_id: str - 編集開始時の行ID。
             frm_edit: ttk.Frame - 編集ポップアップフレーム。
-            fws_view_component_lib_scrolled_text_obj: fws_view_component_lib_scrolled_text.FwsViewComponentLibScrolledText - 編集用スクロールテキスト。
+            fws_text_scrolled_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled - 編集用スクロールテキスト。
             current_val: str - 編集開始時のセル文字列。
             table_name: str - 更新対象テーブル名。
             original_tuple: tuple[Any, ...] - 編集前の行タプル。
@@ -1178,10 +1331,11 @@ class FwsEventSqliteViewer:
         Returns:
             str - Shift+Enter時は空文字、確定時は "break"。
         """
+        # Shiftキー押下中（bit 0）は標準の改行挿入を許可し、通常Enterのみで確定処理へ進む
         if event.state & 0x0001:
             return ""
 
-        new_val: str = str(fws_view_component_lib_scrolled_text_obj.get("1.0", "end-1c"))
+        new_val: str = str(fws_text_scrolled_obj.get("1.0", "end-1c"))
         if frm_edit.winfo_exists():
             frm_edit.destroy()
         if new_val == current_val:
@@ -1204,11 +1358,13 @@ class FwsEventSqliteViewer:
                     is_error=False,
                     timeout_ms=fws_const_sqlite_viewer.STATUS_MESSAGE_TIMEOUT_MS,
                 )
+                # 再クエリ実行でアイテムIDが振り直されるため、事前に選択・フォーカス行の数値インデックスを退避
                 selected_indices: list[int] = [trv_target.index(item) for item in trv_target.selection()]
                 focus_index: int | None = trv_target.index(item_id) if item_id else None
 
                 self._refresh_current_query()
 
+                # 再描画後のTreeviewアイテムへ退避した選択・フォーカス・スクロール位置を復元
                 children: tuple[str, ...] = trv_target.get_children()
                 if children:
                     for idx in selected_indices:
@@ -1263,6 +1419,7 @@ class FwsEventSqliteViewer:
         Returns:
             None - 戻り値なし。
         """
+        # 更新系SQLを誤って再実行しないよう、直近の有効SELECT文のみを対象とする安全ガード
         effective_sql: str = self._get_effective_select_sql()
         if not effective_sql:
             effective_sql = self._get_sql_query()
@@ -1327,6 +1484,7 @@ class FwsEventSqliteViewer:
         """
         trv_tables: ttk.Treeview = self._fws_view_sqlite_viewer_obj.trv_tables
 
+        # 1. 再描画前に全ノードの開閉状態（open）を反復走査で退避
         open_states: dict[str, Any] = {}
         nodes_to_process: list[str] = list(trv_tables.get_children())
         while nodes_to_process:
@@ -1337,6 +1495,7 @@ class FwsEventSqliteViewer:
         for item in trv_tables.get_children():
             trv_tables.delete(item)
 
+        # 2. DBノード -> Tables/Viewsフォルダ -> 各オブジェクトの階層を再構築し開閉状態を復元
         for db_alias, obj_dict in tables_dict.items():
             db_id: str = f"db_{db_alias}"
             is_open: Any = open_states.get(db_id, True)
@@ -1479,6 +1638,7 @@ class FwsEventSqliteViewer:
         rowcount: int = int(result_data["rowcount"])
         exec_ms: str = f"{float(result_data['execution_time_ms']):.2f}"
 
+        # columns 有無により SELECT系（グリッド描画＋取得件数通知）と更新系（作用件数通知のみ）を分岐
         if columns:
             trv_results["columns"] = columns
             for col in columns:
@@ -1514,11 +1674,12 @@ class FwsEventSqliteViewer:
         Returns:
             None - 戻り値なし。
         """
+        # 既存の自動復帰タイマーが残っていると新メッセージが早期上書きされるため先に解除
         if self._status_timer_id is not None:
             self._fws_view_sqlite_viewer_obj.after_cancel(self._status_timer_id)
             self._status_timer_id = None
 
-        fg_color: str = fws_util_lib_style.get_status_fg_color(is_error=is_error)
+        fg_color: str = fws_gui_util_style.get_status_fg_color(is_error=is_error)
         self._fws_view_sqlite_viewer_obj.lbl_status.configure(text=msg, foreground=fg_color)
 
         if timeout_ms > 0:
@@ -1551,6 +1712,7 @@ class FwsEventSqliteViewer:
         Returns:
             None - 戻り値なし。
         """
+        # 既にメインDB接続済みで明示的な is_main=True でない場合は追加アタッチとして扱う
         if not is_main and self._fws_logic_sqlite_viewer_obj.is_connected():
             self._attach_db(db_path)
             return
@@ -1568,6 +1730,7 @@ class FwsEventSqliteViewer:
             self._clear_results()
             self._update_schema_list([])
         except Exception as exc:
+            # メインDB接続失敗時は不整合状態を残さないよう画面表示と接続をリセット
             self._set_status(
                 fws_const_sqlite_viewer.get_message(
                     fws_const_sqlite_viewer.MSG_ERR_ACTION_FAILED,
@@ -1696,6 +1859,7 @@ class FwsEventSqliteViewer:
         Returns:
             None - 戻り値なし。
         """
+        # 多重起動を防ぐため、既存の履歴ダイアログが生存していれば破棄してから再生成
         if (
             self._fws_event_sqlite_viewer_history_obj is not None
             and self._fws_event_sqlite_viewer_history_obj.winfo_exists()
@@ -1722,14 +1886,14 @@ class FwsEventSqliteViewer:
         """
         result_data: dict[str, Any] = self._fws_logic_sqlite_viewer_obj.run_query(sql)
         if not result_data["is_success"]:
-            fws_view_lib_dialog_utils.show_error(
+            fws_gui_util_dialog.show_error(
                 fws_const_sqlite_viewer.get_message(fws_const_sqlite_viewer.MSG_PARAM_ERROR),
                 str(result_data["error_message"]),
                 parent=self._fws_view_sqlite_viewer_obj,
             )
             return
 
-        fws_view_lib_dialog_utils.show_info(
+        fws_gui_util_dialog.show_info(
             fws_const_sqlite_viewer.get_message(fws_const_sqlite_viewer.MSG_PARAM_DONE),
             fws_const_sqlite_viewer.get_message(fws_const_sqlite_viewer.MSG_INFO_TABLE_CREATED),
             parent=self._fws_view_sqlite_viewer_obj,
@@ -1812,6 +1976,7 @@ class FwsEventSqliteViewer:
         current_query: str = self._fws_view_sqlite_viewer_obj.txt_sql.get("1.0", tk.END).strip()
         effective_sql: str = self._get_effective_select_sql()
         escaped_table: str = re.escape(table_name)
+        # エイリアス修飾・引用符付きの FROM 句または ."table" 形式から対象テーブル参照を判定
         table_pattern: re.Pattern[str] = re.compile(
             rf'(?:FROM\s+(?:["`\[]?[a-zA-Z0-9_]+["`\]]?\.)?["`\[]?{escaped_table}["`\]]?(?:\s|;|$)|\."{escaped_table}")',
             re.IGNORECASE,
@@ -1916,5 +2081,125 @@ class FwsEventSqliteViewer:
                 ),
                 is_error=True,
             )
+
+    def _calc_schema_drop_position(self, local_y: int) -> tuple[int, int | None]:
+        """
+        Summary:
+            ドラッグ位置のY座標からスキーマ挿入インデックスとインジケータY座標を算出します。
+        Description:
+            展開中の可視行リストと各スキーマセクションの行範囲を構築し、
+            可視行アンカー基準で各セクション中央の仮想Y座標と local_y を比較して挿入位置（1以上）と境界Y座標を求めます。
+        Args:
+            local_y: int - trv_tables 上端基準の相対Y座標。
+        Returns:
+            tuple[int, int | None] - (挿入インデックス, インジケータ表示Y座標) のタプル。
+        """
+        trv_tables: ttk.Treeview = self._fws_view_sqlite_viewer_obj.trv_tables
+        db_nodes: tuple[str, ...] = trv_tables.get_children("")
+        # 1. 展開中の可視行リストと各DBセクションの行インデックス範囲を構築
+        visible_rows: list[str] = []
+        db_ranges: list[tuple[int, int]] = []
+        for node_id in db_nodes:
+            start_row: int = len(visible_rows)
+            self._collect_visible_tree_rows(trv_tables, node_id, visible_rows)
+            end_row: int = len(visible_rows) - 1
+            db_ranges.append((start_row, end_row))
+
+        # 2. 画面内に描画済みの先頭可視行から基準Y座標・1行高さを取得（スクロール時でも仮想Y算出可能にする）
+        anchor_idx: int = -1
+        anchor_y: int = 0
+        row_h: int = 0
+        for idx, row_id in enumerate(visible_rows):
+            bbox_val: Any = trv_tables.bbox(row_id)
+            if bbox_val:
+                anchor_idx = idx
+                anchor_y = int(bbox_val[1])
+                row_h = int(bbox_val[3])
+                break
+        if anchor_idx < 0 or row_h <= 0:
+            return (1, None)
+
+        # 3. main(index 0)を除外した各DBセクションの中央Y座標とカーソル位置を比較し挿入位置を決定
+        target_index: int = len(db_nodes)
+        for idx in range(1, len(db_nodes)):
+            start_row, end_row = db_ranges[idx]
+            mid_y: float = anchor_y + (((start_row + end_row + 1) / 2.0) - anchor_idx) * row_h
+            if float(local_y) < mid_y:
+                target_index = idx
+                break
+
+        boundary_row_idx: int = (
+            db_ranges[target_index][0] if target_index < len(db_nodes) else len(visible_rows)
+        )
+        indicator_y: int = anchor_y + (boundary_row_idx - anchor_idx) * row_h
+        return (target_index, indicator_y)
+
+    def _collect_visible_tree_rows(
+        self,
+        trv_tables: ttk.Treeview,
+        node_id: str,
+        visible_rows: list[str],
+    ) -> None:
+        """
+        Summary:
+            展開中の可視ツリーノードIDを画面表示順に再帰収集します。
+        Description:
+            指定ノードを visible_rows へ追加し、ノードが展開（open）状態である場合のみ子ノードを再帰収集します。
+        Args:
+            trv_tables: ttk.Treeview - 対象のテーブル一覧Treeview。
+            node_id: str - 走査開始ノードID。
+            visible_rows: list[str] - 収集先の可視行IDリスト。
+        Returns:
+            None - 戻り値なし。
+        """
+        visible_rows.append(node_id)
+        if trv_tables.item(node_id, "open"):
+            for child_id in trv_tables.get_children(node_id):
+                self._collect_visible_tree_rows(trv_tables, child_id, visible_rows)
+
+    def _show_schema_drop_indicator(self, indicator_y: int | None) -> None:
+        """
+        Summary:
+            ドロップ位置インジケータの表示位置更新または非表示化を行います。
+        Description:
+            算出されたY座標がTreeview可視範囲内であれば座標をクランプしてView側インジケータを表示し、
+            範囲外または未算出の場合は非表示にします。
+        Args:
+            indicator_y: int | None - インジケータ表示予定Y座標（表示不可時は None）。
+        Returns:
+            None - 戻り値なし。
+        """
+        trv_height: int = self._fws_view_sqlite_viewer_obj.trv_tables.winfo_height()
+        if indicator_y is None or indicator_y < 0 or indicator_y > trv_height:
+            self._fws_view_sqlite_viewer_obj.hide_tables_drop_indicator()
+            return
+
+        # 高さ3pxのインジケータがTreeview下端からはみ出さないよう 0 .. (trv_height - 3) へクランプ
+        clamped_y: int = max(0, min(indicator_y - 1, trv_height - 3))
+        self._fws_view_sqlite_viewer_obj.show_tables_drop_indicator(clamped_y)
+
+    def _reset_schema_drag_state(self) -> None:
+        """
+        Summary:
+            スキーマノードD&Dに関する内部状態と表示を初期化します。
+        Description:
+            ドラッグ関連インスタンス変数を初期値へ戻し、インジケータ非表示およびカーソル復元を行います。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._drag_schema_item = ""
+        self._drag_start_y = 0
+        self._is_dragging_schema = False
+        self._drag_target_index = -1
+        # アプリ終了時などウィジェット破棄済みのタイミングで呼ばれても安全にリセットを完了させる
+        try:
+            if self._fws_view_sqlite_viewer_obj.frm_tables_drop_indicator.winfo_exists():
+                self._fws_view_sqlite_viewer_obj.hide_tables_drop_indicator()
+            if self._fws_view_sqlite_viewer_obj.trv_tables.winfo_exists():
+                self._fws_view_sqlite_viewer_obj.trv_tables.configure(cursor="")
+        except tk.TclError:
+            pass
     #endregion
 #endregion

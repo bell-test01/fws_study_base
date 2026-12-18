@@ -5,24 +5,26 @@ Description:
     fws_sqlite_viewer アプリ全体で使用する定数、パス管理変数、およびロガー・セッション・メッセージの初期設定関数を提供します。
 Attachment:
     なし
+Version:
+    2.1.0.2
 """
 #region imports
 from pathlib import Path
 from typing import Any
 
-from fws_lib.common import (
-    fws_file_util,
-    fws_json_util,
-    fws_logger_util,
+from fws_lib.general import (
+    fws_file,
+    fws_json,
+    fws_log,
+    fws_sqlite,
 )
-from fws_lib.database import fws_sqlite_util
-from fws_lib.tkinter.views.logic import fws_logic_lib_event_exception_util
+from fws_lib.gui.utils import fws_gui_util_event_exception
 #endregion
 
 #------------------------------------------------------------------------------
 # アプリケーション管理値
 #------------------------------------------------------------------------------
-APP_VERSION: str = "2.0.0.0"
+APP_VERSION: str = "2.1.0.2"
 """str - アプリケーションバージョン"""
 APP_NAME_ENGLISH: str = "fws_sqlite_viewer"
 """str - アプリケーション英語名称"""
@@ -167,8 +169,8 @@ def _setup_app_dir(project_dir: Path, app_dir: Path) -> None:
 
 #region LoggerSetting
 #region Setting
-APP_LOGGER: fws_logger_util.FwsLoggerUtil
-"""fws_logger_util.FwsLoggerUtil - アプリケーション共通ロガーインスタンス"""
+APP_LOGGER: fws_log.FwsLogger
+"""fws_log.FwsLogger - アプリケーション共通ロガーインスタンス"""
 
 
 def _setup_logger() -> None:
@@ -183,10 +185,10 @@ def _setup_logger() -> None:
         None - 戻り値なし。
     """
     global APP_LOGGER
-    APP_LOGGER = fws_logger_util.FwsLoggerUtil(
+    APP_LOGGER = fws_log.FwsLogger(
         logger_name=APP_NAME_ENGLISH,
         log_file_path=PATH_APP_LOG_FILE,
-        log_level=fws_logger_util.FwsLogLevelEnum.INFO,
+        log_level=fws_log.FwsLogLevelEnum.INFO,
         is_enable_console=True,
     )
 #endregion
@@ -194,8 +196,8 @@ def _setup_logger() -> None:
 
 #region EventExceptionSetting
 #region Setting
-APP_EVENT_EXCEPTION: fws_logic_lib_event_exception_util.FwsLogicLibEventExceptionUtil
-"""fws_logic_lib_event_exception_util.FwsLogicLibEventExceptionUtil - イベント例外ハンドリングデコレータインスタンス"""
+APP_EVENT_EXCEPTION: fws_gui_util_event_exception.FwsEventException
+"""fws_gui_util_event_exception.FwsEventException - イベント例外ハンドリングデコレータインスタンス"""
 
 
 def _setup_event_exception() -> None:
@@ -210,8 +212,8 @@ def _setup_event_exception() -> None:
         None - 戻り値なし。
     """
     global APP_EVENT_EXCEPTION
-    APP_EVENT_EXCEPTION = fws_logic_lib_event_exception_util.FwsLogicLibEventExceptionUtil(
-        fws_logger_util_obj=APP_LOGGER,
+    APP_EVENT_EXCEPTION = fws_gui_util_event_exception.FwsEventException(
+        fws_logger_obj=APP_LOGGER,
     )
 #endregion
 #endregion
@@ -253,9 +255,9 @@ def _setup_session_file_data() -> None:
         None - 戻り値なし。
     """
     global SESSION_DATA
-    if not fws_file_util.is_file(PATH_APP_SESSION_FILE):
-        fws_json_util.save_json(PATH_APP_SESSION_FILE, {})
-    SESSION_DATA = fws_json_util.load_json(PATH_APP_SESSION_FILE)
+    if not fws_file.is_file(PATH_APP_SESSION_FILE):
+        fws_json.save_json(PATH_APP_SESSION_FILE, {})
+    SESSION_DATA = fws_json.load_json(PATH_APP_SESSION_FILE)
 #endregion
 
 
@@ -309,6 +311,7 @@ def load_font_size() -> int:
     """
     raw_size: Any = SESSION_DATA.get(SESSION_KEY_FONT_SIZE)
     if raw_size is not None:
+        # セッション値が数値変換可能かつ許容範囲内の場合のみ採用し、不正値はデフォルトへフォールバックする
         try:
             size_int: int = int(raw_size)
             if MIN_APP_FONT_SIZE <= size_int <= MAX_APP_FONT_SIZE:
@@ -425,7 +428,7 @@ def _save_session_file_data() -> None:
     Returns:
         None - 戻り値なし。
     """
-    fws_json_util.save_json(PATH_APP_SESSION_FILE, SESSION_DATA)
+    fws_json.save_json(PATH_APP_SESSION_FILE, SESSION_DATA)
 #endregion
 #endregion
 
@@ -561,8 +564,8 @@ def _setup_messages() -> None:
     """
     global MESSAGES_DATA
     sql_text: str = "SELECT message_id, message_text FROM fws_mst_common.mst_messages;"
-    with fws_sqlite_util.FwsSqliteUtil(":memory:", ATTACHE_DB_PATHS) as fws_sqlite_util_obj:
-        rows: list[Any] = fws_sqlite_util_obj.execute_fetch_all(sql_text)
+    with fws_sqlite.FwsSqlite(":memory:", ATTACHE_DB_PATHS) as fws_sqlite_obj:
+        rows: list[Any] = fws_sqlite_obj.execute_fetch_all(sql_text)
     MESSAGES_DATA = {str(row["message_id"]): str(row["message_text"]) for row in rows}
 #endregion
 
@@ -586,6 +589,7 @@ def get_message(message_id: str, params: list[Any] | tuple[Any, ...] | None = No
     message_text: str = MESSAGES_DATA.get(message_id, message_id)
     if params is not None:
         for idx, param in enumerate(params):
+            # 埋め込みパラメータが語句マスタIDなら解決し、未登録なら値そのものを埋め込む
             resolved_param: str = MESSAGES_DATA.get(str(param), str(param))
             message_text = message_text.replace(f"{{{idx}}}", resolved_param)
     return message_text
@@ -610,23 +614,24 @@ def _create_init_db_file() -> None:
         None - 戻り値なし。
     """
     sql_path: Path = DIR_APP_DATA / FILE_NAME_INIT_DB_SQL
-    if not fws_file_util.is_file(sql_path):
+    if not fws_file.is_file(sql_path):
         return
 
-    if not fws_file_util.is_dir(DIR_DB):
-        fws_file_util.create_dir(DIR_DB)
+    if not fws_file.is_dir(DIR_DB):
+        fws_file.create_dir(DIR_DB)
 
-    if not fws_file_util.is_file(PATH_MST_COMMON_DB_FILE):
-        fws_file_util.create_empty_file(PATH_MST_COMMON_DB_FILE)
+    if not fws_file.is_file(PATH_MST_COMMON_DB_FILE):
+        fws_file.create_empty_file(PATH_MST_COMMON_DB_FILE)
 
-    sql_text: str = fws_file_util.read_text_all(sql_path)
-    with fws_sqlite_util.FwsSqliteUtil(":memory:", ATTACHE_DB_PATHS) as fws_sqlite_util_obj:
-        fws_sqlite_util_obj.execute_script(sql_text)
+    sql_text: str = fws_file.read_text_all(sql_path)
+    # インメモリ接続へ共通マスタDBをアタッチした状態で初期化DDLを実行する
+    with fws_sqlite.FwsSqlite(":memory:", ATTACHE_DB_PATHS) as fws_sqlite_obj:
+        fws_sqlite_obj.execute_script(sql_text)
 
         # 本番運用時も必須の共通メッセージ・語句マスタデータを投入する。
-        if fws_file_util.is_file(DIR_APP_DATA / "init_db_data.sql"):
-            fws_sqlite_util_obj.execute_script(
-                fws_file_util.read_text_all(DIR_APP_DATA / "init_db_data.sql")
+        if fws_file.is_file(DIR_APP_DATA / "init_db_data.sql"):
+            fws_sqlite_obj.execute_script(
+                fws_file.read_text_all(DIR_APP_DATA / "init_db_data.sql")
             )
 #endregion
 #endregion

@@ -6,6 +6,8 @@ Description:
     スキーマおよびDDL取得などの業務ロジックを実行します。
 Attachment:
     なし
+Version:
+    2.1.0.2
 """
 #region imports
 import csv
@@ -15,7 +17,7 @@ import re
 import time
 from typing import Any
 
-from fws_lib.common import fws_file_util
+from fws_lib.general import fws_file
 
 from fws_apps.tkinter.fws_sqlite_viewer.businesses.database_access import (
     fws_database_access_sqlite_viewer_database,
@@ -222,9 +224,10 @@ class FwsBusinessSqliteViewer:
             raise RuntimeError(fws_const_sqlite_viewer.get_message(fws_const_sqlite_viewer.MSG_ERR_NOT_CONNECTED))
 
         stream_ctx: Any
+        # 入力種別（ファイルパス / 直接文字列）を同じコンテキストマネージャ変数で受けて解析処理を共通化する
         if is_file:
             path_obj: Path = Path(data)
-            if not fws_file_util.is_file(path_obj):
+            if not fws_file.is_file(path_obj):
                 raise FileNotFoundError(
                     fws_const_sqlite_viewer.get_message(
                         fws_const_sqlite_viewer.MSG_ERR_FILE_NOT_FOUND,
@@ -335,9 +338,11 @@ class FwsBusinessSqliteViewer:
         has_select_result: bool = False
 
         try:
+            # sourceコマンドによる外部SQLの動的展開・先頭差し込みを許容するためキューとして順次処理する
             query_queue: list[str] = list(queries)
             while query_queue:
                 q: str = query_queue.pop(0)
+                # コメント付き行でも独自コマンド（source / load）を正しく判定できるようSQLコメントを除去する
                 cleaned_q: str = re.sub(r"--.*$", "", q, flags=re.MULTILINE)
                 cleaned_q = re.sub(r"/\*.*?\*/", "", cleaned_q, flags=re.DOTALL).strip()
 
@@ -348,6 +353,7 @@ class FwsBusinessSqliteViewer:
                 )
                 if match_source is not None:
                     sub_queries: list[str] = self._read_source_queries(match_source.group(1))
+                    # 展開したサブクエリを残りキューの先頭に挿入し、記述順通りに連続実行する
                     if sub_queries:
                         query_queue = sub_queries + query_queue
                     continue
@@ -364,6 +370,7 @@ class FwsBusinessSqliteViewer:
                         table_name=match_load.group(2),
                         header_opt=match_load.group(3),
                     )
+                    # loadは更新系扱いのため履歴・影響行数のみ更新し、直前のSELECT結果は保持する
                     last_rowcount = load_count
                     result_entity.execution_history.append((q, load_count))
                     continue
@@ -371,6 +378,7 @@ class FwsBusinessSqliteViewer:
                 columns, rows, rowcount = (
                     self._fws_database_access_sqlite_viewer_database_obj.execute_statement(cursor, q)
                 )
+                # 結果セットを返す文（SELECT等）があれば最後の結果セットを画面表示対象として上書き保持する
                 if columns:
                     last_columns = columns
                     last_rows = rows
@@ -381,6 +389,7 @@ class FwsBusinessSqliteViewer:
                     last_rowcount = rowcount
                     result_entity.execution_history.append((q, rowcount))
 
+            # 全クエリの実行が完了した段階でのみ一括コミットし、原子性を保証する
             self._fws_database_access_sqlite_viewer_database_obj.commit()
 
             if has_select_result:
@@ -393,6 +402,7 @@ class FwsBusinessSqliteViewer:
 
         except Exception as exc:
             result_entity.error_message = str(exc)
+            # 途中の1文または独自コマンドで失敗した場合は全体を取り消す
             self._fws_database_access_sqlite_viewer_database_obj.rollback()
         finally:
             self._fws_database_access_sqlite_viewer_database_obj.close_cursor(cursor)
@@ -417,6 +427,7 @@ class FwsBusinessSqliteViewer:
         """
         path_obj: Path = Path(file_path)
         current_db_path: Path | None = self._fws_database_access_sqlite_viewer_database_obj.get_current_db_path()
+        # 相対パス指定時はカレントディレクトリではなく接続中メインDBの配置ディレクトリ基準を優先探索する
         if not path_obj.is_absolute() and current_db_path is not None:
             candidate_path: Path = current_db_path.parent / path_obj
             if candidate_path.exists():
@@ -435,7 +446,7 @@ class FwsBusinessSqliteViewer:
             list[str] - 分割されたSQL文のリスト。
         """
         path_obj: Path = self._resolve_relative_file_path(file_path)
-        if not fws_file_util.is_file(path_obj):
+        if not fws_file.is_file(path_obj):
             raise FileNotFoundError(
                 fws_const_sqlite_viewer.get_message(
                     fws_const_sqlite_viewer.MSG_ERR_FILE_NOT_FOUND,
@@ -469,7 +480,7 @@ class FwsBusinessSqliteViewer:
             int - 挿入された行数。
         """
         path_obj: Path = self._resolve_relative_file_path(file_path)
-        if not fws_file_util.is_file(path_obj):
+        if not fws_file.is_file(path_obj):
             raise FileNotFoundError(
                 fws_const_sqlite_viewer.get_message(
                     fws_const_sqlite_viewer.MSG_ERR_FILE_NOT_FOUND,
@@ -477,6 +488,7 @@ class FwsBusinessSqliteViewer:
                 )
             )
 
+        # 拡張子 .tsv のみタブ区切りとし、ヘッダー指定省略時はヘッダーありを既定とする
         delimiter: str = "\t" if path_obj.suffix.lower() == ".tsv" else ","
         has_header: bool = not (header_opt is not None and header_opt.lower() == "no header")
         with open(path_obj, "r", encoding="utf-8") as f_handle:
@@ -505,6 +517,7 @@ class FwsBusinessSqliteViewer:
         Returns:
             list[str] | None - 先頭データ行リスト（データなし時は None）。
         """
+        # 先頭行でプレースホルダー数を決めるため、ヘッダースキップ後の最初のデータ行のみ先読みする
         if has_header:
             try:
                 next(reader)
@@ -533,6 +546,7 @@ class FwsBusinessSqliteViewer:
         in_single_quote: bool = False
         in_double_quote: bool = False
 
+        # リテラル（'...'）および識別子（"..."）のクォート開閉状態を追跡し、クォート内のセミコロンを無視して分割する
         for char in sql_script:
             if char == "'" and not in_double_quote:
                 in_single_quote = not in_single_quote

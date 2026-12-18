@@ -8,13 +8,18 @@ ScreenName:
     テーブル作成ダイアログ
 Attachment:
     なし
+Version:
+    2.1.0.2
 """
 #region imports
 import tkinter as tk
 from typing import Any, Callable
 
-from fws_lib.tkinter.util import fws_util_lib_style, fws_util_lib_window
-from fws_lib.tkinter.views.view import fws_view_lib_dialog_utils
+from fws_lib.gui.utils import (
+    fws_gui_util_dialog,
+    fws_gui_util_style,
+    fws_gui_util_window,
+)
 
 from fws_apps.tkinter.fws_sqlite_viewer.constant import fws_const_sqlite_viewer
 from fws_apps.tkinter.fws_sqlite_viewer.views.logic import fws_logic_sqlite_viewer_create_table
@@ -64,6 +69,7 @@ class FwsEventSqliteViewerCreateTable:
 
         self._init_window(parent)
         self._bind_events()
+        # 初期表示として空のカラム定義行を1行用意
         self._fws_view_sqlite_viewer_create_table_obj.add_column_row()
 
     def _init_window(self, parent: tk.Widget) -> None:
@@ -78,13 +84,13 @@ class FwsEventSqliteViewerCreateTable:
             None - 戻り値なし。
         """
         self._fws_view_sqlite_viewer_create_table_obj.title(f"Create New Table [{self._alias}]")
-        fws_util_lib_style.apply_widget_theme(self._fws_view_sqlite_viewer_create_table_obj)
+        fws_gui_util_style.apply_widget_theme(self._fws_view_sqlite_viewer_create_table_obj)
 
         geom: str = fws_const_sqlite_viewer.load_window_geometry(
             fws_const_sqlite_viewer.VIEW_NAME_FWS_VIEW_SQLITE_VIEWER_CREATE_TABLE,
             "600x500",
         )
-        fws_util_lib_window.setup_child_window(
+        fws_gui_util_window.setup_child_window(
             self._fws_view_sqlite_viewer_create_table_obj,
             parent,
             geom,
@@ -108,6 +114,7 @@ class FwsEventSqliteViewerCreateTable:
         self._fws_view_sqlite_viewer_create_table_obj.btn_generate_sql.configure(command=self.btn_generate_sql_click)
         self._fws_view_sqlite_viewer_create_table_obj.btn_execute.configure(command=self.btn_execute_click)
         self._fws_view_sqlite_viewer_create_table_obj.protocol("WM_DELETE_WINDOW", self.btn_cancel_click)
+        # "+" 指定により既存のDestroyバインドを上書きせず追加登録する
         self._fws_view_sqlite_viewer_create_table_obj.bind("<Destroy>", self._win_create_table_close, "+")
     #endregion
 
@@ -152,7 +159,7 @@ class FwsEventSqliteViewerCreateTable:
             columns_data=columns_data,
         )
         if not is_valid:
-            fws_view_lib_dialog_utils.show_warning(
+            fws_gui_util_dialog.show_warning(
                 fws_const_sqlite_viewer.get_message(fws_const_sqlite_viewer.MSG_PARAM_WARNING),
                 warn_msg,
                 parent=self._fws_view_sqlite_viewer_create_table_obj,
@@ -176,9 +183,10 @@ class FwsEventSqliteViewerCreateTable:
         UserAction:
             Executeボタンをクリック - プレビューのSQLが実行されダイアログが閉じる。
         """
+        # ユーザーがプレビュー欄で手動微調整したSQLもそのまま実行できるよう、プレビュー欄から直接取得する
         sql_text: str = self._fws_view_sqlite_viewer_create_table_obj.get_preview_sql()
         if not sql_text:
-            fws_view_lib_dialog_utils.show_warning(
+            fws_gui_util_dialog.show_warning(
                 fws_const_sqlite_viewer.get_message(fws_const_sqlite_viewer.MSG_PARAM_WARNING),
                 fws_const_sqlite_viewer.get_message(fws_const_sqlite_viewer.MSG_WARN_EMPTY_SQL_PREVIEW),
                 parent=self._fws_view_sqlite_viewer_create_table_obj,
@@ -217,10 +225,12 @@ class FwsEventSqliteViewerCreateTable:
         Returns:
             None - 戻り値なし。
         """
+        # <Destroy> は子孫ウィジェット破棄時にもバブリング発火するため、ダイアログ本体のみを対象とする
         if event is not None and event.widget is not self._fws_view_sqlite_viewer_create_table_obj:
             return
         w: int = self._fws_view_sqlite_viewer_create_table_obj.winfo_width()
         h: int = self._fws_view_sqlite_viewer_create_table_obj.winfo_height()
+        # 未描画時の初期サイズ (1x1) によるセッション値上書きを防止
         if w > 1 and h > 1:
             fws_const_sqlite_viewer.save_window_geometry(
                 fws_const_sqlite_viewer.VIEW_NAME_FWS_VIEW_SQLITE_VIEWER_CREATE_TABLE,

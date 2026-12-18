@@ -6,6 +6,8 @@ Description:
     テーブル名抽出や再作成スクリプト組み立て等の画面向けデータ加工処理を提供します。
 Attachment:
     なし
+Version:
+    2.1.0.2
 """
 #region imports
 from pathlib import Path
@@ -46,6 +48,8 @@ class FwsLogicSqliteViewer:
             fws_business_sqlite_viewer.FwsBusinessSqliteViewer()
         )
         """fws_business_sqlite_viewer.FwsBusinessSqliteViewer - ビジネスロジックオブジェクト"""
+        self._attached_alias_order: list[str] = []
+        """list[str] - アタッチ済みデータベースエイリアスの表示順リスト"""
     #endregion
 
     #region Public Methods
@@ -54,26 +58,28 @@ class FwsLogicSqliteViewer:
         Summary:
             データベースに接続し、テーブルおよびビュー一覧を取得します。
         Description:
-            Business層の connect および get_tables を順次呼び出して結果を返却します。
+            過去の並び順をクリアした上でBusiness層の connect を呼び出し、get_tables の結果を返却します。
         Args:
             db_path: str - データベースファイルパス。
         Returns:
             dict[str, dict[str, list[str]]] - エイリアス別テーブル・ビュー一覧辞書。
         """
+        self._attached_alias_order.clear()
         self._fws_business_sqlite_viewer_obj.connect(db_path)
-        return self._fws_business_sqlite_viewer_obj.get_tables()
+        return self.get_tables()
 
     def close_db(self) -> None:
         """
         Summary:
             データベース接続をクローズします。
         Description:
-            Business層の close を呼び出して現在のDB接続を終了します。
+            アタッチ済みDBの並び順をクリアし、Business層の close を呼び出して現在のDB接続を終了します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
+        self._attached_alias_order.clear()
         self._fws_business_sqlite_viewer_obj.close()
 
     def is_connected(self) -> bool:
@@ -94,13 +100,27 @@ class FwsLogicSqliteViewer:
         Summary:
             接続中データベースのテーブルおよびビュー一覧を取得します。
         Description:
-            Business層の get_tables を呼び出して最新の一覧を返却します。
+            Business層の get_tables を呼び出して取得した辞書を、main 先頭および _attached_alias_order 順に並べ替えて返却します。
         Args:
             なし
         Returns:
             dict[str, dict[str, list[str]]] - エイリアス別テーブル・ビュー一覧辞書。
         """
-        return self._fws_business_sqlite_viewer_obj.get_tables()
+        raw_tables: dict[str, dict[str, list[str]]] = self._fws_business_sqlite_viewer_obj.get_tables()
+        if not raw_tables:
+            return {}
+
+        actual_attached: list[str] = [alias for alias in raw_tables if alias != "main"]
+        self._sync_attached_alias_order(actual_attached)
+
+        # mainを先頭に固定し、アタッチ済みDBは画面上の表示順リストに従って並べ替える
+        ordered_tables: dict[str, dict[str, list[str]]] = {}
+        if "main" in raw_tables:
+            ordered_tables["main"] = raw_tables["main"]
+        for alias in self._attached_alias_order:
+            if alias in raw_tables:
+                ordered_tables[alias] = raw_tables[alias]
+        return ordered_tables
 
     def get_database_list(self) -> list[tuple[Any, ...]]:
         """
@@ -121,7 +141,7 @@ class FwsLogicSqliteViewer:
             現在接続中のメインDBおよびアタッチDB情報をセッションへ保存します。
         Description:
             未接続時は空の接続情報、接続時は PRAGMA database_list から main と各アタッチDBを抽出し、
-            定数モジュールの save_connected_dbs を通じて session.json を更新します。
+            _attached_alias_order に沿った順序で定数モジュールの save_connected_dbs を通じて session.json を更新します。
         Args:
             なし
         Returns:
@@ -133,12 +153,19 @@ class FwsLogicSqliteViewer:
 
         db_list: list[tuple[Any, ...]] = self.get_database_list()
         main_db: str | None = None
-        attached_dbs: list[dict[str, str]] = []
+        attached_map: dict[str, str] = {}
         for _seq, name, file_path in db_list:
             if name == "main":
                 main_db = str(file_path) if file_path else None
+            # SQLite組み込みのtempスキーマやファイルパスのないインメモリDBは保存対象外とする
             elif name != "temp" and file_path:
-                attached_dbs.append({"alias": str(name), "path": str(file_path)})
+                attached_map[str(name)] = str(file_path)
+
+        self._sync_attached_alias_order(list(attached_map.keys()))
+        attached_dbs: list[dict[str, str]] = [
+            {"alias": alias, "path": attached_map[alias]}
+            for alias in self._attached_alias_order
+        ]
 
         fws_const_sqlite_viewer.save_connected_dbs(main_db, attached_dbs)
 
@@ -148,7 +175,7 @@ class FwsLogicSqliteViewer:
             追加のデータベースをアタッチし、使用されたエイリアス名を返却します。
         Description:
             同一ファイルが既にアタッチされている場合はエラーを送出します。
-            alias 未指定時はファイル名から安全な一意エイリアスを生成してアタッチします。
+            alias 未指定時はファイル名から安全な一意エイリアスを生成してアタッチし、表示順リストへ追加します。
         Args:
             db_path: str - アタッチ対象DBファイルパス。
             alias: str | None - 明示指定するエイリアス名（自動決定時は None）。
@@ -158,6 +185,7 @@ class FwsLogicSqliteViewer:
         abs_db_path: Path = Path(db_path).resolve()
         database_list: list[tuple[Any, ...]] = self.get_database_list()
 
+        # 同一DBファイルの二重アタッチを解決済み絶対パス比較で防止する
         for _seq, db_name, db_file in database_list:
             if db_file and Path(str(db_file)).resolve() == abs_db_path:
                 raise ValueError(
@@ -169,6 +197,7 @@ class FwsLogicSqliteViewer:
 
         final_alias: str = alias or ""
         if not final_alias:
+            # ファイル名からSQL識別子として安全な英数字・アンダースコアのみのエイリアスを自動生成する
             stem: str = abs_db_path.stem
             safe_name: str = re.sub(r"[^a-zA-Z0-9_]", "_", stem)
             if not safe_name:
@@ -176,6 +205,7 @@ class FwsLogicSqliteViewer:
             elif safe_name[0].isdigit():
                 safe_name = "db_" + safe_name
 
+            # 既存エイリアスとの衝突を避けるため、重複時は連番サフィックスを付与する
             existing_aliases: list[str] = [str(name) for _seq, name, _file in database_list]
             final_alias = safe_name
             counter: int = 1
@@ -184,6 +214,8 @@ class FwsLogicSqliteViewer:
                 counter += 1
 
         self._fws_business_sqlite_viewer_obj.attach_db(db_path, final_alias)
+        if final_alias not in self._attached_alias_order:
+            self._attached_alias_order.append(final_alias)
         return final_alias
 
     def detach_db(self, alias: str) -> None:
@@ -191,13 +223,41 @@ class FwsLogicSqliteViewer:
         Summary:
             指定エイリアスのデータベースをデタッチします。
         Description:
-            Business層の detach_db を呼び出してアタッチ解除（またはmain終了）を行います。
+            Business層の detach_db を呼び出してアタッチ解除（またはmain終了）を行い、表示順リストを更新します。
         Args:
             alias: str - データベースエイリアス名。
         Returns:
             None - 戻り値なし。
         """
         self._fws_business_sqlite_viewer_obj.detach_db(alias)
+        if alias == "main":
+            self._attached_alias_order.clear()
+        elif alias in self._attached_alias_order:
+            self._attached_alias_order.remove(alias)
+
+    def reorder_attached_dbs(self, ordered_aliases: list[str]) -> None:
+        """
+        Summary:
+            アタッチ済みデータベースの表示順を更新し、セッションへ即時保存します。
+        Description:
+            実在するアタッチ済みDBエイリアス一覧を基準に指定順序を正規化して _attached_alias_order を更新し、
+            save_connected_session を呼び出して session.json へ保存します。
+        Args:
+            ordered_aliases: list[str] - 並び替え後のエイリアス名リスト。
+        Returns:
+            None - 戻り値なし。
+        """
+        actual_aliases: list[str] = [
+            str(name)
+            for _seq, name, _file_path in self.get_database_list()
+            if name not in ("main", "temp")
+        ]
+        # 指定順序から実在アタッチDBのみ重複排除して採用し、未指定のDBは末尾へ同期補完する
+        self._attached_alias_order = list(
+            dict.fromkeys(alias for alias in ordered_aliases if alias in actual_aliases)
+        )
+        self._sync_attached_alias_order(actual_aliases)
+        self.save_connected_session()
 
     def read_table_schema(self, table_name: str, alias: str = "main") -> list[dict[str, Any]]:
         """
@@ -344,6 +404,7 @@ class FwsLogicSqliteViewer:
         Returns:
             tuple[str, str] | None - (alias, table_name) のタプル（解析不可時は None）。
         """
+        # 単純な単一テーブル参照の SELECT ... FROM [alias.]table のみを編集可能対象として抽出する
         pattern: str = (
             r"^\s*SELECT\s+.*?\s+FROM\s+"
             r"((?:\"[^\"]+\"|`[^`]+`|\[[^\]]+\]|[a-zA-Z0-9_]+)"
@@ -354,6 +415,7 @@ class FwsLogicSqliteViewer:
         if match is None:
             return None
 
+        # 各種SQLクォート記号（" / ` / []）を剥がして素の識別子名へ正規化する
         full_table_name: str = (
             match.group(1)
             .replace('"', "")
@@ -407,6 +469,7 @@ class FwsLogicSqliteViewer:
             return ""
 
         full_table_name: str = f"{alias}.{table_name}" if alias != "main" else table_name
+        # sqlite_master 内のDDLは修飾名を含まないため、main以外のアタッチDBでは CREATE 直後へ alias. を挿入する
         if alias != "main":
             pattern: re.Pattern[str] = re.compile(
                 r"^(CREATE\s+(?:TEMP\s+|TEMPORARY\s+|UNIQUE\s+)?(?:TABLE|INDEX|TRIGGER)\s+(?:IF\s+NOT\s+EXISTS\s+)?)",
@@ -419,6 +482,7 @@ class FwsLogicSqliteViewer:
         if related_ddl_str:
             related_ddl_str = "\n" + related_ddl_str + "\n"
 
+        # 一時テーブル退避 → 旧テーブル削除 → 新DDL/関連DDL再作成 → 全カラム指定復元を1トランザクションで組み立てる
         return (
             f"BEGIN TRANSACTION;\n\n"
             f"DROP TABLE IF EXISTS temp.temp_{table_name};\n"
@@ -433,5 +497,27 @@ class FwsLogicSqliteViewer:
             f"    temp_{table_name};\n\n"
             f"COMMIT;"
         )
+    #endregion
+
+    #region Private Methods
+    def _sync_attached_alias_order(self, actual_aliases: list[str]) -> None:
+        """
+        Summary:
+            アタッチ済みデータベースエイリアスの表示順リストを実態に合わせて同期します。
+        Description:
+            _attached_alias_order から実在しないエイリアスを除外し、
+            実在する未登録エイリアスを末尾へ補完して表示順リストを更新します。
+        Args:
+            actual_aliases: list[str] - 現在実在するアタッチ済みDBエイリアスのリスト。
+        Returns:
+            None - 戻り値なし。
+        """
+        synced_order: list[str] = [
+            alias for alias in self._attached_alias_order if alias in actual_aliases
+        ]
+        for alias in actual_aliases:
+            if alias not in synced_order:
+                synced_order.append(alias)
+        self._attached_alias_order = synced_order
     #endregion
 #endregion

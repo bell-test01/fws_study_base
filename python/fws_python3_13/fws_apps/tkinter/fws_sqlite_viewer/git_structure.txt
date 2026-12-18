@@ -1,61 +1,24 @@
-fws_sqlite_viewer/
-├── businesses
-│   ├── business
-│   │   └── fws_sqlite_viewer_business.py
-│   └── entity
-│       ├── fws_sqlite_viewer_entity.py
-│       ├── fws_sqlite_viewer_entity_query_result.py
-│       └── fws_sqlite_viewer_entity_table_schema.py
-├── constant
-│   └── fws_sqlite_viewer_const.py
-├── data
-│   ├── .gitkeep
-│   ├── sample - コピー.db
-│   ├── sample.db
-│   ├── session.json
-│   ├── test_data_header.csv
-│   ├── test_data_header.tsv
-│   └── test_data_no_header.csv
-├── docs_fws_sqlite_viewer
-│   ├── .tmp.driveupload
-│   │   └── 734
-│   ├── 01_architecture_and_spec.md
-│   ├── 02_active_tasks_and_handover.md
-│   └── 03_resolved_archive.md
-├── output
-│   └── .gitkeep
-├── tests
-│   ├── README.md
-│   ├── __init__.py
-│   ├── run_all_tests.py
-│   ├── test_fws_sqlite_viewer_bulk_insert_logic.py
-│   ├── test_fws_sqlite_viewer_business.py
-│   ├── test_fws_sqlite_viewer_create_table_event.py
-│   ├── test_fws_sqlite_viewer_create_table_logic.py
-│   ├── test_fws_sqlite_viewer_event.py
-│   ├── test_fws_sqlite_viewer_insert_row_event.py
-│   └── test_fws_sqlite_viewer_logic.py
-├── views
-│   ├── event
-│   │   ├── fws_sqlite_viewer_bulk_insert_event.py
-│   │   ├── fws_sqlite_viewer_create_table_event.py
-│   │   ├── fws_sqlite_viewer_event.py
-│   │   ├── fws_sqlite_viewer_history_event.py
-│   │   └── fws_sqlite_viewer_insert_row_event.py
-│   ├── logic
-│   │   ├── fws_sqlite_viewer_bulk_insert_logic.py
-│   │   ├── fws_sqlite_viewer_create_table_logic.py
-│   │   ├── fws_sqlite_viewer_history_logic.py
-│   │   └── fws_sqlite_viewer_logic.py
-│   ├── models
-│   │   ├── fws_sqlite_viewer_model_query_result.py
-│   │   └── fws_sqlite_viewer_model_table_schema.py
-│   └── view
-│       ├── fws_sqlite_viewer_bulk_insert_view.py
-│       ├── fws_sqlite_viewer_create_table_view.py
-│       ├── fws_sqlite_viewer_history_view.py
-│       ├── fws_sqlite_viewer_insert_row_view.py
-│       └── fws_sqlite_viewer_view.py
-├── README.md
-├── fws_sqlite_viewer.pyw
-└── git_structure.txt
+README.md
+businesses/business/fws_business_sqlite_viewer.py
+businesses/database_access/fws_database_access_sqlite_viewer_database.py
+businesses/entity/fws_entity_sqlite_viewer_query_result.py
+businesses/entity/fws_entity_sqlite_viewer_table_schema.py
+constant/fws_const_sqlite_viewer.py
+data/init_db.sql
+data/init_db_data.sql
+fws_sqlite_viewer.pyw
+views/event/fws_event_sqlite_viewer.py
+views/event/fws_event_sqlite_viewer_bulk_insert.py
+views/event/fws_event_sqlite_viewer_create_table.py
+views/event/fws_event_sqlite_viewer_history.py
+views/event/fws_event_sqlite_viewer_insert_row.py
+views/logic/fws_logic_sqlite_viewer.py
+views/logic/fws_logic_sqlite_viewer_bulk_insert.py
+views/logic/fws_logic_sqlite_viewer_create_table.py
+views/logic/fws_logic_sqlite_viewer_history.py
+views/logic/fws_logic_sqlite_viewer_insert_row.py
+views/view/fws_view_sqlite_viewer.py
+views/view/fws_view_sqlite_viewer_bulk_insert.py
+views/view/fws_view_sqlite_viewer_create_table.py
+views/view/fws_view_sqlite_viewer_history.py
+views/view/fws_view_sqlite_viewer_insert_row.py

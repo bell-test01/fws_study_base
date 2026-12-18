@@ -57,6 +57,7 @@ Thumbs.db
 **/data/*
 !**/data/.gitkeep
 !**/data/*.sql
+!**/data/*.templateignore
 !**/data/messages.json
 
 # 自動生成ドキュメント
