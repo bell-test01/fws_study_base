@@ -1,5 +1,5 @@
-<<<FWS_BUNDLE_META app="fws_chat_template" part="1/4" files="22" >>>
-<<<FWS_FILE_BEGIN path="README.md" sha256="3046171489c141277855063e6f78614777378b9650786594b12d094df605a783" eof_nl="1" >>>
+<<<FWS_BUNDLE_META app="fws_chat_template" part="1/4" files="21" >>>
+<<<FWS_FILE_BEGIN path="README.md" sha256="82184a254a6b8b3cd5ac0ccf357dd022e50d34206958f3a116b48b50d6566e68" eof_nl="1" >>>
 # fws_chat_template
 
 ## 概要
@@ -29,6 +29,68 @@ python fws_chat_template.pyw
 ## バージョン別更新ファイル履歴
 
 バージョン `0.43.0.0` 以降で新規作成・更新したファイルをバージョンごとに記録します（今後のバージョンアップ時は新しいバージョン見出しを追記してください）。
+
+### 0.69.1.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_source/git_source_02.txt`
+- `git_source/git_source_03.txt`
+- `git_source/git_source_04.txt`
+- `git_structure.txt`
+- `views/event/fws_event_chat_template.py`
+
+### 0.69.0.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `data/init_db_data.sql`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_source/git_source_02.txt`
+- `git_source/git_source_03.txt`
+- `git_source/git_source_04.txt`
+- `git_structure.txt`
+
+### 0.68.0.0
+
+- `README.md`
+- `businesses/business/fws_business_chat_template.py`
+- `businesses/database_access/fws_database_access_chat_template_common_reference.py`
+- `businesses/entity/fws_entity_chat_template_r_spare_master.py`
+- `businesses/entity/fws_entity_chat_template_task_template.py`
+- `constant/fws_const_chat_template.py`
+- `data/init_db.sql`
+- `data/init_db_data.sql`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_source/git_source_02.txt`
+- `git_source/git_source_03.txt`
+- `git_source/git_source_04.txt`
+- `git_structure.txt`
+
+### 0.67.0.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `data/init_db.sql`
+- `data/init_db_data.sql`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_source/git_source_02.txt`
+- `git_source/git_source_03.txt`
+- `git_source/git_source_04.txt`
+- `git_structure.txt`
 
 ### 0.66.0.3
 
@@ -437,7 +499,7 @@ python fws_chat_template.pyw
 - `views/view/component/fws_view_component_chat_template_onsite_spare_table.py`
 - `views/view/component/timeline_card/fws_view_timeline_card_chat_template_tehai_start.py`
 <<<FWS_FILE_END path="README.md" >>>
-<<<FWS_FILE_BEGIN path="businesses/business/fws_business_chat_template.py" sha256="f26377c06edb5d688c3182155e71f9769b23ca45e13c7b2f66d5ff9a888ad383" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="businesses/business/fws_business_chat_template.py" sha256="d16f333d3285ac1effee19f7f15c4b2959d2cec5a59cc5d95232f45e796c308a" eof_nl="1" >>>
 """
 Summary:
     チャットテンプレート業務ロジックモジュール。
@@ -446,7 +508,7 @@ Description:
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.66.0.3
+    0.68.0.0
 """
 #region imports
 from datetime                                                       import datetime
@@ -521,7 +583,7 @@ class FwsBusinessChatTemplate:
         Summary:
             機器機種名一覧を取得します。
         Description:
-            DAO経由で mst_device_models テーブルから sort_order 昇順で機種名一覧を取得して返却します。
+            DAO経由で master_device_models テーブルから sort_order 昇順で機種名一覧を取得して返却します。
         Args:
             なし
         Returns:
@@ -534,7 +596,7 @@ class FwsBusinessChatTemplate:
         Summary:
             交換パーツ名一覧を取得します。
         Description:
-            DAO経由で mst_parts テーブルから sort_order 昇順で交換パーツ名一覧を取得して返却します。
+            DAO経由で master_parts テーブルから sort_order 昇順で交換パーツ名一覧を取得して返却します。
         Args:
             なし
         Returns:
@@ -549,7 +611,7 @@ class FwsBusinessChatTemplate:
         Summary:
             R指定予備品マスタ一覧を取得します。
         Description:
-            DAO経由で mst_r_spares テーブルから sort_order 昇順でR指定予備品マスタ Entity リストを取得して返却します。
+            DAO経由で master_r_spares テーブルから sort_order 昇順でR指定予備品マスタ Entity リストを取得して返却します。
         Args:
             なし
         Returns:
@@ -562,7 +624,7 @@ class FwsBusinessChatTemplate:
         Summary:
             全作業分類名一覧を取得します。
         Description:
-            DAO経由で mst_task_templates テーブルから全作業分類名を取得して返却します。
+            DAO経由で master_task_templates テーブルから全作業分類名を取得して返却します。
         Args:
             なし
         Returns:
@@ -1657,7 +1719,7 @@ class FwsBusinessChatTemplate:
     #endregion
 #endregion
 <<<FWS_FILE_END path="businesses/business/fws_business_chat_template.py" >>>
-<<<FWS_FILE_BEGIN path="businesses/database_access/fws_database_access_chat_template_common_reference.py" sha256="fd64797311a4baca6d94c49c37039506f7155d14602ff1a5299147e778a69669" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="businesses/database_access/fws_database_access_chat_template_common_reference.py" sha256="ab23afa77eadfdf21900a2445075d6fefc6c5b254e2b1ce10ee2fa6debc26d95" eof_nl="1" >>>
 """
 Summary:
     共通参照データアクセスモジュール。
@@ -1666,7 +1728,7 @@ Description:
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.66.0.3
+    0.68.0.0
 """
 #region imports
 from pathlib import Path
@@ -1719,7 +1781,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         Summary:
             機器機種名一覧を取得します。
         Description:
-            fws_mst_r.mst_device_models テーブルから sort_order 昇順で機器機種名を取得し、リストで返却します。
+            fws_master_r.master_device_models テーブルから sort_order 昇順で機器機種名を取得し、リストで返却します。
         Args:
             なし
         Returns:
@@ -1727,7 +1789,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         """
         sql_text: str = (
             "SELECT model_name "
-            "FROM fws_mst_r.mst_device_models "
+            "FROM fws_master_r.master_device_models "
             "ORDER BY sort_order ASC"
         )
         rows: list[Any] = self._fetch_rows(sql_text)
@@ -1739,7 +1801,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
             入力機種名に含まれる正式機種名をマスタテーブルから検索して取得します。
         Description:
             model_name の前後空白を除去し、空文字の場合は空文字列を返却します。
-            非空の場合は fws_mst_r.mst_device_models から入力文字列に大文字・小文字を区別せず部分一致する
+            非空の場合は fws_master_r.master_device_models から入力文字列に大文字・小文字を区別せず部分一致する
             正式機種名を文字長降順・sort_order 昇順で1件取得し、前後空白を除去して返却します。
             一致するマスタが存在しない場合は空文字列を返却します。
         Args:
@@ -1754,7 +1816,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         # 入力文字列に内包されるマスタ機種名を文字長降順で取得し、部分一致する最長の正式名称を優先採用する
         sql_text: str = (
             "SELECT model_name "
-            "FROM fws_mst_r.mst_device_models "
+            "FROM fws_master_r.master_device_models "
             "WHERE model_name != '' "
             "AND INSTR(LOWER(?), LOWER(model_name)) > 0 "
             "ORDER BY LENGTH(model_name) DESC, sort_order ASC "
@@ -1770,7 +1832,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         Summary:
             交換パーツ名一覧を取得します。
         Description:
-            fws_mst_r.mst_parts テーブルから sort_order 昇順で交換パーツ名を取得し、リストで返却します。
+            fws_master_r.master_parts テーブルから sort_order 昇順で交換パーツ名を取得し、リストで返却します。
         Args:
             なし
         Returns:
@@ -1778,7 +1840,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         """
         sql_text: str = (
             "SELECT part_name "
-            "FROM fws_mst_r.mst_parts "
+            "FROM fws_master_r.master_parts "
             "ORDER BY sort_order ASC"
         )
         rows: list[Any] = self._fetch_rows(sql_text)
@@ -1791,7 +1853,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         Summary:
             R指定予備品マスタ一覧を取得します。
         Description:
-            fws_mst_r.mst_r_spares テーブルから sort_order 昇順で全レコードを取得し、Entityリストで返却します。
+            fws_master_r.master_r_spares テーブルから sort_order 昇順で全レコードを取得し、Entityリストで返却します。
         Args:
             なし
         Returns:
@@ -1807,7 +1869,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
             "   ,created_at"
             "   ,updated_at "
             "FROM"
-            "   fws_mst_r.mst_r_spares "
+            "   fws_master_r.master_r_spares "
             "ORDER BY"
             "   sort_order ASC"
         )
@@ -1819,7 +1881,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         Summary:
             全作業分類名一覧を取得します。
         Description:
-            fws_mst_r.mst_task_templates テーブルに登録されている作業分類名を sort_order 昇順でグループ化して取得します。
+            fws_master_r.master_task_templates テーブルに登録されている作業分類名を sort_order 昇順でグループ化して取得します。
         Args:
             なし
         Returns:
@@ -1829,7 +1891,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
             "SELECT"
             "   category_name "
             "FROM"
-            "   fws_mst_r.mst_task_templates "
+            "   fws_master_r.master_task_templates "
             "GROUP BY"
             "   category_name "
             "ORDER BY"
@@ -1862,7 +1924,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
             "   ,created_at"
             "   ,updated_at "
             "FROM"
-            "   fws_mst_r.mst_task_templates "
+            "   fws_master_r.master_task_templates "
             "WHERE"
             # 未指定・ALL・個別分類を動的SQL分岐なしで単一クエリで扱う
             "   (? = '' OR ? = 'ALL' OR category_name = ?) "
@@ -4008,16 +4070,16 @@ class FwsDatabaseAccessChatTemplateTimelineOperation:
     #endregion
 #endregion
 <<<FWS_FILE_END path="businesses/database_access/fws_database_access_chat_template_timeline_operation.py" >>>
-<<<FWS_FILE_BEGIN path="businesses/entity/fws_entity_chat_template_r_spare_master.py" sha256="cf51179ce705f6cc750781e4b95ff157953804ded08035106e60d692fe1d8bad" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="businesses/entity/fws_entity_chat_template_r_spare_master.py" sha256="9b881e04abad64be4883ace450a11f5850f79b5fe04edb86851048c6fa5330e8" eof_nl="1" >>>
 """
 Summary:
     R指定予備品マスタエンティティモジュール。
 Description:
-    データベースの mst_r_spares テーブルの1レコードに対応するデータ構造を提供します。
+    データベースの master_r_spares テーブルの1レコードに対応するデータ構造を提供します。
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.49.0.0
+    0.68.0.0
 """
 #region imports
 from dataclasses import dataclass
@@ -4030,7 +4092,7 @@ class FwsEntityChatTemplateRSpareMaster:
     Summary:
         R指定予備品マスタエンティティクラス。
     Description:
-        データベースの mst_r_spares テーブルの1レコード構造を保持します。
+        データベースの master_r_spares テーブルの1レコード構造を保持します。
     """
 
     rm_number: str = ""
@@ -4049,16 +4111,16 @@ class FwsEntityChatTemplateRSpareMaster:
     """str - 更新日時"""
 #endregion
 <<<FWS_FILE_END path="businesses/entity/fws_entity_chat_template_r_spare_master.py" >>>
-<<<FWS_FILE_BEGIN path="businesses/entity/fws_entity_chat_template_task_template.py" sha256="80653c7a57d647dd2fd8f811d3cfa74a2bf6c1e8a54f07555fc600df4504af30" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="businesses/entity/fws_entity_chat_template_task_template.py" sha256="fc213eb433240e491e6f6f569f0a854777e5c5f11461c2e0028cbc7fcc7234ac" eof_nl="1" >>>
 """
 Summary:
     作業テンプレートエンティティモジュール。
 Description:
-    データベースの mst_task_templates テーブルの1レコードに対応するデータ構造を提供します。
+    データベースの master_task_templates テーブルの1レコードに対応するデータ構造を提供します。
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    Implemented
+    0.68.0.0
 """
 #region imports
 from dataclasses import dataclass
@@ -4071,7 +4133,7 @@ class FwsEntityChatTemplateTaskTemplate:
     Summary:
         作業テンプレートエンティティクラス。
     Description:
-        データベースの mst_task_templates テーブルの1レコード構造を保持します。
+        データベースの master_task_templates テーブルの1レコード構造を保持します。
     """
 
     task_template_id: str = ""
@@ -4541,29 +4603,29 @@ class FwsEntityChatTemplateTicketTimelineTaskItem:
     """str - 更新日時"""
 #endregion
 <<<FWS_FILE_END path="businesses/entity/fws_entity_chat_template_ticket_timeline_task_item.py" >>>
-<<<FWS_FILE_BEGIN path="constant/fws_const_chat_template.py" sha256="0376797f79efa34203588a38f32411e22696f86c2aad3a85429435975723279c" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="constant/fws_const_chat_template.py" sha256="e2388b60b2765974e6057c87d0e48d70494e2428c48060093d2c307f0ebef44e" eof_nl="1" >>>
 """
 Summary:
     fws_const_chat_template 定数定義および初期設定モジュール。
 Description:
-    fws_chat_template アプリ全体で使用する定数、パス管理変数、およびロガー・セッション・メッセージ・画面定数の初期設定関数を提供します。
+    fws_chat_template アプリ全体で使用する定数、パス管理変数、およびロガー・セッション・メッセージ・固定値（master_code_value）マスタの初期設定関数を提供します。
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 todo:
     initDBの機能は別ツールとして単独起動できるようにしたい。
 Version:
-    0.66.0.3
+    0.69.1.0
 """
 #region imports
 from pathlib import Path
 from typing import Any
 
 from fws_lib.general import (
+    fws_common_master,
     fws_file,
     fws_json,
     fws_log,
     fws_sqlite,
-    fws_string,
 )
 from fws_lib.gui.utils import fws_gui_util_event_exception
 #endregion
@@ -4572,30 +4634,70 @@ from fws_lib.gui.utils import fws_gui_util_event_exception
 #------------------------------------------------------------------------------
 # アプリケーション管理値
 #------------------------------------------------------------------------------
-APP_VERSION: str = "0.66.0.3"
+APP_VERSION: str = "0.69.1.0"
 """str - アプリケーションバージョン"""
 APP_NAME_ENGLISH: str = "fws_chat_template"
 """str - アプリケーション英語名称"""
-APP_FONT_NAME: str = "Meiryo UI"
+APP_TOOL_ID: str = "T0003"
+"""str - 共通マスタ上の自アプリツールID"""
+APP_FONT_NAME: str = ""
 """str - アプリケーション標準フォント名"""
-TICKET_URL_TEMPLATE: str = "https://example.com/tickets/{ticket_number}"
+TICKET_URL_TEMPLATE: str = ""
 """str - チケット番号埋め込み用URLテンプレート"""
-ONSITE_BEHAVIOR_NOTICE_URL: str = "https://example.com/onsite_behavior_notice"
+ONSITE_BEHAVIOR_NOTICE_URL: str = ""
 """str - 現地対応行動注意事項参照URL"""
-WORK_FOLDER_ROOT_PATH: str = r"C:\Users\bell\FugashiWorkShop\tools\develop\fws_develop_python\fws_python3_13\fws_apps\tkinter\fws_chat_template\BehaviorVerification\work_folders"
+WORK_FOLDER_ROOT_PATH: str = ""
 """str - 作業フォルダ検索起点パス"""
-MANUAL_FOLDER_ROOT_PATH: str = r"C:\Users\bell\FugashiWorkShop\tools\develop\fws_develop_python\fws_python3_13\fws_apps\tkinter\fws_chat_template\BehaviorVerification\manuals"
+MANUAL_FOLDER_ROOT_PATH: str = ""
 """str - 手順書フォルダ検索起点パス"""
-CHECKSHEET_FOLDER_ROOT_PATH: str = r"C:\Users\bell\FugashiWorkShop\tools\develop\fws_develop_python\fws_python3_13\fws_apps\tkinter\fws_chat_template\BehaviorVerification\checksheets"
+CHECKSHEET_FOLDER_ROOT_PATH: str = ""
 """str - チェックシートフォルダ検索起点パス"""
-DEVICE_NOTES_FOLDER_ROOT_PATH: str = r"C:\Users\bell\FugashiWorkShop\tools\develop\fws_develop_python\fws_python3_13\fws_apps\tkinter\fws_chat_template\BehaviorVerification\device_notes"
+DEVICE_NOTES_FOLDER_ROOT_PATH: str = ""
 """str - 機種注意事項画像フォルダ検索起点パス"""
-DEVICE_NOTE_IMAGE_EXTENSIONS: tuple[str, ...] = (".png", ".gif", ".ppm", ".pgm")
+DEVICE_NOTE_IMAGE_EXTENSIONS: tuple[str, ...] = ()
 """tuple[str, ...] - 機種注意事項画像として読み込む対応拡張子"""
-CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE: str = (
-    rf"{CHECKSHEET_FOLDER_ROOT_PATH}\{{model_name}}_チェックシート"
-)
+CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE: str = ""
 """str - 機種名を検索条件に埋め込んだチェックシートフォルダパス固定テンプレート"""
+
+#------------------------------------------------------------------------------
+# 固定値マスタ（master_code_value）グループ・コードID定数
+#------------------------------------------------------------------------------
+CODE_GROUP_APP_FONT: str = "APP_FONT"
+"""str - 共通UIフォント設定コードグループID"""
+CODE_ID_FONT_NAME: str = "FONT_NAME"
+"""str - 標準フォント名コードID"""
+CODE_ID_FONT_SIZE: str = "FONT_SIZE"
+"""str - 標準フォントサイズコードID"""
+CODE_ID_MIN_FONT_SIZE: str = "MIN_FONT_SIZE"
+"""str - 最小フォントサイズコードID"""
+CODE_ID_MAX_FONT_SIZE: str = "MAX_FONT_SIZE"
+"""str - 最大フォントサイズコードID"""
+CODE_GROUP_UI_SETTINGS: str = "UI_SETTINGS"
+"""str - UI設定コードグループID"""
+CODE_ID_DEFAULT_MAIN_GEOMETRY: str = "DEFAULT_MAIN_GEOMETRY"
+"""str - メイン画面デフォルトジオメトリコードID"""
+CODE_GROUP_APP_SETTINGS: str = "APP_SETTINGS"
+"""str - アプリ設定コードグループID"""
+CODE_ID_TICKET_URL_TEMPLATE: str = "TICKET_URL_TEMPLATE"
+"""str - チケット番号埋め込み用URLテンプレートコードID"""
+CODE_ID_ONSITE_BEHAVIOR_NOTICE_URL: str = "ONSITE_BEHAVIOR_NOTICE_URL"
+"""str - 現地対応行動注意事項参照URLコードID"""
+CODE_ID_WORK_FOLDER_ROOT_PATH: str = "WORK_FOLDER_ROOT_PATH"
+"""str - 作業フォルダ検索起点パスコードID"""
+CODE_ID_MANUAL_FOLDER_ROOT_PATH: str = "MANUAL_FOLDER_ROOT_PATH"
+"""str - 手順書フォルダ検索起点パスコードID"""
+CODE_ID_CHECKSHEET_FOLDER_ROOT_PATH: str = "CHECKSHEET_FOLDER_ROOT_PATH"
+"""str - チェックシートフォルダ検索起点パスコードID"""
+CODE_ID_DEVICE_NOTES_FOLDER_ROOT_PATH: str = "DEVICE_NOTES_FOLDER_ROOT_PATH"
+"""str - 機種注意事項画像フォルダ検索起点パスコードID"""
+CODE_ID_DEFAULT_WINMERGE_PATH: str = "DEFAULT_WINMERGE_PATH"
+"""str - 64bit WinMergeデフォルトパスコードID"""
+CODE_ID_DEFAULT_WINMERGE_PATH_X86: str = "DEFAULT_WINMERGE_PATH_X86"
+"""str - 32bit WinMergeデフォルトパスコードID"""
+CODE_GROUP_DEVICE_NOTE_IMAGE_EXTENSIONS: str = "DEVICE_NOTE_IMAGE_EXTENSIONS"
+"""str - 機種注意事項画像対応拡張子コードグループID"""
+CODE_GROUP_CODE_CONST: str = "CODE_CONST"
+"""str - 画面定数・表示文言コードグループID"""
 
 
 def resolve_checksheet_folder_path(model_name: str) -> str:
@@ -4622,7 +4724,7 @@ def initialize_application(project_dir: Path, app_dir: Path) -> None:
         アプリケーションの全体初期化を実行します。
     Description:
         ルートディレクトリ設定、ロギング設定、イベント例外ハンドラ設定、セッションファイル読み込み、
-        データベース初期化、共通メッセージマスタ読み込み、および画面定数・表示文言マスタ読み込みを順次実行します。
+        データベース初期化、共通メッセージマスタ読み込み、および固定値（master_code_value）マスタ読み込みを順次実行します。
     Args:
         project_dir: Path - プロジェクトのルートディレクトリパス。
         app_dir: Path - アプリケーションのルートディレクトリパス。
@@ -4635,7 +4737,7 @@ def initialize_application(project_dir: Path, app_dir: Path) -> None:
     _setup_session_file_data()
     _create_init_db_file()
     _setup_messages()
-    _setup_code_consts()
+    _setup_code_values()
 
 #region PathSetting
 #region Setting
@@ -4673,14 +4775,16 @@ DIR_DB: Path = Path()
 """Path - データベース共通ディレクトリ"""
 PATH_APP_DB_FILE: Path = Path()
 """Path - アプリケーション専用DBファイルパス"""
-PATH_MST_R_DB_FILE: Path = Path()
+PATH_MASTER_R_DB_FILE: Path = Path()
 """Path - マスタDBファイルパス"""
-DB_NAME_MST_R: str = "fws_mst_r"
+DB_NAME_MASTER_R: str = "fws_master_r"
 """str - マスタデータベース名称（兼ATTACHスキーマエイリアス名）"""
-PATH_MST_COMMON_DB_FILE: Path = Path()
+PATH_MASTER_COMMON_DB_FILE: Path = Path()
 """Path - 共通マスタDBファイルパス"""
-DB_NAME_MST_COMMON: str = "fws_mst_common"
+DB_NAME_MASTER_COMMON: str = "fws_master_common"
 """str - 共通マスタデータベース名称（兼ATTACHスキーマエイリアス名）"""
+PATH_INIT_MASTER_COMMON_SQL: Path = Path()
+"""Path - 共通マスタDBスキーマ初期化SQLファイルパス"""
 ATTACHE_DB_PATHS: dict[str, str | Path] = {}
 """dict[str, str | Path] - アタッチデータベースパス辞書"""
 
@@ -4700,8 +4804,9 @@ def _setup_app_dir(project_dir: Path, app_dir: Path) -> None:
         ,DIR_APP \
         ,DIR_DB \
         ,PATH_APP_DB_FILE \
-        ,PATH_MST_R_DB_FILE \
-        ,PATH_MST_COMMON_DB_FILE \
+        ,PATH_MASTER_R_DB_FILE \
+        ,PATH_MASTER_COMMON_DB_FILE \
+        ,PATH_INIT_MASTER_COMMON_SQL \
         ,ATTACHE_DB_PATHS \
         ,DIR_APP_DATA \
         ,PATH_APP_SESSION_FILE \
@@ -4735,12 +4840,15 @@ def _setup_app_dir(project_dir: Path, app_dir: Path) -> None:
     DIR_DB = DIR_APP.parent.parent / "DB"
     #DBファイルパス
     PATH_APP_DB_FILE = DIR_DB / f"{APP_NAME_ENGLISH}.db"
-    PATH_MST_R_DB_FILE = DIR_DB / f"{DB_NAME_MST_R}.db"
-    PATH_MST_COMMON_DB_FILE = DIR_DB / f"{DB_NAME_MST_COMMON}.db"
+    PATH_MASTER_R_DB_FILE = DIR_DB / f"{DB_NAME_MASTER_R}.db"
+    PATH_MASTER_COMMON_DB_FILE = DIR_DB / f"{DB_NAME_MASTER_COMMON}.db"
+    PATH_INIT_MASTER_COMMON_SQL = (
+        DIR_PROJECT / "fws_lib" / "general" / "sql" / "init_master_common.sql"
+    )
     # メインDB接続時にマスタDB群を自動ATTACHするためのエイリアス定義
     ATTACHE_DB_PATHS = {
-        DB_NAME_MST_R: PATH_MST_R_DB_FILE,
-        DB_NAME_MST_COMMON: PATH_MST_COMMON_DB_FILE,
+        DB_NAME_MASTER_R: PATH_MASTER_R_DB_FILE,
+        DB_NAME_MASTER_COMMON: PATH_MASTER_COMMON_DB_FILE,
     }
 #endregion
 #endregion
@@ -4802,7 +4910,7 @@ SESSION_DATA: dict[str, Any] = {}
 """dict[str, Any] - セッションデータメモリ保持用辞書"""
 SESSION_KEY_GEOMETRY: str = "geometry"
 """str - ウィンドウジオメトリのキー"""
-DEFAULT_MAIN_GEOMETRY: str = "780x480"
+DEFAULT_MAIN_GEOMETRY: str = ""
 """str - メイン画面デフォルトジオメトリ"""
 SESSION_KEY_FONT_SIZE: str = "font_size"
 """str - 画面フォントサイズのセッションキー"""
@@ -4810,15 +4918,15 @@ SESSION_KEY_DARK_MODE: str = "dark_mode"
 """str - ダークモード有効状態のセッションキー"""
 SESSION_KEY_WINMERGE_PATH: str = "winmerge_path"
 """str - WinMerge実行ファイルパスのセッションキー"""
-DEFAULT_WINMERGE_PATH: str = "C:\\Program Files\\WinMerge\\WinMergeU.exe"
+DEFAULT_WINMERGE_PATH: str = ""
 """str - 64bit WinMergeデフォルトパス"""
-DEFAULT_WINMERGE_PATH_X86: str = "C:\\Program Files (x86)\\WinMerge\\WinMergeU.exe"
+DEFAULT_WINMERGE_PATH_X86: str = ""
 """str - 32bit WinMergeデフォルトパス"""
-DEFAULT_APP_FONT_SIZE: int = 9
+DEFAULT_APP_FONT_SIZE: int = 0
 """int - アプリケーション標準フォントサイズ（デフォルト値）"""
-MIN_APP_FONT_SIZE: int = 6
+MIN_APP_FONT_SIZE: int = 0
 """int - アプリケーション標準フォントサイズ（最小値）"""
-MAX_APP_FONT_SIZE: int = 32
+MAX_APP_FONT_SIZE: int = 0
 """int - アプリケーション標準フォントサイズ（最大値）"""
 VIEW_NAME_FWS_VIEW_CHAT_TEMPLATE: str = "fws_view_chat_template"
 """str - メイン画面ビュー識別名"""
@@ -4844,20 +4952,22 @@ def _setup_session_file_data() -> None:
     SESSION_DATA = fws_json.load_json(PATH_APP_SESSION_FILE)
 #endregion
 #region PublicMethod
-def load_window_geometry(window_key: str, default_geometry: str = DEFAULT_MAIN_GEOMETRY) -> str:
+def load_window_geometry(window_key: str, default_geometry: str = "") -> str:
     """
     Summary:
         ウィンドウサイズをセッションデータから取得します。
     Description:
-        指定された画面キーのサイズを取得し、未設定の場合はデフォルト値（default_geometry）を返却します。
+        指定された画面キーのサイズを取得し、未設定の場合は default_geometry
+        （空文字の場合は初期化後の DEFAULT_MAIN_GEOMETRY）を返却します。
     Args:
         window_key: str - 画面識別キー。
-        default_geometry: str - 未設定時のデフォルトジオメトリ文字列。デフォルトは DEFAULT_MAIN_GEOMETRY。
+        default_geometry: str - 未設定時のデフォルトジオメトリ文字列（空文字時は DEFAULT_MAIN_GEOMETRY）。
     Returns:
         str - 復元対象のジオメトリ文字列。
     """
     geometry_dict: dict[str, Any] = SESSION_DATA.get(SESSION_KEY_GEOMETRY, {})
-    return str(geometry_dict.get(window_key, default_geometry))
+    resolved_default: str = default_geometry or DEFAULT_MAIN_GEOMETRY
+    return str(geometry_dict.get(window_key, resolved_default))
 
 def save_window_geometry(window_key: str, window_width: int, window_height: int) -> None:
     """
@@ -5019,8 +5129,6 @@ def _save_session_file_data() -> None:
 
 #region MsgSetting
 #region Setting
-MESSAGES_DATA: dict[str, str] = {}
-"""dict[str, str] - メッセージデータメモリ保持用辞書"""
 #------------------------------------------------------------------------------
 # メッセージID・語句ID定数
 #------------------------------------------------------------------------------
@@ -5099,18 +5207,14 @@ def _setup_messages() -> None:
     Summary:
         共通メッセージ・語句マスタをデータベースから読み込みます。
     Description:
-        fws_mst_common.mst_messages テーブルからメッセージIDおよびメッセージ文字列を全件取得し、
-        メモリ上の MESSAGES_DATA に展開します。
+        fws_common_master.initialize() を呼び出し、共通（T0000）および自アプリ（APP_TOOL_ID）の
+        有効世代メッセージを共通マスタキャッシュへ読み込みます。
     Args:
         なし
     Returns:
         None - 戻り値なし。
     """
-    global MESSAGES_DATA
-    sql_text: str = "SELECT message_id, message_text FROM fws_mst_common.mst_messages;"
-    with fws_sqlite.FwsSqlite(PATH_APP_DB_FILE, ATTACHE_DB_PATHS) as fws_sqlite_obj:
-        rows: list[Any] = fws_sqlite_obj.execute_fetch_all(sql_text)
-    MESSAGES_DATA = {str(row["message_id"]): str(row["message_text"]) for row in rows}
+    fws_common_master.initialize(PATH_MASTER_COMMON_DB_FILE, APP_TOOL_ID)
 #endregion
 #region PublicMethod
 def get_message(message_id: str, params: list[Any] | tuple[Any, ...] | None = None) -> str:
@@ -5118,30 +5222,23 @@ def get_message(message_id: str, params: list[Any] | tuple[Any, ...] | None = No
     Summary:
         メッセージIDに対応する文言を取得し、プレースホルダーを置換します。
     Description:
-        MESSAGES_DATA からメッセージIDに対応する文言を取得し、未定義時は message_id をそのまま使用します。
-        params が指定された場合は {0}, {1}... のプレースホルダーを順次置換して返却します。
-        params 内の要素が MESSAGES_DATA に登録済みのコードである場合はDB定義文言へ解決し、
-        未登録の場合は str(param) をそのまま埋め込みます。
+        fws_common_master.get_message() へ処理を委譲し、共通マスタキャッシュから
+        メッセージ文言の取得およびパラメータ置換を行います。
     Args:
         message_id: str - メッセージIDまたは語句ID。
         params: list[Any] | tuple[Any, ...] | None - プレースホルダー置換用パラメータ（省略時はNone）。
     Returns:
         str - 整形済みメッセージ文言。
+    Example:
+        msg = get_message("I007", ["P011", "P012"])
+        # -> "カラーモードを [ダークモード] に切り替えました。"
     """
-    message_text: str = MESSAGES_DATA.get(message_id, message_id)
-    if params is not None:
-        for idx, param in enumerate(params):
-            # パラメータ自体がメッセージ/語句コードであればDB定義文言へ解決して埋め込む
-            resolved_param: str = MESSAGES_DATA.get(str(param), str(param))
-            message_text = message_text.replace(f"{{{idx}}}", resolved_param)
-    return message_text
+    return fws_common_master.get_message(message_id, params)
 #endregion
 #endregion
 
 #region CodeConstSetting
 #region Setting
-CODE_CONSTS_DATA: dict[str, str] = {}
-"""dict[str, str] - 画面定数・表示文言データメモリ保持用辞書"""
 #------------------------------------------------------------------------------
 # 画面定数・表示文言コード定数
 #------------------------------------------------------------------------------
@@ -5468,27 +5565,99 @@ CODE_CONST_T0015_COMPLETE_DONE_PREPEND_MEMO: str = "T0015_064"
 CODE_CONST_T0015_WORK_FIELD_CONFIRM_ITEM: str = "T0015_065"
 """str - T0015 確認事項項目名コード"""
 
-def _setup_code_consts() -> None:
+def _setup_code_values() -> None:
     """
     Summary:
-        画面定数・表示文言マスタをデータベースから読み込みます。
+        固定値マスタ（master_code_value）を共通マスタキャッシュからモジュール定数へ反映します。
     Description:
-        code_const テーブルからコードおよび表示文言を全件取得し、
-        改行エスケープを復元した上でメモリ上の CODE_CONSTS_DATA に展開します。
+        fws_common_master.initialize() 実行後に呼び出し、共通（T0000）および自アプリ（APP_TOOL_ID）の
+        固定値設定値を取得して各モジュールグローバル変数へ代入します。
     Args:
         なし
     Returns:
         None - 戻り値なし。
     """
-    global CODE_CONSTS_DATA
-    sql_text: str = "SELECT code, const FROM code_const;"
-    with fws_sqlite.FwsSqlite(PATH_APP_DB_FILE, ATTACHE_DB_PATHS) as fws_sqlite_obj:
-        rows: list[Any] = fws_sqlite_obj.execute_fetch_all(sql_text)
-    CODE_CONSTS_DATA = {
-        # DBには "\n" リテラルで格納されているため、展開用に実改行へ復元して保持
-        str(row["code"]): fws_string.unescape_newlines(str(row["const"]))
-        for row in rows
-    }
+    global APP_FONT_NAME \
+        , TICKET_URL_TEMPLATE \
+        , ONSITE_BEHAVIOR_NOTICE_URL \
+        , WORK_FOLDER_ROOT_PATH \
+        , MANUAL_FOLDER_ROOT_PATH \
+        , CHECKSHEET_FOLDER_ROOT_PATH \
+        , DEVICE_NOTES_FOLDER_ROOT_PATH \
+        , DEVICE_NOTE_IMAGE_EXTENSIONS \
+        , CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE \
+        , DEFAULT_MAIN_GEOMETRY \
+        , DEFAULT_WINMERGE_PATH \
+        , DEFAULT_WINMERGE_PATH_X86 \
+        , DEFAULT_APP_FONT_SIZE \
+        , MIN_APP_FONT_SIZE \
+        , MAX_APP_FONT_SIZE
+    APP_FONT_NAME = str(
+        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_FONT_NAME)
+    )
+    DEFAULT_APP_FONT_SIZE = int(
+        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_FONT_SIZE)
+    )
+    MIN_APP_FONT_SIZE = int(
+        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_MIN_FONT_SIZE)
+    )
+    MAX_APP_FONT_SIZE = int(
+        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_MAX_FONT_SIZE)
+    )
+    DEFAULT_MAIN_GEOMETRY = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_UI_SETTINGS, CODE_ID_DEFAULT_MAIN_GEOMETRY
+        )
+    )
+    TICKET_URL_TEMPLATE = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_APP_SETTINGS, CODE_ID_TICKET_URL_TEMPLATE
+        )
+    )
+    ONSITE_BEHAVIOR_NOTICE_URL = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_APP_SETTINGS, CODE_ID_ONSITE_BEHAVIOR_NOTICE_URL
+        )
+    )
+    WORK_FOLDER_ROOT_PATH = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_APP_SETTINGS, CODE_ID_WORK_FOLDER_ROOT_PATH
+        )
+    )
+    MANUAL_FOLDER_ROOT_PATH = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_APP_SETTINGS, CODE_ID_MANUAL_FOLDER_ROOT_PATH
+        )
+    )
+    CHECKSHEET_FOLDER_ROOT_PATH = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_APP_SETTINGS, CODE_ID_CHECKSHEET_FOLDER_ROOT_PATH
+        )
+    )
+    DEVICE_NOTES_FOLDER_ROOT_PATH = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_APP_SETTINGS, CODE_ID_DEVICE_NOTES_FOLDER_ROOT_PATH
+        )
+    )
+    DEFAULT_WINMERGE_PATH = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_APP_SETTINGS, CODE_ID_DEFAULT_WINMERGE_PATH
+        )
+    )
+    DEFAULT_WINMERGE_PATH_X86 = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_APP_SETTINGS, CODE_ID_DEFAULT_WINMERGE_PATH_X86
+        )
+    )
+    DEVICE_NOTE_IMAGE_EXTENSIONS = tuple(
+        str(value)
+        for value in fws_common_master.get_code_value(
+            CODE_GROUP_DEVICE_NOTE_IMAGE_EXTENSIONS
+        ).keys()
+    )
+    CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE = (
+        rf"{CHECKSHEET_FOLDER_ROOT_PATH}\{{model_name}}_チェックシート"
+    )
 #endregion
 #region PublicMethod
 def get_code_const(code: str) -> str:
@@ -5496,14 +5665,21 @@ def get_code_const(code: str) -> str:
     Summary:
         画面定数コードに対応する表示文言を取得します。
     Description:
-        CODE_CONSTS_DATA から画面定数コードに対応する表示文言を取得して返却します。
-        未定義時は code をそのまま返却します。
+        共通マスタキャッシュ（CODE_GROUP_CODE_CONST）から画面定数コードに対応する
+        表示文言を取得して返却します。
     Args:
         code: str - 画面定数コード。
     Returns:
         str - 表示文言文字列。
+    Raises:
+        KeyError: code が空文字の場合、または対象コードが共通マスタに未登録の場合。
+    Example:
+        text = get_code_const("C0000_001")
+        # -> "スキップする。"
     """
-    return CODE_CONSTS_DATA.get(code, code)
+    if not code:
+        raise KeyError("画面定数コードが空文字です。")
+    return str(fws_common_master.get_code_value(CODE_GROUP_CODE_CONST, code))
 #endregion
 #endregion
 
@@ -5556,12 +5732,21 @@ def _create_init_db_file() -> None:
     Summary:
         初期データベースファイルを生成し初期化SQLを実行します。
     Description:
-        DBディレクトリとDBファイルを生成・初期化し、data/init_db.sql を読み込んでテーブルスキーマを構築します。
+        DBディレクトリを作成し、まず共通マスタDBへ init_master_common.sql（3テーブル構築）を実行します。
+        続いて data/init_db.sql および data/init_db_data.sql を ATTACHE_DB_PATHS 経由で実行します。
     Args:
         なし
     Returns:
         None - 戻り値なし。
     """
+    if not fws_file.is_dir(DIR_DB):
+        fws_file.create_dir(DIR_DB)
+
+    # 共通マスタDBへ直接接続し、3テーブルスキーマを先に構築する
+    init_master_common_sql_text: str = fws_file.read_text_all(PATH_INIT_MASTER_COMMON_SQL)
+    with fws_sqlite.FwsSqlite(PATH_MASTER_COMMON_DB_FILE) as fws_sqlite_obj:
+        fws_sqlite_obj.execute_script(init_master_common_sql_text)
+
     sql_path: Path = DIR_APP_DATA / FILE_NAME_INIT_DB_SQL
     if not fws_file.is_file(sql_path):
         return
@@ -5569,11 +5754,8 @@ def _create_init_db_file() -> None:
     if not fws_file.is_file(PATH_APP_DB_FILE):
         fws_file.create_empty_file(PATH_APP_DB_FILE)
 
-    if not fws_file.is_file(PATH_MST_R_DB_FILE):
-        fws_file.create_empty_file(PATH_MST_R_DB_FILE)
-
-    if not fws_file.is_file(PATH_MST_COMMON_DB_FILE):
-        fws_file.create_empty_file(PATH_MST_COMMON_DB_FILE)
+    if not fws_file.is_file(PATH_MASTER_R_DB_FILE):
+        fws_file.create_empty_file(PATH_MASTER_R_DB_FILE)
 
     sql_text: str = fws_file.read_text_all(sql_path)
     # ATTACHE_DB_PATHS を渡して接続することで、init_db.sql 内の外部DBスキーマ向けDDL/DMLも一括実行する
@@ -5635,18 +5817,9 @@ order by
 
 
 <<<FWS_FILE_END path="data/develop_sql.sql" >>>
-<<<FWS_FILE_BEGIN path="data/init_db.sql" sha256="095666593caf33f86135913648337b7bb6fb524dce1c09344236ec4ff7178a0c" eof_nl="1" >>>
--- 共通メッセージ・語句マスタテーブル
-CREATE TABLE IF NOT EXISTS fws_mst_common.mst_messages (
-    message_id TEXT PRIMARY KEY,
-    message_text TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
-    updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime'))
-);
-
+<<<FWS_FILE_BEGIN path="data/init_db.sql" sha256="a0e01cf0c99845a5e911fd5e6f6b85e597b121733cc415f9c823a6c8b9f47816" eof_nl="1" >>>
 -- 機器機種マスタテーブル
-CREATE TABLE IF NOT EXISTS fws_mst_r.mst_device_models (
+CREATE TABLE IF NOT EXISTS fws_master_r.master_device_models (
     model_id TEXT PRIMARY KEY,
     model_name TEXT NOT NULL UNIQUE,
     sort_order INTEGER NOT NULL DEFAULT 0,
@@ -5655,7 +5828,7 @@ CREATE TABLE IF NOT EXISTS fws_mst_r.mst_device_models (
 );
 
 -- タスクテンプレートマスタテーブル
-CREATE TABLE IF NOT EXISTS fws_mst_r.mst_task_templates (
+CREATE TABLE IF NOT EXISTS fws_master_r.master_task_templates (
     task_template_id TEXT PRIMARY KEY,
     category_name TEXT NOT NULL,
     task_name TEXT NOT NULL,
@@ -5665,7 +5838,7 @@ CREATE TABLE IF NOT EXISTS fws_mst_r.mst_task_templates (
 );
 
 -- 交換パーツマスタテーブル
-CREATE TABLE IF NOT EXISTS fws_mst_r.mst_parts (
+CREATE TABLE IF NOT EXISTS fws_master_r.master_parts (
     part_id TEXT PRIMARY KEY,
     part_name TEXT NOT NULL UNIQUE,
     sort_order INTEGER NOT NULL DEFAULT 0,
@@ -5674,7 +5847,7 @@ CREATE TABLE IF NOT EXISTS fws_mst_r.mst_parts (
 );
 
 -- R指定予備品マスタテーブル
-CREATE TABLE IF NOT EXISTS fws_mst_r.mst_r_spares (
+CREATE TABLE IF NOT EXISTS fws_master_r.master_r_spares (
     rm_number TEXT NOT NULL,
     model_name TEXT NOT NULL DEFAULT '',
     item_name TEXT NOT NULL DEFAULT '',
@@ -5683,15 +5856,6 @@ CREATE TABLE IF NOT EXISTS fws_mst_r.mst_r_spares (
     created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
     updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
     PRIMARY KEY (rm_number, model_name)
-);
-
--- 画面定数・表示文言マスタテーブル
-CREATE TABLE IF NOT EXISTS code_const (
-    code TEXT PRIMARY KEY,
-    const TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
-    updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime'))
 );
 
 -- チケット基本情報テーブル（ヘッダ）
@@ -5897,9 +6061,9 @@ CREATE TABLE IF NOT EXISTS ticket_onsite_affiliation_members (
     PRIMARY KEY (ticket_number, prefecture, building_name, revision, affiliation_item_number, item_number)
 );
 <<<FWS_FILE_END path="data/init_db.sql" >>>
-<<<FWS_FILE_BEGIN path="data/init_db_data.sql" sha256="c693fa7938790cfa5c083555f0523f7287f229a16dff53b3c4afa922d86e296f" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="data/init_db_data.sql" sha256="69f1663cdd11687c4397ba6ab09d9f07e6af8cbb1ab5e7883c0b5ce1de063b34" eof_nl="1" >>>
 -- 初期マスタデータ投入（機器機種マスタ）
-INSERT OR IGNORE INTO fws_mst_r.mst_device_models (model_id, model_name, sort_order) VALUES
+INSERT OR IGNORE INTO fws_master_r.master_device_models (model_id, model_name, sort_order) VALUES
 ('M0001', 'RTX1210', 10),
 ('M0002', 'RTX1220', 20),
 ('M0003', 'Catalyst 2960', 30),
@@ -5908,7 +6072,7 @@ INSERT OR IGNORE INTO fws_mst_r.mst_device_models (model_id, model_name, sort_or
 ('M0006', 'FortiGate 60F', 60);
 
 -- 初期マスタデータ投入（タスクテンプレートマスタ）
-INSERT OR IGNORE INTO fws_mst_r.mst_task_templates (task_template_id, category_name, task_name, sort_order) VALUES
+INSERT OR IGNORE INTO fws_master_r.master_task_templates (task_template_id, category_name, task_name, sort_order) VALUES
 ('T0006', '手配', '手配受領', 10),
 ('T0007', '手配', '保守員報告', 15),
 ('T0014', '現地対応', '事前ブリーフィング', 20),
@@ -5916,7 +6080,7 @@ INSERT OR IGNORE INTO fws_mst_r.mst_task_templates (task_template_id, category_n
 ('T0015', '現地対応', '現地対応(作業)', 40);
 
 -- 初期マスタデータ投入（交換パーツマスタ）
-INSERT OR IGNORE INTO fws_mst_r.mst_parts (part_id, part_name, sort_order) VALUES
+INSERT OR IGNORE INTO fws_master_r.master_parts (part_id, part_name, sort_order) VALUES
 ('P0001', '本体（シャーシ）', 10),
 ('P0002', '電源ユニット (PSU)', 20),
 ('P0003', 'ファンユニット (FAN)', 30),
@@ -5928,7 +6092,7 @@ INSERT OR IGNORE INTO fws_mst_r.mst_parts (part_id, part_name, sort_order) VALUE
 ('P0009', 'コンソールケーブル', 90);
 
 -- 初期マスタデータ投入（R指定予備品マスタ）
-INSERT OR IGNORE INTO fws_mst_r.mst_r_spares (rm_number, model_name, item_name, description, sort_order) VALUES
+INSERT OR IGNORE INTO fws_master_r.master_r_spares (rm_number, model_name, item_name, description, sort_order) VALUES
 ('RM-0001', 'RTX1210', 'YAMAHA RTX1210 本体', 'YAMAHA RTX1210 本体（R指定予備品）', 10),
 ('RM-0002', 'RTX1220', 'YAMAHA RTX1220 本体', 'YAMAHA RTX1220 本体（R指定予備品）', 20),
 ('RM-0003', 'Catalyst 2960', 'Cisco Catalyst 2960 スイッチ', 'Cisco Catalyst 2960 スイッチ（R指定予備品）', 30),
@@ -5939,200 +6103,233 @@ INSERT OR IGNORE INTO fws_mst_r.mst_r_spares (rm_number, model_name, item_name, 
 ('RM-1002', 'RTX1220', '互換ルータ本体 (RTX1220)', 'RTX1210/1220 後継代替互換機（R指定）', 80),
 ('RM-1002', 'RTX1210', '互換ルータ本体 (RTX1210)', 'RTX1210/1220 互換設定済み予備機（R指定）', 81);
 
+-- 初期マスタデータ投入（共通ツールマスタ）
+INSERT OR IGNORE INTO fws_master_common.master_tools (
+    tool_id, start_date, end_date, tool_code, tool_name, description
+) VALUES
+('T0000', '2026-01-01', '9999-12-31', 'fws_common', '全アプリ共通', '全アプリケーション共通マスタ'),
+('T0003', '2026-01-01', '9999-12-31', 'fws_chat_template', 'FWS チャットテンプレート作成ツール', '運用手順・チャット報告テンプレート作成支援ツール');
+
 -- 初期マスタデータ投入（共通メッセージ・語句マスタ）
-INSERT OR REPLACE INTO fws_mst_common.mst_messages (message_id, message_text, description) VALUES
-('I001', '待機中', '待機中ステータスメッセージ'),
-('I002', '{0}を起動しました。', '外部ツール起動完了メッセージ'),
-('I003', '{0} [{1}] を{2}しました。', '対象付き操作完了メッセージ（保存・削除・時系列追加・作業完了）'),
-('I004', '{0} [{1}] の完了を解除しました。', 'タスク作業完了解除メッセージ'),
-('I005', 'ロックを解除し、入力内容をクリアしました。', 'ロック解除・クリア完了メッセージ'),
-('I007', '{0}を [{1}] に切り替えました。', '設定切替完了メッセージ'),
-('I008', '該当する候補を絞り込みました。', 'チケット候補絞り込み完了メッセージ'),
-('I009', '{0}を更新しました。', '更新完了メッセージ'),
-('I010', '{0} [{1}] を読み込みました。', '対象読み込み完了メッセージ'),
-('W001', '{0}は必須入力です。', '必須入力チェック警告メッセージ'),
-('W002', '{0}は必須入力です（特定されていません）。', '必須入力（未特定）警告メッセージ'),
-('W003', '{0}が確定・ロックされていません。', '未確定・未ロック警告メッセージ'),
-('W004', '{0}が確定・ロックされていません。先に{0}を確定または{1}してください。', '未確定・未ロック（事前保存促し）警告メッセージ'),
-('W005', '条件に一致するチケット情報は存在しません。', '検索条件不一致メッセージ'),
-('W006', '{0} [{1}] は存在しません。', '対象未存在メッセージ'),
-('W007', ('{0} [{1}] を{2}しますか？' || CHAR(10) || '（県域: {3} / ビル名: {4}）'), 'チケット削除確認ダイアログ本文'),
-('E001', 'WinMergeの実行ファイルが見つかりません。設定タブのパスを確認してください。', 'WinMerge未検出エラーメッセージ'),
-('E002', '比較対象となる保存済みデータがデータベースに存在しません。', '比較対象DBレコード未存在エラーメッセージ'),
-('E003', 'フォントサイズには {0}〜{1} の正の整数値を入力してください。', '不正フォントサイズ入力エラーメッセージ'),
-('P001', 'チケット', '埋め込み語句: チケット'),
-('P002', 'タスク', '埋め込み語句: タスク'),
-('P003', 'チケット番号・県域・ビル名', '埋め込み語句: チケット複合キー3項目'),
-('P004', '保存', '埋め込み語句: 保存'),
-('P005', '更新', '埋め込み語句: 更新'),
-('P006', '削除', '埋め込み語句: 削除'),
-('P007', '時系列に追加', '埋め込み語句: 時系列に追加'),
-('P008', '作業完了に', '埋め込み語句: 作業完了に'),
-('P009', '削除確認', '埋め込み語句: 削除確認（ダイアログタイトル）'),
-('P010', 'WinMerge', '埋め込み語句: WinMerge'),
-('P011', 'カラーモード', '埋め込み語句: カラーモード'),
-('P012', 'ダークモード', '埋め込み語句: ダークモード'),
-('P013', 'ライトモード', '埋め込み語句: ライトモード'),
-('P014', '時系列カードの並び順', '埋め込み語句: 時系列カードの並び順');
+INSERT OR IGNORE INTO fws_master_common.master_messages (
+    tool_id, message_id, start_date, end_date, message_text, description
+) VALUES
+('T0003', 'I001', '2026-01-01', '9999-12-31', '待機中', '待機中ステータスメッセージ'),
+('T0003', 'I002', '2026-01-01', '9999-12-31', '{0}を起動しました。', '外部ツール起動完了メッセージ'),
+('T0003', 'I003', '2026-01-01', '9999-12-31', '{0} [{1}] を{2}しました。', '対象付き操作完了メッセージ（保存・削除・時系列追加・作業完了）'),
+('T0003', 'I004', '2026-01-01', '9999-12-31', '{0} [{1}] の完了を解除しました。', 'タスク作業完了解除メッセージ'),
+('T0003', 'I005', '2026-01-01', '9999-12-31', 'ロックを解除し、入力内容をクリアしました。', 'ロック解除・クリア完了メッセージ'),
+('T0003', 'I007', '2026-01-01', '9999-12-31', '{0}を [{1}] に切り替えました。', '設定切替完了メッセージ'),
+('T0003', 'I008', '2026-01-01', '9999-12-31', '該当する候補を絞り込みました。', 'チケット候補絞り込み完了メッセージ'),
+('T0003', 'I009', '2026-01-01', '9999-12-31', '{0}を更新しました。', '更新完了メッセージ'),
+('T0003', 'I010', '2026-01-01', '9999-12-31', '{0} [{1}] を読み込みました。', '対象読み込み完了メッセージ'),
+('T0003', 'W001', '2026-01-01', '9999-12-31', '{0}は必須入力です。', '必須入力チェック警告メッセージ'),
+('T0003', 'W002', '2026-01-01', '9999-12-31', '{0}は必須入力です（特定されていません）。', '必須入力（未特定）警告メッセージ'),
+('T0003', 'W003', '2026-01-01', '9999-12-31', '{0}が確定・ロックされていません。', '未確定・未ロック警告メッセージ'),
+('T0003', 'W004', '2026-01-01', '9999-12-31', '{0}が確定・ロックされていません。先に{0}を確定または{1}してください。', '未確定・未ロック（事前保存促し）警告メッセージ'),
+('T0003', 'W005', '2026-01-01', '9999-12-31', '条件に一致するチケット情報は存在しません。', '検索条件不一致メッセージ'),
+('T0003', 'W006', '2026-01-01', '9999-12-31', '{0} [{1}] は存在しません。', '対象未存在メッセージ'),
+('T0003', 'W007', '2026-01-01', '9999-12-31', '{0} [{1}] を{2}しますか？\n（県域: {3} / ビル名: {4}）', 'チケット削除確認ダイアログ本文'),
+('T0003', 'E001', '2026-01-01', '9999-12-31', 'WinMergeの実行ファイルが見つかりません。設定タブのパスを確認してください。', 'WinMerge未検出エラーメッセージ'),
+('T0003', 'E002', '2026-01-01', '9999-12-31', '比較対象となる保存済みデータがデータベースに存在しません。', '比較対象DBレコード未存在エラーメッセージ'),
+('T0003', 'E003', '2026-01-01', '9999-12-31', 'フォントサイズには {0}〜{1} の正の整数値を入力してください。', '不正フォントサイズ入力エラーメッセージ'),
+('T0003', 'P001', '2026-01-01', '9999-12-31', 'チケット', '埋め込み語句: チケット'),
+('T0003', 'P002', '2026-01-01', '9999-12-31', 'タスク', '埋め込み語句: タスク'),
+('T0003', 'P003', '2026-01-01', '9999-12-31', 'チケット番号・県域・ビル名', '埋め込み語句: チケット複合キー3項目'),
+('T0003', 'P004', '2026-01-01', '9999-12-31', '保存', '埋め込み語句: 保存'),
+('T0003', 'P005', '2026-01-01', '9999-12-31', '更新', '埋め込み語句: 更新'),
+('T0003', 'P006', '2026-01-01', '9999-12-31', '削除', '埋め込み語句: 削除'),
+('T0003', 'P007', '2026-01-01', '9999-12-31', '時系列に追加', '埋め込み語句: 時系列に追加'),
+('T0003', 'P008', '2026-01-01', '9999-12-31', '作業完了に', '埋め込み語句: 作業完了に'),
+('T0003', 'P009', '2026-01-01', '9999-12-31', '削除確認', '埋め込み語句: 削除確認（ダイアログタイトル）'),
+('T0003', 'P010', '2026-01-01', '9999-12-31', 'WinMerge', '埋め込み語句: WinMerge'),
+('T0003', 'P011', '2026-01-01', '9999-12-31', 'カラーモード', '埋め込み語句: カラーモード'),
+('T0003', 'P012', '2026-01-01', '9999-12-31', 'ダークモード', '埋め込み語句: ダークモード'),
+('T0003', 'P013', '2026-01-01', '9999-12-31', 'ライトモード', '埋め込み語句: ライトモード'),
+('T0003', 'P014', '2026-01-01', '9999-12-31', '時系列カードの並び順', '埋め込み語句: 時系列カードの並び順');
+
+-- 初期マスタデータ投入（共通固定値マスタ）
+INSERT OR IGNORE INTO fws_master_common.master_code_value (
+    tool_id, code_group_id, code_id, start_date, end_date, display_order, value_type, value_text, value_display_text, description
+) VALUES
+('T0000', 'APP_FONT', 'FONT_NAME', '2026-01-01', '9999-12-31', 1, 'str', 'Meiryo UI', '標準フォント名', '共通UI標準フォント名'),
+('T0000', 'APP_FONT', 'FONT_SIZE', '2026-01-01', '9999-12-31', 2, 'int', '9', '標準フォントサイズ', '共通UI標準フォントサイズ'),
+('T0000', 'APP_FONT', 'MIN_FONT_SIZE', '2026-01-01', '9999-12-31', 3, 'int', '6', '最小フォントサイズ', '共通UIフォントサイズ下限'),
+('T0000', 'APP_FONT', 'MAX_FONT_SIZE', '2026-01-01', '9999-12-31', 4, 'int', '32', '最大フォントサイズ', '共通UIフォントサイズ上限'),
+('T0003', 'UI_SETTINGS', 'DEFAULT_MAIN_GEOMETRY', '2026-01-01', '9999-12-31', 1, 'str', '780x480', 'デフォルト画面サイズ', 'メイン画面デフォルトジオメトリ'),
+('T0003', 'APP_SETTINGS', 'TICKET_URL_TEMPLATE', '2026-01-01', '9999-12-31', 1, 'str', 'https://example.com/tickets/{ticket_number}', '', 'チケット番号埋め込み用URLテンプレート'),
+('T0003', 'APP_SETTINGS', 'ONSITE_BEHAVIOR_NOTICE_URL', '2026-01-01', '9999-12-31', 2, 'str', 'https://example.com/onsite_behavior_notice', '', '現地対応行動注意事項参照URL'),
+('T0003', 'APP_SETTINGS', 'WORK_FOLDER_ROOT_PATH', '2026-01-01', '9999-12-31', 3, 'str', 'C:\\Users\\bell\\FugashiWorkShop\\tools\\develop\\fws_develop_python\\fws_python3_13\\fws_apps\\tkinter\\fws_chat_template\\BehaviorVerification\\work_folders', '', '作業フォルダ検索起点パス'),
+('T0003', 'APP_SETTINGS', 'MANUAL_FOLDER_ROOT_PATH', '2026-01-01', '9999-12-31', 4, 'str', 'C:\\Users\\bell\\FugashiWorkShop\\tools\\develop\\fws_develop_python\\fws_python3_13\\fws_apps\\tkinter\\fws_chat_template\\BehaviorVerification\\manuals', '', '手順書フォルダ検索起点パス'),
+('T0003', 'APP_SETTINGS', 'CHECKSHEET_FOLDER_ROOT_PATH', '2026-01-01', '9999-12-31', 5, 'str', 'C:\\Users\\bell\\FugashiWorkShop\\tools\\develop\\fws_develop_python\\fws_python3_13\\fws_apps\\tkinter\\fws_chat_template\\BehaviorVerification\\checksheets', '', 'チェックシートフォルダ検索起点パス'),
+('T0003', 'APP_SETTINGS', 'DEVICE_NOTES_FOLDER_ROOT_PATH', '2026-01-01', '9999-12-31', 6, 'str', 'C:\\Users\\bell\\FugashiWorkShop\\tools\\develop\\fws_develop_python\\fws_python3_13\\fws_apps\\tkinter\\fws_chat_template\\BehaviorVerification\\device_notes', '', '機種注意事項画像フォルダ検索起点パス'),
+('T0003', 'APP_SETTINGS', 'DEFAULT_WINMERGE_PATH', '2026-01-01', '9999-12-31', 7, 'str', 'C:\\Program Files\\WinMerge\\WinMergeU.exe', '', '64bit WinMergeデフォルトパス'),
+('T0003', 'APP_SETTINGS', 'DEFAULT_WINMERGE_PATH_X86', '2026-01-01', '9999-12-31', 8, 'str', 'C:\\Program Files (x86)\\WinMerge\\WinMergeU.exe', '', '32bit WinMergeデフォルトパス'),
+('T0003', 'DEVICE_NOTE_IMAGE_EXTENSIONS', 'EXT_01', '2026-01-01', '9999-12-31', 1, 'str', '.png', 'PNG画像', '機種注意事項画像対応拡張子: PNG'),
+('T0003', 'DEVICE_NOTE_IMAGE_EXTENSIONS', 'EXT_02', '2026-01-01', '9999-12-31', 2, 'str', '.gif', 'GIF画像', '機種注意事項画像対応拡張子: GIF'),
+('T0003', 'DEVICE_NOTE_IMAGE_EXTENSIONS', 'EXT_03', '2026-01-01', '9999-12-31', 3, 'str', '.ppm', 'PPM画像', '機種注意事項画像対応拡張子: PPM'),
+('T0003', 'DEVICE_NOTE_IMAGE_EXTENSIONS', 'EXT_04', '2026-01-01', '9999-12-31', 4, 'str', '.pgm', 'PGM画像', '機種注意事項画像対応拡張子: PGM');
 
 -- 初期マスタデータ投入（画面定数・表示文言マスタ）
-INSERT OR REPLACE INTO code_const (code, const, description) VALUES
-('C0000_001', 'スキップする。', '共通 セクションスキップチェックラベル'),
-('C0000_002', '未定義のタスクテンプレートです', '共通 未定義テンプレート案内ラベル'),
-('C0000_003', '未定義のタスクテンプレートです ({task_template_id})', '共通 ID付き未定義テンプレート案内ラベル'),
-('T0006_001', '手配開始報告', 'T0006 手配開始報告セクション見出し'),
-('T0006_002', '手配開始報告実施した。', 'T0006 手配開始報告完了チェックラベル'),
-('T0006_003', '[時刻] NOC ⇒ R\n・手配開始報告実施', 'T0006 手配開始報告完了メモテンプレート'),
-('T0006_004', '手配開始報告実施', 'T0006 手配開始報告テーブル 項目名'),
-('T0006_005', '手配開始いたします', 'T0006 手配開始報告テーブル 内容定型文'),
-('T0006_006', '次のアクション指示', 'T0006 次のアクション指示セクション見出し'),
-('T0006_007', '故障票に次のアクションを転記した。', 'T0006 次のアクション指示完了チェックラベル'),
-('T0006_008', '■次のアクション\n・', 'T0006 次のアクション指示 初期テンプレート'),
-('T0006_009', '手順書確認', 'T0006 手順書確認セクション見出し'),
-('T0006_010', '手順書確認を実施した', 'T0006 手順書確認完了チェックラベル'),
-('T0006_011', '[時刻] 手順書確認実施\n----------------------\n{manual_check_text}\n----------------------', 'T0006 手順書確認完了メモテンプレート'),
-('T0006_012', '手順書確認', 'T0006 手順書確認テーブル 項目名'),
-('T0006_013', '本件で利用する手順書は以下で相違無いでしょうか。\n「{manual_files}」', 'T0006 手順書確認 初期テンプレート'),
-('T0006_014', '次のアクション', 'T0006 次のアクション指示テーブル 項目名'),
-('T0007_001', '保守員報告内容', 'T0007 保守員報告セクション見出し'),
-('T0007_002', '保守員報告を完了した。', 'T0007 保守員報告完了チェックラベル'),
-('T0007_003', '[時刻] オンサイト報告実施\n----------------------\n{report_text}\n----------------------', 'T0007 保守員報告完了メモテンプレート'),
-('T0007_004', '確認事項', 'T0007 保守員報告テーブル 確認事項項目名'),
-('T0007_005', '作業ビルはDC？', 'T0007 作業ビルはDC？チェックラベル'),
-('T0007_006', '報告内容', 'T0007 保守員報告テーブル 報告内容項目名'),
-('T0007_007', '【保守員情報共有】', 'T0007 保守員報告文 冒頭見出し'),
-('T0007_008', '添付ファイル参照願う', 'T0007 保守員報告文 DCビル時案内文言'),
-('T0007_009', '所属:{affiliation_name}', 'T0007 保守員報告文 所属行テンプレート'),
-('T0007_010', '氏名:{engineer_name}({furigana})', 'T0007 保守員報告文 氏名行テンプレート'),
-('T0007_011', '電話:{phone_number}', 'T0007 保守員報告文 電話行テンプレート'),
-('T0007_012', '到着予定日時:{scheduled_arrival_at}', 'T0007 保守員報告文 到着予定日時行テンプレート'),
-('T0014_001', '事前ブリーフィング', 'T0014 事前ブリーフィングセクション見出し'),
-('T0014_002', '事前ブリーフィングを完了した。', 'T0014 事前ブリーフィング完了チェックラベル'),
-('T0014_003', '[時刻] 確認者:{confirmer}\n{briefing_confirm_text}', 'T0014 事前ブリーフィング完了メモテンプレート'),
-('T0014_004', '確認者', 'T0014 確認者項目名'),
-('T0014_005', '・ブリーフィング内容確認', 'T0014 ブリーフィング内容確認見出し'),
-('T0014_007', '・確認者', 'T0014 確認者グリッド見出し'),
-('T0014_008', '・ブリーフィング明細', 'T0014 ブリーフィング明細グリッド見出し'),
-('T0014_009', '確認内容', 'T0014 確認内容項目名'),
-('T0013_001', '入局連絡', 'T0013 入局連絡セクション見出し'),
-('T0013_002', '入局連絡報告を完了した。', 'T0013 入局連絡完了チェックラベル'),
-('T0013_003', '[時刻] 入局完了', 'T0013 入局連絡完了メモテンプレート'),
-('T0013_004', '宿舎前到着した？', 'T0013 宿舎前到着チェックラベル'),
-('T0013_005', '入局した？', 'T0013 入局完了チェックラベル'),
-('T0013_007', '【宿舎前到着/入局完了】\n{building_name}に入局しました。', 'T0013 入局連絡報告文（宿舎前到着かつ入局完了）'),
-('T0013_008', '【宿舎前到着】\n{building_name}の宿舎前に到着しました。', 'T0013 入局連絡報告文（宿舎前到着のみ）'),
-('T0013_009', '【入局完了】\n{building_name}に入局しました。', 'T0013 入局連絡報告文（入局完了のみ）'),
-('T0013_010', '事前打ち合わせ', 'T0013 事前打ち合わせセクション見出し'),
-('T0013_011', '事前打ち合わせを完了した。', 'T0013 事前打ち合わせ完了チェックラベル'),
-('T0013_012', '入局者の変更は無し？', 'T0013 入局者変更無しチェックラベル'),
-('T0013_013', '今日の工程の確認をした？', 'T0013 当日工程確認チェックラベル'),
-('T0013_014', 'マーキング/マスキングは完了している？', 'T0013 マーキング・マスキング完了チェックラベル'),
-('T0013_015', '・行動注意事項確認', 'T0013 行動注意事項確認見出し'),
-('T0013_016', 'N:', 'T0013 行動注意事項 N欄ラベル'),
-('T0013_017', 'O:', 'T0013 行動注意事項 O欄ラベル'),
-('T0013_018', '行動注意事項の共有を完了した。', 'T0013 行動注意事項共有完了チェックラベル'),
-('T0013_019', '・機種注意事項', 'T0013 機種注意事項見出し'),
-('T0013_020', '注意事項無し', 'T0013 機種注意事項なし案内ラベル'),
-('T0013_021', '機種注意事項の確認を完了した。', 'T0013 機種注意事項確認完了チェックラベル'),
-('T0013_022', '事前準備', 'T0013 事前準備セクション見出し'),
-('T0013_023', '事前準備報告を完了した', 'T0013 事前準備報告完了チェックラベル'),
-('T0013_024', '[時刻] 事前準備完了', 'T0013 事前準備完了メモテンプレート'),
-('T0013_025', '事前LED確認が必要？', 'T0013 事前LED確認要否チェックラベル'),
-('T0013_026', '・現行機確認', 'T0013 現行機確認見出し'),
-('T0013_027', '現行機確認内容生成', 'T0013 現行機確認内容生成ボタンラベル'),
-('T0013_029', '・LED確認', 'T0013 LED確認見出し'),
-('T0013_030', 'LED確認箇所生成', 'T0013 LED確認箇所生成ボタンラベル'),
-('T0013_032', '事前準備を報告します。引き続きLEDの確認を実施します。', 'T0013 事前準備報告冒頭文（LED確認あり）'),
-('T0013_033', '事前準備を報告します。', 'T0013 事前準備報告冒頭文（LED確認なし）'),
-('T0013_034', '・現行機確認結果', 'T0013 事前準備報告 現行機確認結果見出し'),
-('T0013_035', 'ラック:', 'T0013 事前準備報告 ラック見出し'),
-('T0013_036', 'ホスト名:', 'T0013 事前準備報告 ホスト名見出し'),
-('T0013_037', '筐体シリアル:', 'T0013 事前準備報告 筐体シリアル見出し'),
-('T0013_038', 'パーツシリアル:', 'T0013 事前準備報告 パーツシリアル見出し'),
-('T0013_039', 'パーツ', 'T0013 事前準備報告 パーツ名未設定時フォールバック'),
-('T0013_040', '・予備機確認結果', 'T0013 事前準備報告 予備機確認結果見出し'),
-('T0013_041', '背番号:', 'T0013 事前準備報告 予備機背番号見出し'),
-('T0013_042', 'シリアル', 'T0013 事前準備報告 予備機シリアル見出し'),
-('T0013_043', 'ホスト:', 'T0013 LED情報報告 ホスト見出し'),
-('T0013_044', 'LED状態', 'T0013 LED情報報告 LED状態見出し'),
-('T0013_045', '・予備機確認', 'T0013 予備機確認グリッド見出し'),
-('T0013_046', 'チェックシート:', 'T0013 LED確認箇所 チェックシート見出しラベル'),
-('T0013_047', 'チェックシートフォルダの選択', 'T0013 チェックシートフォルダ複数候補ダイアログタイトル'),
-('T0013_048', '該当するチェックシートフォルダが複数見つかりました。\nエクスプローラーで開くフォルダを選択してください。', 'T0013 チェックシートフォルダ複数候補ダイアログ本文'),
-('T0013_049', '宿舎前到着', 'T0013 宿舎前到着項目名'),
-('T0013_050', '入局', 'T0013 入局項目名'),
-('T0013_051', '報告内容', 'T0013 報告内容項目名'),
-('T0013_052', '入局者変更', 'T0013 事前打ち合わせ 入局者変更項目名'),
-('T0013_053', '工程確認', 'T0013 事前打ち合わせ 工程確認項目名'),
-('T0013_054', 'マーキング', 'T0013 事前打ち合わせ マーキング項目名'),
-('T0013_055', '参照URL', 'T0013 事前打ち合わせ 参照URL項目名'),
-('T0013_056', '共有完了', 'T0013 事前打ち合わせ 共有完了項目名'),
-('T0013_057', '注意事項', 'T0013 事前打ち合わせ 機種注意事項画像項目名'),
-('T0013_058', '確認完了', 'T0013 事前打ち合わせ 機種注意事項確認完了項目名'),
-('T0013_059', '事前LED確認', 'T0013 事前準備 事前LED確認項目名'),
-('T0013_060', '現行機確認', 'T0013 事前準備 現行機確認取込項目名'),
-('T0013_061', '対象機器報告', 'T0013 事前準備 対象機器報告項目名'),
-('T0013_062', 'LED確認箇所', 'T0013 事前準備 LED確認箇所取込項目名'),
-('T0013_063', 'LED情報報告', 'T0013 事前準備 LED情報報告項目名'),
-('T0013_064', '・入局報告', 'T0013 入局連絡フォーム見出し'),
-('T0013_065', '・基本確認', 'T0013 事前打ち合わせ 基本確認フォーム見出し'),
-('T0013_066', '・事前LED確認', 'T0013 事前準備 事前LED確認要否フォーム見出し'),
-('T0013_067', '・交換予定パーツ', 'T0013 事前準備 交換予定パーツ子グリッド見出し'),
-('T0013_068', '・LED確認明細', 'T0013 事前準備 LED確認明細子グリッド見出し'),
-('T0015_001', '作業開始', 'T0015 作業開始セクション見出し'),
-('T0015_002', '全行程の作業完了を報告した。', 'T0015 全行程完了チェックラベル'),
-('T0015_004', '作業 #', 'T0015 作業工程ブロックタイトル接頭辞'),
-('T0015_005', '通常作業', 'T0015 作業種別選択肢（通常作業）'),
-('T0015_006', '工程外作業', 'T0015 作業種別選択肢（工程外作業）'),
-('T0015_007', 'ヒューズ', 'T0015 抜去対象種別名（ヒューズ）'),
-('T0015_008', '電源ケーブル', 'T0015 抜去対象種別名（電源ケーブル）'),
-('T0015_009', '通信ケーブル', 'T0015 抜去対象種別名（通信ケーブル）'),
-('T0015_010', '・作業種類選択', 'T0015 作業種類選択見出し'),
-('T0015_011', '・作業内容入力', 'T0015 作業内容入力見出し'),
-('T0015_012', '作業枝番が存在する？', 'T0015 作業枝番有無チェックラベル'),
-('T0015_013', '{item_label}抜去が必要？', 'T0015 抜去要否チェックラベルテンプレート'),
-('T0015_014', '{item_label}の読み合わせ完了\n抜去作業に移ります。', 'T0015 抜去開始報告初期テンプレート'),
-('T0015_015', '{item_label}抜去作業開始報告を完了した。', 'T0015 抜去作業開始報告完了チェックラベルテンプレート'),
-('T0015_016', 'パーツ交換が必要？', 'T0015 パーツ交換要否チェックラベル'),
-('T0015_017', '・作業内容確認', 'T0015 作業内容確認見出し'),
-('T0015_019', '作業内容確認を完了した。', 'T0015 作業内容確認完了チェックラベル'),
-('T0015_020', '・作業開始報告', 'T0015 作業開始報告見出し'),
-('T0015_021', '作業開始報告を完了した。', 'T0015 作業開始報告完了チェックラベル'),
-('T0015_022', '[時刻] {work_content_input}の開始報告実施', 'T0015 作業開始報告完了メモテンプレート'),
-('T0015_023', '・作業完了報告', 'T0015 作業完了報告見出し'),
-('T0015_024', '作業完了報告を完了した。', 'T0015 作業完了報告完了チェックラベル'),
-('T0015_025', '[時刻] {work_content_input}の完了報告実施', 'T0015 作業完了報告完了メモテンプレート'),
-('T0015_026', '【作業内容確認】', 'T0015 作業内容確認報告見出し'),
-('T0015_027', '【作業開始報告】', 'T0015 作業開始報告見出し'),
-('T0015_028', 'を開始します。', 'T0015 作業開始・内容確認報告末尾文言'),
-('T0015_029', '以下枝番作業を順次実施していきます。', 'T0015 作業開始・内容確認報告 枝番案内文言'),
-('T0015_030', '【作業完了報告】', 'T0015 作業完了報告見出し'),
-('T0015_031', 'を完了しました。', 'T0015 作業完了報告末尾文言'),
-('T0015_032', '以下枝番作業を順次実施しました。', 'T0015 作業完了報告 枝番案内文言'),
-('T0015_033', '以下、交換したパーツ情報の報告です。', 'T0015 作業完了報告 交換パーツ冒頭案内文言'),
-('T0015_034', '・予備品:{spare_rm}:{spare_model}:{spare_serial}(現在搭載品)\n・抜去品:不明:{removed_model}:{removed_serial}(現在搭載品)\n\n抜去品の型番または品名:{removed_model}なので、{assumed_rm}かと想定します。ご確認をお願いします。', 'T0015 作業完了報告 交換パーツ明細テンプレート'),
-('T0015_035', '作業完了', 'T0015 作業完了セクション見出し'),
-('T0015_036', '退局報告を完了した。', 'T0015 退局報告完了チェックラベル'),
-('T0015_037', '[時刻] 退局完了', 'T0015 退局完了メモテンプレート'),
-('T0015_038', '対応結果受領内容', 'T0015 対応結果受領内容項目名'),
-('T0015_039', '退局指示報告', 'T0015 退局指示報告項目名'),
-('T0015_040', '退局しました。', 'T0015 退局指示報告初期文言'),
-('T0015_043', '・抜去品情報', 'T0015 交換パーツ 抜去品情報見出し'),
-('T0015_049', '作業種別', 'T0015 作業種別項目名'),
-('T0015_050', '作業内容', 'T0015 作業内容項目名'),
-('T0015_051', '作業枝番', 'T0015 作業枝番有無項目名'),
-('T0015_052', '枝番詳細', 'T0015 作業枝番詳細項目名'),
-('T0015_054', '報告内容', 'T0015 報告内容項目名'),
-('T0015_055', '完了確認', 'T0015 完了確認項目名'),
-('T0015_056', '完了報告', 'T0015 完了報告項目名'),
-('T0015_057', '・{item_label}抜去作業', 'T0015 抜去作業開始報告グリッド見出しテンプレート'),
-('T0015_058', '・交換パーツ', 'T0015 交換パーツグリッド見出し'),
-('T0015_059', '・退局報告', 'T0015 作業完了フォーム見出し'),
-('T0015_061', '現地最終工程の登録？', 'T0015 現地最終工程完了チェックラベル'),
-('T0015_062', '【現地最終作業完了】', 'T0015 現地最終作業完了見出し'),
-('T0015_063', '対応結果', 'T0015 対応結果項目名'),
-('T0015_064', 'チケット番号:{ticket_number}\n県域:{prefecture}\nビル名:{building_name}\n対応結果:{result_summary}', 'T0015 退局完了先頭メモテンプレート'),
-('T0015_065', '確認事項', 'T0015 確認事項項目名');
+INSERT OR IGNORE INTO fws_master_common.master_code_value (
+    tool_id, code_group_id, code_id, start_date, end_date, display_order, value_type, value_text, value_display_text, description
+) VALUES
+('T0003', 'CODE_CONST', 'C0000_001', '2026-01-01', '9999-12-31', 1, 'str', 'スキップする。', '', '共通 セクションスキップチェックラベル'),
+('T0003', 'CODE_CONST', 'C0000_002', '2026-01-01', '9999-12-31', 2, 'str', '未定義のタスクテンプレートです', '', '共通 未定義テンプレート案内ラベル'),
+('T0003', 'CODE_CONST', 'C0000_003', '2026-01-01', '9999-12-31', 3, 'str', '未定義のタスクテンプレートです ({task_template_id})', '', '共通 ID付き未定義テンプレート案内ラベル'),
+('T0003', 'CODE_CONST', 'T0006_001', '2026-01-01', '9999-12-31', 4, 'str', '手配開始報告', '', 'T0006 手配開始報告セクション見出し'),
+('T0003', 'CODE_CONST', 'T0006_002', '2026-01-01', '9999-12-31', 5, 'str', '手配開始報告実施した。', '', 'T0006 手配開始報告完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0006_003', '2026-01-01', '9999-12-31', 6, 'str', '[時刻] NOC ⇒ R\n・手配開始報告実施', '', 'T0006 手配開始報告完了メモテンプレート'),
+('T0003', 'CODE_CONST', 'T0006_004', '2026-01-01', '9999-12-31', 7, 'str', '手配開始報告実施', '', 'T0006 手配開始報告テーブル 項目名'),
+('T0003', 'CODE_CONST', 'T0006_005', '2026-01-01', '9999-12-31', 8, 'str', '手配開始いたします', '', 'T0006 手配開始報告テーブル 内容定型文'),
+('T0003', 'CODE_CONST', 'T0006_006', '2026-01-01', '9999-12-31', 9, 'str', '次のアクション指示', '', 'T0006 次のアクション指示セクション見出し'),
+('T0003', 'CODE_CONST', 'T0006_007', '2026-01-01', '9999-12-31', 10, 'str', '故障票に次のアクションを転記した。', '', 'T0006 次のアクション指示完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0006_008', '2026-01-01', '9999-12-31', 11, 'str', '■次のアクション\n・', '', 'T0006 次のアクション指示 初期テンプレート'),
+('T0003', 'CODE_CONST', 'T0006_009', '2026-01-01', '9999-12-31', 12, 'str', '手順書確認', '', 'T0006 手順書確認セクション見出し'),
+('T0003', 'CODE_CONST', 'T0006_010', '2026-01-01', '9999-12-31', 13, 'str', '手順書確認を実施した', '', 'T0006 手順書確認完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0006_011', '2026-01-01', '9999-12-31', 14, 'str', '[時刻] 手順書確認実施\n----------------------\n{manual_check_text}\n----------------------', '', 'T0006 手順書確認完了メモテンプレート'),
+('T0003', 'CODE_CONST', 'T0006_012', '2026-01-01', '9999-12-31', 15, 'str', '手順書確認', '', 'T0006 手順書確認テーブル 項目名'),
+('T0003', 'CODE_CONST', 'T0006_013', '2026-01-01', '9999-12-31', 16, 'str', '本件で利用する手順書は以下で相違無いでしょうか。\n「{manual_files}」', '', 'T0006 手順書確認 初期テンプレート'),
+('T0003', 'CODE_CONST', 'T0006_014', '2026-01-01', '9999-12-31', 17, 'str', '次のアクション', '', 'T0006 次のアクション指示テーブル 項目名'),
+('T0003', 'CODE_CONST', 'T0007_001', '2026-01-01', '9999-12-31', 18, 'str', '保守員報告内容', '', 'T0007 保守員報告セクション見出し'),
+('T0003', 'CODE_CONST', 'T0007_002', '2026-01-01', '9999-12-31', 19, 'str', '保守員報告を完了した。', '', 'T0007 保守員報告完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0007_003', '2026-01-01', '9999-12-31', 20, 'str', '[時刻] オンサイト報告実施\n----------------------\n{report_text}\n----------------------', '', 'T0007 保守員報告完了メモテンプレート'),
+('T0003', 'CODE_CONST', 'T0007_004', '2026-01-01', '9999-12-31', 21, 'str', '確認事項', '', 'T0007 保守員報告テーブル 確認事項項目名'),
+('T0003', 'CODE_CONST', 'T0007_005', '2026-01-01', '9999-12-31', 22, 'str', '作業ビルはDC？', '', 'T0007 作業ビルはDC？チェックラベル'),
+('T0003', 'CODE_CONST', 'T0007_006', '2026-01-01', '9999-12-31', 23, 'str', '報告内容', '', 'T0007 保守員報告テーブル 報告内容項目名'),
+('T0003', 'CODE_CONST', 'T0007_007', '2026-01-01', '9999-12-31', 24, 'str', '【保守員情報共有】', '', 'T0007 保守員報告文 冒頭見出し'),
+('T0003', 'CODE_CONST', 'T0007_008', '2026-01-01', '9999-12-31', 25, 'str', '添付ファイル参照願う', '', 'T0007 保守員報告文 DCビル時案内文言'),
+('T0003', 'CODE_CONST', 'T0007_009', '2026-01-01', '9999-12-31', 26, 'str', '所属:{affiliation_name}', '', 'T0007 保守員報告文 所属行テンプレート'),
+('T0003', 'CODE_CONST', 'T0007_010', '2026-01-01', '9999-12-31', 27, 'str', '氏名:{engineer_name}({furigana})', '', 'T0007 保守員報告文 氏名行テンプレート'),
+('T0003', 'CODE_CONST', 'T0007_011', '2026-01-01', '9999-12-31', 28, 'str', '電話:{phone_number}', '', 'T0007 保守員報告文 電話行テンプレート'),
+('T0003', 'CODE_CONST', 'T0007_012', '2026-01-01', '9999-12-31', 29, 'str', '到着予定日時:{scheduled_arrival_at}', '', 'T0007 保守員報告文 到着予定日時行テンプレート'),
+('T0003', 'CODE_CONST', 'T0014_001', '2026-01-01', '9999-12-31', 30, 'str', '事前ブリーフィング', '', 'T0014 事前ブリーフィングセクション見出し'),
+('T0003', 'CODE_CONST', 'T0014_002', '2026-01-01', '9999-12-31', 31, 'str', '事前ブリーフィングを完了した。', '', 'T0014 事前ブリーフィング完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0014_003', '2026-01-01', '9999-12-31', 32, 'str', '[時刻] 確認者:{confirmer}\n{briefing_confirm_text}', '', 'T0014 事前ブリーフィング完了メモテンプレート'),
+('T0003', 'CODE_CONST', 'T0014_004', '2026-01-01', '9999-12-31', 33, 'str', '確認者', '', 'T0014 確認者項目名'),
+('T0003', 'CODE_CONST', 'T0014_005', '2026-01-01', '9999-12-31', 34, 'str', '・ブリーフィング内容確認', '', 'T0014 ブリーフィング内容確認見出し'),
+('T0003', 'CODE_CONST', 'T0014_007', '2026-01-01', '9999-12-31', 35, 'str', '・確認者', '', 'T0014 確認者グリッド見出し'),
+('T0003', 'CODE_CONST', 'T0014_008', '2026-01-01', '9999-12-31', 36, 'str', '・ブリーフィング明細', '', 'T0014 ブリーフィング明細グリッド見出し'),
+('T0003', 'CODE_CONST', 'T0014_009', '2026-01-01', '9999-12-31', 37, 'str', '確認内容', '', 'T0014 確認内容項目名'),
+('T0003', 'CODE_CONST', 'T0013_001', '2026-01-01', '9999-12-31', 38, 'str', '入局連絡', '', 'T0013 入局連絡セクション見出し'),
+('T0003', 'CODE_CONST', 'T0013_002', '2026-01-01', '9999-12-31', 39, 'str', '入局連絡報告を完了した。', '', 'T0013 入局連絡完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0013_003', '2026-01-01', '9999-12-31', 40, 'str', '[時刻] 入局完了', '', 'T0013 入局連絡完了メモテンプレート'),
+('T0003', 'CODE_CONST', 'T0013_004', '2026-01-01', '9999-12-31', 41, 'str', '宿舎前到着した？', '', 'T0013 宿舎前到着チェックラベル'),
+('T0003', 'CODE_CONST', 'T0013_005', '2026-01-01', '9999-12-31', 42, 'str', '入局した？', '', 'T0013 入局完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0013_007', '2026-01-01', '9999-12-31', 43, 'str', '【宿舎前到着/入局完了】\n{building_name}に入局しました。', '', 'T0013 入局連絡報告文（宿舎前到着かつ入局完了）'),
+('T0003', 'CODE_CONST', 'T0013_008', '2026-01-01', '9999-12-31', 44, 'str', '【宿舎前到着】\n{building_name}の宿舎前に到着しました。', '', 'T0013 入局連絡報告文（宿舎前到着のみ）'),
+('T0003', 'CODE_CONST', 'T0013_009', '2026-01-01', '9999-12-31', 45, 'str', '【入局完了】\n{building_name}に入局しました。', '', 'T0013 入局連絡報告文（入局完了のみ）'),
+('T0003', 'CODE_CONST', 'T0013_010', '2026-01-01', '9999-12-31', 46, 'str', '事前打ち合わせ', '', 'T0013 事前打ち合わせセクション見出し'),
+('T0003', 'CODE_CONST', 'T0013_011', '2026-01-01', '9999-12-31', 47, 'str', '事前打ち合わせを完了した。', '', 'T0013 事前打ち合わせ完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0013_012', '2026-01-01', '9999-12-31', 48, 'str', '入局者の変更は無し？', '', 'T0013 入局者変更無しチェックラベル'),
+('T0003', 'CODE_CONST', 'T0013_013', '2026-01-01', '9999-12-31', 49, 'str', '今日の工程の確認をした？', '', 'T0013 当日工程確認チェックラベル'),
+('T0003', 'CODE_CONST', 'T0013_014', '2026-01-01', '9999-12-31', 50, 'str', 'マーキング/マスキングは完了している？', '', 'T0013 マーキング・マスキング完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0013_015', '2026-01-01', '9999-12-31', 51, 'str', '・行動注意事項確認', '', 'T0013 行動注意事項確認見出し'),
+('T0003', 'CODE_CONST', 'T0013_016', '2026-01-01', '9999-12-31', 52, 'str', 'N:', '', 'T0013 行動注意事項 N欄ラベル'),
+('T0003', 'CODE_CONST', 'T0013_017', '2026-01-01', '9999-12-31', 53, 'str', 'O:', '', 'T0013 行動注意事項 O欄ラベル'),
+('T0003', 'CODE_CONST', 'T0013_018', '2026-01-01', '9999-12-31', 54, 'str', '行動注意事項の共有を完了した。', '', 'T0013 行動注意事項共有完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0013_019', '2026-01-01', '9999-12-31', 55, 'str', '・機種注意事項', '', 'T0013 機種注意事項見出し'),
+('T0003', 'CODE_CONST', 'T0013_020', '2026-01-01', '9999-12-31', 56, 'str', '注意事項無し', '', 'T0013 機種注意事項なし案内ラベル'),
+('T0003', 'CODE_CONST', 'T0013_021', '2026-01-01', '9999-12-31', 57, 'str', '機種注意事項の確認を完了した。', '', 'T0013 機種注意事項確認完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0013_022', '2026-01-01', '9999-12-31', 58, 'str', '事前準備', '', 'T0013 事前準備セクション見出し'),
+('T0003', 'CODE_CONST', 'T0013_023', '2026-01-01', '9999-12-31', 59, 'str', '事前準備報告を完了した', '', 'T0013 事前準備報告完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0013_024', '2026-01-01', '9999-12-31', 60, 'str', '[時刻] 事前準備完了', '', 'T0013 事前準備完了メモテンプレート'),
+('T0003', 'CODE_CONST', 'T0013_025', '2026-01-01', '9999-12-31', 61, 'str', '事前LED確認が必要？', '', 'T0013 事前LED確認要否チェックラベル'),
+('T0003', 'CODE_CONST', 'T0013_026', '2026-01-01', '9999-12-31', 62, 'str', '・現行機確認', '', 'T0013 現行機確認見出し'),
+('T0003', 'CODE_CONST', 'T0013_027', '2026-01-01', '9999-12-31', 63, 'str', '現行機確認内容生成', '', 'T0013 現行機確認内容生成ボタンラベル'),
+('T0003', 'CODE_CONST', 'T0013_029', '2026-01-01', '9999-12-31', 64, 'str', '・LED確認', '', 'T0013 LED確認見出し'),
+('T0003', 'CODE_CONST', 'T0013_030', '2026-01-01', '9999-12-31', 65, 'str', 'LED確認箇所生成', '', 'T0013 LED確認箇所生成ボタンラベル'),
+('T0003', 'CODE_CONST', 'T0013_032', '2026-01-01', '9999-12-31', 66, 'str', '事前準備を報告します。引き続きLEDの確認を実施します。', '', 'T0013 事前準備報告冒頭文（LED確認あり）'),
+('T0003', 'CODE_CONST', 'T0013_033', '2026-01-01', '9999-12-31', 67, 'str', '事前準備を報告します。', '', 'T0013 事前準備報告冒頭文（LED確認なし）'),
+('T0003', 'CODE_CONST', 'T0013_034', '2026-01-01', '9999-12-31', 68, 'str', '・現行機確認結果', '', 'T0013 事前準備報告 現行機確認結果見出し'),
+('T0003', 'CODE_CONST', 'T0013_035', '2026-01-01', '9999-12-31', 69, 'str', 'ラック:', '', 'T0013 事前準備報告 ラック見出し'),
+('T0003', 'CODE_CONST', 'T0013_036', '2026-01-01', '9999-12-31', 70, 'str', 'ホスト名:', '', 'T0013 事前準備報告 ホスト名見出し'),
+('T0003', 'CODE_CONST', 'T0013_037', '2026-01-01', '9999-12-31', 71, 'str', '筐体シリアル:', '', 'T0013 事前準備報告 筐体シリアル見出し'),
+('T0003', 'CODE_CONST', 'T0013_038', '2026-01-01', '9999-12-31', 72, 'str', 'パーツシリアル:', '', 'T0013 事前準備報告 パーツシリアル見出し'),
+('T0003', 'CODE_CONST', 'T0013_039', '2026-01-01', '9999-12-31', 73, 'str', 'パーツ', '', 'T0013 事前準備報告 パーツ名未設定時フォールバック'),
+('T0003', 'CODE_CONST', 'T0013_040', '2026-01-01', '9999-12-31', 74, 'str', '・予備機確認結果', '', 'T0013 事前準備報告 予備機確認結果見出し'),
+('T0003', 'CODE_CONST', 'T0013_041', '2026-01-01', '9999-12-31', 75, 'str', '背番号:', '', 'T0013 事前準備報告 予備機背番号見出し'),
+('T0003', 'CODE_CONST', 'T0013_042', '2026-01-01', '9999-12-31', 76, 'str', 'シリアル', '', 'T0013 事前準備報告 予備機シリアル見出し'),
+('T0003', 'CODE_CONST', 'T0013_043', '2026-01-01', '9999-12-31', 77, 'str', 'ホスト:', '', 'T0013 LED情報報告 ホスト見出し'),
+('T0003', 'CODE_CONST', 'T0013_044', '2026-01-01', '9999-12-31', 78, 'str', 'LED状態', '', 'T0013 LED情報報告 LED状態見出し'),
+('T0003', 'CODE_CONST', 'T0013_045', '2026-01-01', '9999-12-31', 79, 'str', '・予備機確認', '', 'T0013 予備機確認グリッド見出し'),
+('T0003', 'CODE_CONST', 'T0013_046', '2026-01-01', '9999-12-31', 80, 'str', 'チェックシート:', '', 'T0013 LED確認箇所 チェックシート見出しラベル'),
+('T0003', 'CODE_CONST', 'T0013_047', '2026-01-01', '9999-12-31', 81, 'str', 'チェックシートフォルダの選択', '', 'T0013 チェックシートフォルダ複数候補ダイアログタイトル'),
+('T0003', 'CODE_CONST', 'T0013_048', '2026-01-01', '9999-12-31', 82, 'str', '該当するチェックシートフォルダが複数見つかりました。\nエクスプローラーで開くフォルダを選択してください。', '', 'T0013 チェックシートフォルダ複数候補ダイアログ本文'),
+('T0003', 'CODE_CONST', 'T0013_049', '2026-01-01', '9999-12-31', 83, 'str', '宿舎前到着', '', 'T0013 宿舎前到着項目名'),
+('T0003', 'CODE_CONST', 'T0013_050', '2026-01-01', '9999-12-31', 84, 'str', '入局', '', 'T0013 入局項目名'),
+('T0003', 'CODE_CONST', 'T0013_051', '2026-01-01', '9999-12-31', 85, 'str', '報告内容', '', 'T0013 報告内容項目名'),
+('T0003', 'CODE_CONST', 'T0013_052', '2026-01-01', '9999-12-31', 86, 'str', '入局者変更', '', 'T0013 事前打ち合わせ 入局者変更項目名'),
+('T0003', 'CODE_CONST', 'T0013_053', '2026-01-01', '9999-12-31', 87, 'str', '工程確認', '', 'T0013 事前打ち合わせ 工程確認項目名'),
+('T0003', 'CODE_CONST', 'T0013_054', '2026-01-01', '9999-12-31', 88, 'str', 'マーキング', '', 'T0013 事前打ち合わせ マーキング項目名'),
+('T0003', 'CODE_CONST', 'T0013_055', '2026-01-01', '9999-12-31', 89, 'str', '参照URL', '', 'T0013 事前打ち合わせ 参照URL項目名'),
+('T0003', 'CODE_CONST', 'T0013_056', '2026-01-01', '9999-12-31', 90, 'str', '共有完了', '', 'T0013 事前打ち合わせ 共有完了項目名'),
+('T0003', 'CODE_CONST', 'T0013_057', '2026-01-01', '9999-12-31', 91, 'str', '注意事項', '', 'T0013 事前打ち合わせ 機種注意事項画像項目名'),
+('T0003', 'CODE_CONST', 'T0013_058', '2026-01-01', '9999-12-31', 92, 'str', '確認完了', '', 'T0013 事前打ち合わせ 機種注意事項確認完了項目名'),
+('T0003', 'CODE_CONST', 'T0013_059', '2026-01-01', '9999-12-31', 93, 'str', '事前LED確認', '', 'T0013 事前準備 事前LED確認項目名'),
+('T0003', 'CODE_CONST', 'T0013_060', '2026-01-01', '9999-12-31', 94, 'str', '現行機確認', '', 'T0013 事前準備 現行機確認取込項目名'),
+('T0003', 'CODE_CONST', 'T0013_061', '2026-01-01', '9999-12-31', 95, 'str', '対象機器報告', '', 'T0013 事前準備 対象機器報告項目名'),
+('T0003', 'CODE_CONST', 'T0013_062', '2026-01-01', '9999-12-31', 96, 'str', 'LED確認箇所', '', 'T0013 事前準備 LED確認箇所取込項目名'),
+('T0003', 'CODE_CONST', 'T0013_063', '2026-01-01', '9999-12-31', 97, 'str', 'LED情報報告', '', 'T0013 事前準備 LED情報報告項目名'),
+('T0003', 'CODE_CONST', 'T0013_064', '2026-01-01', '9999-12-31', 98, 'str', '・入局報告', '', 'T0013 入局連絡フォーム見出し'),
+('T0003', 'CODE_CONST', 'T0013_065', '2026-01-01', '9999-12-31', 99, 'str', '・基本確認', '', 'T0013 事前打ち合わせ 基本確認フォーム見出し'),
+('T0003', 'CODE_CONST', 'T0013_066', '2026-01-01', '9999-12-31', 100, 'str', '・事前LED確認', '', 'T0013 事前準備 事前LED確認要否フォーム見出し'),
+('T0003', 'CODE_CONST', 'T0013_067', '2026-01-01', '9999-12-31', 101, 'str', '・交換予定パーツ', '', 'T0013 事前準備 交換予定パーツ子グリッド見出し'),
+('T0003', 'CODE_CONST', 'T0013_068', '2026-01-01', '9999-12-31', 102, 'str', '・LED確認明細', '', 'T0013 事前準備 LED確認明細子グリッド見出し'),
+('T0003', 'CODE_CONST', 'T0015_001', '2026-01-01', '9999-12-31', 103, 'str', '作業開始', '', 'T0015 作業開始セクション見出し'),
+('T0003', 'CODE_CONST', 'T0015_002', '2026-01-01', '9999-12-31', 104, 'str', '全行程の作業完了を報告した。', '', 'T0015 全行程完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0015_004', '2026-01-01', '9999-12-31', 105, 'str', '作業 #', '', 'T0015 作業工程ブロックタイトル接頭辞'),
+('T0003', 'CODE_CONST', 'T0015_005', '2026-01-01', '9999-12-31', 106, 'str', '通常作業', '', 'T0015 作業種別選択肢（通常作業）'),
+('T0003', 'CODE_CONST', 'T0015_006', '2026-01-01', '9999-12-31', 107, 'str', '工程外作業', '', 'T0015 作業種別選択肢（工程外作業）'),
+('T0003', 'CODE_CONST', 'T0015_007', '2026-01-01', '9999-12-31', 108, 'str', 'ヒューズ', '', 'T0015 抜去対象種別名（ヒューズ）'),
+('T0003', 'CODE_CONST', 'T0015_008', '2026-01-01', '9999-12-31', 109, 'str', '電源ケーブル', '', 'T0015 抜去対象種別名（電源ケーブル）'),
+('T0003', 'CODE_CONST', 'T0015_009', '2026-01-01', '9999-12-31', 110, 'str', '通信ケーブル', '', 'T0015 抜去対象種別名（通信ケーブル）'),
+('T0003', 'CODE_CONST', 'T0015_010', '2026-01-01', '9999-12-31', 111, 'str', '・作業種類選択', '', 'T0015 作業種類選択見出し'),
+('T0003', 'CODE_CONST', 'T0015_011', '2026-01-01', '9999-12-31', 112, 'str', '・作業内容入力', '', 'T0015 作業内容入力見出し'),
+('T0003', 'CODE_CONST', 'T0015_012', '2026-01-01', '9999-12-31', 113, 'str', '作業枝番が存在する？', '', 'T0015 作業枝番有無チェックラベル'),
+('T0003', 'CODE_CONST', 'T0015_013', '2026-01-01', '9999-12-31', 114, 'str', '{item_label}抜去が必要？', '', 'T0015 抜去要否チェックラベルテンプレート'),
+('T0003', 'CODE_CONST', 'T0015_014', '2026-01-01', '9999-12-31', 115, 'str', '{item_label}の読み合わせ完了\n抜去作業に移ります。', '', 'T0015 抜去開始報告初期テンプレート'),
+('T0003', 'CODE_CONST', 'T0015_015', '2026-01-01', '9999-12-31', 116, 'str', '{item_label}抜去作業開始報告を完了した。', '', 'T0015 抜去作業開始報告完了チェックラベルテンプレート'),
+('T0003', 'CODE_CONST', 'T0015_016', '2026-01-01', '9999-12-31', 117, 'str', 'パーツ交換が必要？', '', 'T0015 パーツ交換要否チェックラベル'),
+('T0003', 'CODE_CONST', 'T0015_017', '2026-01-01', '9999-12-31', 118, 'str', '・作業内容確認', '', 'T0015 作業内容確認見出し'),
+('T0003', 'CODE_CONST', 'T0015_019', '2026-01-01', '9999-12-31', 119, 'str', '作業内容確認を完了した。', '', 'T0015 作業内容確認完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0015_020', '2026-01-01', '9999-12-31', 120, 'str', '・作業開始報告', '', 'T0015 作業開始報告見出し'),
+('T0003', 'CODE_CONST', 'T0015_021', '2026-01-01', '9999-12-31', 121, 'str', '作業開始報告を完了した。', '', 'T0015 作業開始報告完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0015_022', '2026-01-01', '9999-12-31', 122, 'str', '[時刻] {work_content_input}の開始報告実施', '', 'T0015 作業開始報告完了メモテンプレート'),
+('T0003', 'CODE_CONST', 'T0015_023', '2026-01-01', '9999-12-31', 123, 'str', '・作業完了報告', '', 'T0015 作業完了報告見出し'),
+('T0003', 'CODE_CONST', 'T0015_024', '2026-01-01', '9999-12-31', 124, 'str', '作業完了報告を完了した。', '', 'T0015 作業完了報告完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0015_025', '2026-01-01', '9999-12-31', 125, 'str', '[時刻] {work_content_input}の完了報告実施', '', 'T0015 作業完了報告完了メモテンプレート'),
+('T0003', 'CODE_CONST', 'T0015_026', '2026-01-01', '9999-12-31', 126, 'str', '【作業内容確認】', '', 'T0015 作業内容確認報告見出し'),
+('T0003', 'CODE_CONST', 'T0015_027', '2026-01-01', '9999-12-31', 127, 'str', '【作業開始報告】', '', 'T0015 作業開始報告見出し'),
+('T0003', 'CODE_CONST', 'T0015_028', '2026-01-01', '9999-12-31', 128, 'str', 'を開始します。', '', 'T0015 作業開始・内容確認報告末尾文言'),
+('T0003', 'CODE_CONST', 'T0015_029', '2026-01-01', '9999-12-31', 129, 'str', '以下枝番作業を順次実施していきます。', '', 'T0015 作業開始・内容確認報告 枝番案内文言'),
+('T0003', 'CODE_CONST', 'T0015_030', '2026-01-01', '9999-12-31', 130, 'str', '【作業完了報告】', '', 'T0015 作業完了報告見出し'),
+('T0003', 'CODE_CONST', 'T0015_031', '2026-01-01', '9999-12-31', 131, 'str', 'を完了しました。', '', 'T0015 作業完了報告末尾文言'),
+('T0003', 'CODE_CONST', 'T0015_032', '2026-01-01', '9999-12-31', 132, 'str', '以下枝番作業を順次実施しました。', '', 'T0015 作業完了報告 枝番案内文言'),
+('T0003', 'CODE_CONST', 'T0015_033', '2026-01-01', '9999-12-31', 133, 'str', '以下、交換したパーツ情報の報告です。', '', 'T0015 作業完了報告 交換パーツ冒頭案内文言'),
+('T0003', 'CODE_CONST', 'T0015_034', '2026-01-01', '9999-12-31', 134, 'str', '・予備品:{spare_rm}:{spare_model}:{spare_serial}(現在搭載品)\n・抜去品:不明:{removed_model}:{removed_serial}(現在搭載品)\n\n抜去品の型番または品名:{removed_model}なので、{assumed_rm}かと想定します。ご確認をお願いします。', '', 'T0015 作業完了報告 交換パーツ明細テンプレート'),
+('T0003', 'CODE_CONST', 'T0015_035', '2026-01-01', '9999-12-31', 135, 'str', '作業完了', '', 'T0015 作業完了セクション見出し'),
+('T0003', 'CODE_CONST', 'T0015_036', '2026-01-01', '9999-12-31', 136, 'str', '退局報告を完了した。', '', 'T0015 退局報告完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0015_037', '2026-01-01', '9999-12-31', 137, 'str', '[時刻] 退局完了', '', 'T0015 退局完了メモテンプレート'),
+('T0003', 'CODE_CONST', 'T0015_038', '2026-01-01', '9999-12-31', 138, 'str', '対応結果受領内容', '', 'T0015 対応結果受領内容項目名'),
+('T0003', 'CODE_CONST', 'T0015_039', '2026-01-01', '9999-12-31', 139, 'str', '退局指示報告', '', 'T0015 退局指示報告項目名'),
+('T0003', 'CODE_CONST', 'T0015_040', '2026-01-01', '9999-12-31', 140, 'str', '退局しました。', '', 'T0015 退局指示報告初期文言'),
+('T0003', 'CODE_CONST', 'T0015_043', '2026-01-01', '9999-12-31', 141, 'str', '・抜去品情報', '', 'T0015 交換パーツ 抜去品情報見出し'),
+('T0003', 'CODE_CONST', 'T0015_049', '2026-01-01', '9999-12-31', 142, 'str', '作業種別', '', 'T0015 作業種別項目名'),
+('T0003', 'CODE_CONST', 'T0015_050', '2026-01-01', '9999-12-31', 143, 'str', '作業内容', '', 'T0015 作業内容項目名'),
+('T0003', 'CODE_CONST', 'T0015_051', '2026-01-01', '9999-12-31', 144, 'str', '作業枝番', '', 'T0015 作業枝番有無項目名'),
+('T0003', 'CODE_CONST', 'T0015_052', '2026-01-01', '9999-12-31', 145, 'str', '枝番詳細', '', 'T0015 作業枝番詳細項目名'),
+('T0003', 'CODE_CONST', 'T0015_054', '2026-01-01', '9999-12-31', 146, 'str', '報告内容', '', 'T0015 報告内容項目名'),
+('T0003', 'CODE_CONST', 'T0015_055', '2026-01-01', '9999-12-31', 147, 'str', '完了確認', '', 'T0015 完了確認項目名'),
+('T0003', 'CODE_CONST', 'T0015_056', '2026-01-01', '9999-12-31', 148, 'str', '完了報告', '', 'T0015 完了報告項目名'),
+('T0003', 'CODE_CONST', 'T0015_057', '2026-01-01', '9999-12-31', 149, 'str', '・{item_label}抜去作業', '', 'T0015 抜去作業開始報告グリッド見出しテンプレート'),
+('T0003', 'CODE_CONST', 'T0015_058', '2026-01-01', '9999-12-31', 150, 'str', '・交換パーツ', '', 'T0015 交換パーツグリッド見出し'),
+('T0003', 'CODE_CONST', 'T0015_059', '2026-01-01', '9999-12-31', 151, 'str', '・退局報告', '', 'T0015 作業完了フォーム見出し'),
+('T0003', 'CODE_CONST', 'T0015_061', '2026-01-01', '9999-12-31', 152, 'str', '現地最終工程の登録？', '', 'T0015 現地最終工程完了チェックラベル'),
+('T0003', 'CODE_CONST', 'T0015_062', '2026-01-01', '9999-12-31', 153, 'str', '【現地最終作業完了】', '', 'T0015 現地最終作業完了見出し'),
+('T0003', 'CODE_CONST', 'T0015_063', '2026-01-01', '9999-12-31', 154, 'str', '対応結果', '', 'T0015 対応結果項目名'),
+('T0003', 'CODE_CONST', 'T0015_064', '2026-01-01', '9999-12-31', 155, 'str', 'チケット番号:{ticket_number}\n県域:{prefecture}\nビル名:{building_name}\n対応結果:{result_summary}', '', 'T0015 退局完了先頭メモテンプレート'),
+('T0003', 'CODE_CONST', 'T0015_065', '2026-01-01', '9999-12-31', 156, 'str', '確認事項', '', 'T0015 確認事項項目名');
 
 -- 初期ダミーデータ投入（チケット基本情報）
 INSERT OR IGNORE INTO tickets (ticket_number, prefecture, building_name, priority, revision, is_deleted) VALUES
@@ -6284,7 +6481,7 @@ def main() -> None:
 if __name__ == "__main__":
     main()
 <<<FWS_FILE_END path="fws_chat_template.pyw" >>>
-<<<FWS_FILE_BEGIN path="views/event/fws_event_chat_template.py" sha256="f71152e136a769e5942a1b9d0644e208e5900c1b1829df73bd559d13b2a99a3a" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/event/fws_event_chat_template.py" sha256="85d41874922b15602ed7956f0e0cbfe44832f861f6b1d4fed92c4d2a497252d3" eof_nl="1" >>>
 """
 Summary:
     メイン画面イベント処理モジュール。
@@ -6296,7 +6493,7 @@ ScreenName:
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.66.0.3
+    0.69.1.0
 """
 #region imports
 import tkinter as tk
@@ -7046,13 +7243,13 @@ class FwsEventChatTemplate:
             )
         )
 
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
     def win_main_close(self) -> None:
         """
         Summary:
             メインウィンドウ終了処理を行います。
         Description:
-            現在のウィンドウサイズをセッションファイルへ保存した上で、メインウィンドウを破棄してアプリケーションを安全に終了します。
+            通常状態時のウィンドウサイズおよび設定値をセッションファイルへ保存した上で、
+            メインウィンドウを破棄してアプリケーションを安全に終了します。
         Args:
             なし
         Returns:
@@ -7060,8 +7257,10 @@ class FwsEventChatTemplate:
         UserAction:
             ウィンドウ右上の閉じるボタン押下 - ウィンドウサイズ保存後にアプリ終了。
         """
-        self._save_session()
-        self._fws_view_chat_template_obj.destroy()
+        try:
+            self._save_session()
+        finally:
+            self._fws_view_chat_template_obj.destroy()
 
     @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
     def ent_winmerge_path_focus_out(self, event: Any = None) -> None:
@@ -7719,25 +7918,31 @@ class FwsEventChatTemplate:
         self._fws_view_chat_template_obj.blk_timeline.refresh_theme(sync_layout=True)
         self._set_status_msg(fws_const_chat_template.get_message(fws_const_chat_template.MSG_INFO_READY))
 
+    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
     def _save_session(self) -> None:
         """
         Summary:
             現在のウィンドウサイズおよび設定タブの値をセッションファイルに保存します。
         Description:
-            現在表示中のメインウィンドウのウィンドウサイズ（幅・高さ）、WinMergeパス、
+            通常状態時のメインウィンドウサイズ（幅・高さ）、WinMergeパス、
             有効な値が入力されている場合のフォントサイズ、およびダークモード設定を取得し、session.json へ保存します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        width: int = self._fws_view_chat_template_obj.winfo_width()
-        height: int = self._fws_view_chat_template_obj.winfo_height()
-        fws_const_chat_template.save_window_geometry(
-            fws_const_chat_template.VIEW_NAME_FWS_VIEW_CHAT_TEMPLATE,
-            width,
-            height,
+        window_size: tuple[int, int] | None = (
+            fws_gui_util_window.get_normal_window_size(
+                self._fws_view_chat_template_obj
+            )
         )
+        if window_size is not None:
+            window_width, window_height = window_size
+            fws_const_chat_template.save_window_geometry(
+                fws_const_chat_template.VIEW_NAME_FWS_VIEW_CHAT_TEMPLATE,
+                window_width,
+                window_height,
+            )
         winmerge_path: str = self._fws_view_chat_template_obj.ent_winmerge_path.get().strip()
         fws_const_chat_template.save_winmerge_path(winmerge_path)
 
@@ -7938,202 +8143,3 @@ class FwsEventChatTemplate:
 
 
 <<<FWS_FILE_END path="views/event/fws_event_chat_template.py" >>>
-<<<FWS_FILE_BEGIN path="views/event/fws_event_chat_template_work_folder_select.py" sha256="d71ce2d6c338f90aca8c6099f21e4178144e43a4f3c9a2a775590979966c978f" eof_nl="1" >>>
-"""
-Summary:
-    作業フォルダ選択ダイアログ用イベントモジュール。
-Description:
-    作業フォルダ選択ダイアログのUIイベント制御、選択パスの確定・キャンセル処理、
-    およびウィンドウサイズ復元/保存を行います。
-ScreenName:
-    作業フォルダ選択ダイアログ
-Attachment:
-    docs_fws_chat_template/implementation_plan.md
-Version:
-    0.66.0.3
-"""
-#region imports
-import tkinter as tk
-from typing import Any
-
-from fws_lib.gui.utils import fws_gui_util_style, fws_gui_util_window
-
-from fws_apps.tkinter.fws_chat_template.constant import fws_const_chat_template
-from fws_apps.tkinter.fws_chat_template.views.view import fws_view_chat_template_work_folder_select
-#endregion
-
-#region classes
-class FwsEventChatTemplateWorkFolderSelect:
-    """
-    Summary:
-        作業フォルダ選択ダイアログのイベントハンドラクラス。
-    Description:
-        Viewを初期化し、テーマ適用・ジオメトリ復元・イベントバインドを行った上でモーダル待機し、
-        ユーザーが確定した作業フォルダパスを selected_path へ保持します。
-    """
-
-    #region Constructor
-    def __init__(
-        self,
-        parent_view: tk.Widget,
-        folder_paths: list[str],
-        title: str = "作業フォルダの選択",
-        message: str = "該当する作業フォルダが複数見つかりました。\nエクスプローラーで開くフォルダを選択してください。",
-    ) -> None:
-        """
-        Summary:
-            コンストラクタ。
-        Description:
-            ダイアログViewを生成し、ウィンドウ初期設定およびイベント接続を行った後、ダイアログ終了まで待機します。
-        Args:
-            parent_view: tk.Widget - 親ウィンドウ。
-            folder_paths: list[str] - 選択候補となる作業フォルダパスの文字列リスト。
-            title: str - ダイアログタイトル文字列。
-            message: str - 案内メッセージ文字列。
-        Returns:
-            None - 戻り値なし。
-        """
-        self.selected_path: str = ""
-        """str - 選択確定された作業フォルダパス（キャンセル時は空文字）"""
-        self._fws_view_chat_template_work_folder_select_obj: (
-            fws_view_chat_template_work_folder_select.FwsViewChatTemplateWorkFolderSelect
-        ) = fws_view_chat_template_work_folder_select.FwsViewChatTemplateWorkFolderSelect(
-            parent_view,
-            folder_paths,
-            title=title,
-            message=message,
-        )
-        """fws_view_chat_template_work_folder_select.FwsViewChatTemplateWorkFolderSelect - 作業フォルダ選択ビューオブジェクト"""
-        self._fws_view_chat_template_work_folder_select_obj.build_ui()
-
-        self._init_window(parent_view)
-        self._bind_events()
-        # キーボード操作（Enter/上下キー）に即応できるよう初期フォーカスをリストボックスへ設定してから待機する
-        self._fws_view_chat_template_work_folder_select_obj.lst_folders.focus_set()
-        self._fws_view_chat_template_work_folder_select_obj.wait_window(
-            self._fws_view_chat_template_work_folder_select_obj
-        )
-
-    def _init_window(self, parent_view: tk.Widget) -> None:
-        """
-        Summary:
-            ダイアログウィンドウの表示設定・テーマ・ジオメトリを初期化します。
-        Description:
-            テーマ適用、親ウィンドウからの -topmost 継承、およびセッション保存サイズの中央配置を行います。
-        Args:
-            parent_view: tk.Widget - 親ウィンドウ。
-        Returns:
-            None - 戻り値なし。
-        """
-        fws_gui_util_style.apply_widget_theme(self._fws_view_chat_template_work_folder_select_obj)
-
-        geom: str = fws_const_chat_template.load_window_geometry(
-            fws_const_chat_template.VIEW_NAME_FWS_VIEW_CHAT_TEMPLATE_WORK_FOLDER_SELECT,
-            "560x300",
-        )
-        fws_gui_util_window.setup_child_window(
-            self._fws_view_chat_template_work_folder_select_obj,
-            parent_view,
-            geom,
-            560,
-            300,
-        )
-
-    def _bind_events(self) -> None:
-        """
-        Summary:
-            画面イベントをバインドします。
-        Description:
-            開くボタン・キャンセルボタン・ダブルクリック・Enter・Escape・閉じるプロトコルおよび破棄イベントを接続します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        self._fws_view_chat_template_work_folder_select_obj.btn_open.configure(command=self.btn_open_click)
-        self._fws_view_chat_template_work_folder_select_obj.btn_cancel.configure(command=self.btn_cancel_click)
-        self._fws_view_chat_template_work_folder_select_obj.lst_folders.bind(
-            "<Double-Button-1>",
-            self.btn_open_click,
-        )
-        self._fws_view_chat_template_work_folder_select_obj.bind("<Return>", self.btn_open_click)
-        self._fws_view_chat_template_work_folder_select_obj.bind("<Escape>", self.btn_cancel_click)
-        self._fws_view_chat_template_work_folder_select_obj.protocol("WM_DELETE_WINDOW", self.btn_cancel_click)
-        self._fws_view_chat_template_work_folder_select_obj.bind(
-            "<Destroy>",
-            self._win_work_folder_select_close,
-            "+",
-        )
-    #endregion
-
-    #region Public Methods
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def btn_open_click(self, event: Any = None) -> None:
-        """
-        Summary:
-            開くボタン押下・リストダブルクリック・Enterキー押下時の確定処理を行います。
-        Description:
-            リストボックスで選択中のフォルダパスを selected_path へ設定し、ダイアログを破棄します。
-            項目が選択されていない場合は何も行いません。
-        Args:
-            event: Any - Tkinterイベントオブジェクト（省略時はNone）。
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            開くボタンクリック、候補ダブルクリック、またはEnterキー押下 - 選択されたパスを確定してダイアログが閉じる。
-        """
-        selected_indices: tuple[int, ...] = (
-            self._fws_view_chat_template_work_folder_select_obj.lst_folders.curselection()
-        )
-        if not selected_indices:
-            return
-        self.selected_path = str(
-            self._fws_view_chat_template_work_folder_select_obj.lst_folders.get(int(selected_indices[0]))
-        )
-        self._fws_view_chat_template_work_folder_select_obj.destroy()
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def btn_cancel_click(self, event: Any = None) -> None:
-        """
-        Summary:
-            キャンセルボタン押下・Escapeキー・閉じる操作時の処理を行います。
-        Description:
-            selected_path を空文字に設定し、ダイアログを破棄して閉じます。
-        Args:
-            event: Any - Tkinterイベントオブジェクト（省略時はNone）。
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            キャンセルボタンクリック、Escapeキー押下、または閉じるボタン押下 - 選択をキャンセルしてダイアログが閉じる。
-        """
-        self.selected_path = ""
-        self._fws_view_chat_template_work_folder_select_obj.destroy()
-    #endregion
-
-    #region Private Methods
-    def _win_work_folder_select_close(self, event: Any = None) -> None:
-        """
-        Summary:
-            ウィンドウ破棄時に表示サイズをセッションへ保存します。
-        Description:
-            event.widget がダイアログ本体である場合のみ現在の幅・高さを取得して session.json へ保存します。
-        Args:
-            event: Any - Tkinter Destroy イベントオブジェクト（省略時はNone）。
-        Returns:
-            None - 戻り値なし。
-        """
-        # <Destroy> は子ウィジェット破棄時にもバブリング発火するため、ダイアログ本体破棄時のみ保存する
-        if event is not None and event.widget is not self._fws_view_chat_template_work_folder_select_obj:
-            return
-        w: int = self._fws_view_chat_template_work_folder_select_obj.winfo_width()
-        h: int = self._fws_view_chat_template_work_folder_select_obj.winfo_height()
-        # 未描画状態（サイズ1x1以下）での異常サイズ保存を防止
-        if w > 1 and h > 1:
-            fws_const_chat_template.save_window_geometry(
-                fws_const_chat_template.VIEW_NAME_FWS_VIEW_CHAT_TEMPLATE_WORK_FOLDER_SELECT,
-                w,
-                h,
-            )
-    #endregion
-#endregion
-<<<FWS_FILE_END path="views/event/fws_event_chat_template_work_folder_select.py" >>>

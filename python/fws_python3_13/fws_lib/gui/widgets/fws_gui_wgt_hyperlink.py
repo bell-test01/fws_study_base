@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.3.0.1
+    2.5.0.1
 """
 #region imports
 from collections.abc import Callable
@@ -27,6 +27,9 @@ class FwsHyperlink(ttk.Frame):
     Description:
         ttk.Frame を継承し、読み取り専用・折り返しなしの1行 tk.Text と常時表示の水平 ttk.Scrollbar を配置します。
         短押しクリックで遷移先を起動し、ドラッグ選択時は選択状態を維持して Ctrl+C コピーを可能にします。
+    Example:
+        fws_hyperlink_obj = FwsHyperlink(parent_frame, url="https://example.com", width=30)
+        # -> <FwsHyperlink object>
     """
 
     #region Constructor
@@ -50,6 +53,9 @@ class FwsHyperlink(ttk.Frame):
             **kwargs: Any - ttk.Frame に渡す追加オプション。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_hyperlink_obj = FwsHyperlink(parent_frame, url="https://example.com", width=30)
+            # -> <FwsHyperlink object>
         """
         super().__init__(parent, **kwargs)
         self._url: str = ""
@@ -116,6 +122,9 @@ class FwsHyperlink(ttk.Frame):
             on_click: Callable[[str], None] - 遷移先文字列を受け取るコールバック関数。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_hyperlink_obj.set_callbacks(lambda target: print(target))
+            # -> None (クリック時の遷移処理をカスタムコールバックへ差し替え)
         """
         self._on_click_callback = on_click
 
@@ -131,6 +140,9 @@ class FwsHyperlink(ttk.Frame):
             text: str - 表示文字列（省略時は url を表示）。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_hyperlink_obj.set_link("https://example.com", text="公式サイト")
+            # -> None (表示テキストを '公式サイト'、遷移先を 'https://example.com' に設定)
         """
         trimmed_url: str = url
         self._url = trimmed_url

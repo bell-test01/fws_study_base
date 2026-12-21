@@ -6,7 +6,7 @@ Description:
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.66.0.3
+    0.68.0.0
 """
 #region imports
 from datetime                                                       import datetime
@@ -81,7 +81,7 @@ class FwsBusinessChatTemplate:
         Summary:
             機器機種名一覧を取得します。
         Description:
-            DAO経由で mst_device_models テーブルから sort_order 昇順で機種名一覧を取得して返却します。
+            DAO経由で master_device_models テーブルから sort_order 昇順で機種名一覧を取得して返却します。
         Args:
             なし
         Returns:
@@ -94,7 +94,7 @@ class FwsBusinessChatTemplate:
         Summary:
             交換パーツ名一覧を取得します。
         Description:
-            DAO経由で mst_parts テーブルから sort_order 昇順で交換パーツ名一覧を取得して返却します。
+            DAO経由で master_parts テーブルから sort_order 昇順で交換パーツ名一覧を取得して返却します。
         Args:
             なし
         Returns:
@@ -109,7 +109,7 @@ class FwsBusinessChatTemplate:
         Summary:
             R指定予備品マスタ一覧を取得します。
         Description:
-            DAO経由で mst_r_spares テーブルから sort_order 昇順でR指定予備品マスタ Entity リストを取得して返却します。
+            DAO経由で master_r_spares テーブルから sort_order 昇順でR指定予備品マスタ Entity リストを取得して返却します。
         Args:
             なし
         Returns:
@@ -122,7 +122,7 @@ class FwsBusinessChatTemplate:
         Summary:
             全作業分類名一覧を取得します。
         Description:
-            DAO経由で mst_task_templates テーブルから全作業分類名を取得して返却します。
+            DAO経由で master_task_templates テーブルから全作業分類名を取得して返却します。
         Args:
             なし
         Returns:

@@ -7,7 +7,7 @@ Description:
 Attachment:
     docs_fws_dev_preview/implementation_plan.md
 Version:
-    1.0.0.0
+    1.1.0.0
 """
 
 from dataclasses import dataclass
@@ -41,3 +41,5 @@ class FwsEntityAstClass:
     """bool - アンダースコア始まりの非公開クラスフラグ"""
     line_number: int
     """int - 定義開始行番号"""
+    example: str
+    """str - クラスレベルの実行例コード文字列"""

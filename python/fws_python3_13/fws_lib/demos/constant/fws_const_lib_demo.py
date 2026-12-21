@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.3.0.0
+    4.0.0.0
 """
 
 from collections.abc import Callable
@@ -30,8 +30,8 @@ _CONSTANT_NAMES: tuple[str, ...] = (
     "DIR_NAME_LOG",
     "DIR_NAME_DB",
     "FILE_NAME_SESSION",
-    "DB_NAME_MST_COMMON",
-    "FILE_NAME_MST_COMMON_DB",
+    "DB_NAME_MASTER_COMMON",
+    "FILE_NAME_MASTER_COMMON_DB",
 )
 
 

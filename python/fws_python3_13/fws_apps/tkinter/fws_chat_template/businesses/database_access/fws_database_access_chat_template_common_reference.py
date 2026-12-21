@@ -6,7 +6,7 @@ Description:
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.66.0.3
+    0.68.0.0
 """
 #region imports
 from pathlib import Path
@@ -59,7 +59,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         Summary:
             機器機種名一覧を取得します。
         Description:
-            fws_mst_r.mst_device_models テーブルから sort_order 昇順で機器機種名を取得し、リストで返却します。
+            fws_master_r.master_device_models テーブルから sort_order 昇順で機器機種名を取得し、リストで返却します。
         Args:
             なし
         Returns:
@@ -67,7 +67,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         """
         sql_text: str = (
             "SELECT model_name "
-            "FROM fws_mst_r.mst_device_models "
+            "FROM fws_master_r.master_device_models "
             "ORDER BY sort_order ASC"
         )
         rows: list[Any] = self._fetch_rows(sql_text)
@@ -79,7 +79,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
             入力機種名に含まれる正式機種名をマスタテーブルから検索して取得します。
         Description:
             model_name の前後空白を除去し、空文字の場合は空文字列を返却します。
-            非空の場合は fws_mst_r.mst_device_models から入力文字列に大文字・小文字を区別せず部分一致する
+            非空の場合は fws_master_r.master_device_models から入力文字列に大文字・小文字を区別せず部分一致する
             正式機種名を文字長降順・sort_order 昇順で1件取得し、前後空白を除去して返却します。
             一致するマスタが存在しない場合は空文字列を返却します。
         Args:
@@ -94,7 +94,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         # 入力文字列に内包されるマスタ機種名を文字長降順で取得し、部分一致する最長の正式名称を優先採用する
         sql_text: str = (
             "SELECT model_name "
-            "FROM fws_mst_r.mst_device_models "
+            "FROM fws_master_r.master_device_models "
             "WHERE model_name != '' "
             "AND INSTR(LOWER(?), LOWER(model_name)) > 0 "
             "ORDER BY LENGTH(model_name) DESC, sort_order ASC "
@@ -110,7 +110,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         Summary:
             交換パーツ名一覧を取得します。
         Description:
-            fws_mst_r.mst_parts テーブルから sort_order 昇順で交換パーツ名を取得し、リストで返却します。
+            fws_master_r.master_parts テーブルから sort_order 昇順で交換パーツ名を取得し、リストで返却します。
         Args:
             なし
         Returns:
@@ -118,7 +118,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         """
         sql_text: str = (
             "SELECT part_name "
-            "FROM fws_mst_r.mst_parts "
+            "FROM fws_master_r.master_parts "
             "ORDER BY sort_order ASC"
         )
         rows: list[Any] = self._fetch_rows(sql_text)
@@ -131,7 +131,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         Summary:
             R指定予備品マスタ一覧を取得します。
         Description:
-            fws_mst_r.mst_r_spares テーブルから sort_order 昇順で全レコードを取得し、Entityリストで返却します。
+            fws_master_r.master_r_spares テーブルから sort_order 昇順で全レコードを取得し、Entityリストで返却します。
         Args:
             なし
         Returns:
@@ -147,7 +147,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
             "   ,created_at"
             "   ,updated_at "
             "FROM"
-            "   fws_mst_r.mst_r_spares "
+            "   fws_master_r.master_r_spares "
             "ORDER BY"
             "   sort_order ASC"
         )
@@ -159,7 +159,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         Summary:
             全作業分類名一覧を取得します。
         Description:
-            fws_mst_r.mst_task_templates テーブルに登録されている作業分類名を sort_order 昇順でグループ化して取得します。
+            fws_master_r.master_task_templates テーブルに登録されている作業分類名を sort_order 昇順でグループ化して取得します。
         Args:
             なし
         Returns:
@@ -169,7 +169,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
             "SELECT"
             "   category_name "
             "FROM"
-            "   fws_mst_r.mst_task_templates "
+            "   fws_master_r.master_task_templates "
             "GROUP BY"
             "   category_name "
             "ORDER BY"
@@ -202,7 +202,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
             "   ,created_at"
             "   ,updated_at "
             "FROM"
-            "   fws_mst_r.mst_task_templates "
+            "   fws_master_r.master_task_templates "
             "WHERE"
             # 未指定・ALL・個別分類を動的SQL分岐なしで単一クエリで扱う
             "   (? = '' OR ? = 'ALL' OR category_name = ?) "

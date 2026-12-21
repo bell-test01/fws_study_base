@@ -6,4 +6,5 @@ data/init_db.sql
 fws_manual_sheet.pyw
 views/event/fws_event_manual_sheet.py
 views/view/component/fws_view_component_manual_sheet_grid.py
+views/view/component/fws_view_component_workflow_canvas.py
 views/view/fws_view_manual_sheet.py

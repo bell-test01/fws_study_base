@@ -6,7 +6,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.3.0.1
+    2.5.0.1
 """
 #region imports
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -45,6 +45,13 @@ class FwsSqlite:
         SQLiteデータベースの操作を提供するクラス。
     Description:
         SQLite接続の生成・アタッチ・トランザクション制御・各種クエリ実行および安全なクローズ処理を提供します。
+    Example:
+        with FwsSqlite(":memory:") as fws_sqlite_obj:
+            fws_sqlite_obj.execute_non_query("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)")
+            fws_sqlite_obj.execute_non_query("INSERT INTO items (name) VALUES (?)", ("apple",))
+            row = fws_sqlite_obj.execute_fetch_one("SELECT name FROM items WHERE id = ?", (1,))
+            row["name"]
+        # -> 'apple'
     """
 
     #region Constructor
@@ -67,6 +74,8 @@ class FwsSqlite:
             enable_wal: bool - Trueの場合、WALモードを有効にする（インメモリDBでは無視、デフォルト: False）。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_sqlite_obj = FwsSqlite(":memory:", enable_wal=False)
         """
         self._enable_wal: bool = enable_wal
         """bool - WALモード有効化フラグ"""
@@ -133,6 +142,10 @@ class FwsSqlite:
             なし
         Returns:
             Self - 自身のインスタンス。
+        Example:
+            with FwsSqlite(":memory:") as fws_sqlite_obj:
+                isinstance(fws_sqlite_obj, FwsSqlite)
+            # -> True
         """
         return self
 
@@ -154,6 +167,10 @@ class FwsSqlite:
             exc_tb: Any - 例外トレースバック。
         Returns:
             None - 戻り値なし。
+        Example:
+            with FwsSqlite(":memory:") as fws_sqlite_obj:
+                fws_sqlite_obj.execute_non_query("CREATE TABLE items (id INTEGER)")
+            # -> None (ブロック終了時に自動コミットおよびクローズ)
         """
         # 正常終了時のみコミット・例外時はロールバックし、成否に関わらずコネクションを解放
         try:
@@ -176,6 +193,9 @@ class FwsSqlite:
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_sqlite_obj.commit()
+            # -> None (トランザクションを確定)
         """
         if self._connection_obj is not None:
             self._connection_obj.commit()
@@ -190,6 +210,9 @@ class FwsSqlite:
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_sqlite_obj.rollback()
+            # -> None (未確定の変更を取り消し)
         """
         if self._connection_obj is not None:
             self._connection_obj.rollback()
@@ -204,6 +227,9 @@ class FwsSqlite:
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_sqlite_obj.close()
+            # -> None (データベース接続を解放)
         """
         if self._connection_obj is not None:
             self._connection_obj.close()
@@ -221,6 +247,10 @@ class FwsSqlite:
             なし
         Returns:
             Iterator[sqlite3.Connection] - トランザクション対象のコネクションイテレータ。
+        Example:
+            with fws_sqlite_obj.transaction():
+                fws_sqlite_obj.execute_non_query("INSERT INTO items (name) VALUES (?)", ("banana",))
+            # -> None (正常終了時に自動コミット)
         """
         conn: sqlite3.Connection = self._get_connection()
         # ブロック単位でアトミック性を保証し、例外時はロールバック後に呼び出し元へ再送出
@@ -246,6 +276,12 @@ class FwsSqlite:
             params: SqliteParams | None - SQL文のパラメータ（デフォルト: None）。
         Returns:
             int - 影響を受けた行数。
+        Example:
+            fws_sqlite_obj.execute_non_query(
+                "INSERT INTO items (name) VALUES (?)",
+                ("apple",),
+            )
+            # -> 1
         """
         target_params: SqliteParams = params if params is not None else ()
         return self._get_connection().execute(sql_text, target_params).rowcount
@@ -265,6 +301,12 @@ class FwsSqlite:
             param_list: Iterable[SqliteParams] - 各実行回に対応するパラメータのイテラブル。
         Returns:
             int - 影響を受けた行数。
+        Example:
+            fws_sqlite_obj.execute_many(
+                "INSERT INTO items (name) VALUES (?)",
+                [("apple",), ("banana",)],
+            )
+            # -> 2
         """
         return self._get_connection().executemany(sql_text, param_list).rowcount
 
@@ -283,6 +325,13 @@ class FwsSqlite:
             params: SqliteParams | None - SQL文のパラメータ（デフォルト: None）。
         Returns:
             sqlite3.Row | None - 先頭1行のRowオブジェクト。該当行がない場合は None。
+        Example:
+            row = fws_sqlite_obj.execute_fetch_one(
+                "SELECT id, name FROM items WHERE id = ?",
+                (1,),
+            )
+            dict(row) if row else None
+            # -> {'id': 1, 'name': 'apple'}
         """
         target_params: SqliteParams = params if params is not None else ()
         return self._get_connection().execute(sql_text, target_params).fetchone()
@@ -304,6 +353,9 @@ class FwsSqlite:
             default: Any - 該当行が存在しない場合に返却する既定値（デフォルト: None）。
         Returns:
             Any - 結果の1列目の1行目の値。該当行がない場合は default。
+        Example:
+            fws_sqlite_obj.execute_scalar("SELECT COUNT(*) FROM items", default=0)
+            # -> 2
         """
         row: sqlite3.Row | None = self.execute_fetch_one(sql_text, params)
         if row is None:
@@ -325,6 +377,10 @@ class FwsSqlite:
             params: SqliteParams | None - SQL文のパラメータ（デフォルト: None）。
         Returns:
             list[sqlite3.Row] - 取得結果のRowリスト。該当行がない場合は空リスト。
+        Example:
+            rows = fws_sqlite_obj.execute_fetch_all("SELECT name FROM items ORDER BY id")
+            [row["name"] for row in rows]
+            # -> ['apple', 'banana']
         """
         target_params: SqliteParams = params if params is not None else ()
         return self._get_connection().execute(sql_text, target_params).fetchall()
@@ -339,6 +395,12 @@ class FwsSqlite:
             sql_text: str - 実行するSQLスクリプト。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_sqlite_obj.execute_script(
+                "CREATE TABLE logs (id INTEGER PRIMARY KEY, msg TEXT);"
+                "INSERT INTO logs (msg) VALUES ('init');"
+            )
+            # -> None
         """
         self._get_connection().executescript(sql_text)
     #endregion

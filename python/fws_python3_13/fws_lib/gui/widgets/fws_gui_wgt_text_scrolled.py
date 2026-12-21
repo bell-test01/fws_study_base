@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.3.0.1
+    2.5.0.1
 """
 #region imports
 import tkinter as tk
@@ -23,6 +23,11 @@ class FwsTextScrolled(ttk.Frame):
     Description:
         ttk.Frame を継承し、内部に tk.Text と縦・横スクロールバーを OS標準の交差レイアウトで配置します。
         get, insert, delete, configure, cget, focus_set 等のメソッドを内部 Text ウィジェットへ委譲します。
+    Example:
+        fws_text_scrolled_obj = FwsTextScrolled(parent_frame, height=10)
+        fws_text_scrolled_obj.insert("1.0", "sample")
+        fws_text_scrolled_obj.get("1.0", "end-1c")
+        # -> 'sample'
     """
 
     #region Constructor
@@ -37,6 +42,9 @@ class FwsTextScrolled(ttk.Frame):
             **kwargs: Any - tk.Text に渡す追加オプション（undo, wrap, font, height 等）。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_text_scrolled_obj = FwsTextScrolled(parent_frame, height=10, undo=True)
+            # -> <FwsTextScrolled object>
         """
         super().__init__(parent)
         self.text_widget: tk.Text
@@ -89,6 +97,9 @@ class FwsTextScrolled(ttk.Frame):
             **kwargs: Any - キーワード引数。
         Returns:
             Any - 取得したテキスト。
+        Example:
+            text = fws_text_scrolled_obj.get("1.0", "end-1c")
+            # -> 'sample'
         """
         return self.text_widget.get(*args, **kwargs)
 
@@ -103,6 +114,10 @@ class FwsTextScrolled(ttk.Frame):
             **kwargs: Any - キーワード引数。
         Returns:
             Any - 戻り値。
+        Example:
+            fws_text_scrolled_obj.insert(tk.END, "Hello")
+            fws_text_scrolled_obj.get("1.0", "end-1c")
+            # -> 'Hello'
         """
         return self.text_widget.insert(*args, **kwargs)
 
@@ -117,6 +132,10 @@ class FwsTextScrolled(ttk.Frame):
             **kwargs: Any - キーワード引数。
         Returns:
             Any - 戻り値。
+        Example:
+            fws_text_scrolled_obj.delete("1.0", tk.END)
+            fws_text_scrolled_obj.get("1.0", "end-1c")
+            # -> ''
         """
         return self.text_widget.delete(*args, **kwargs)
 
@@ -131,6 +150,10 @@ class FwsTextScrolled(ttk.Frame):
             **kwargs: Any - 設定キーワード引数。
         Returns:
             Any - 設定情報またはNone。
+        Example:
+            fws_text_scrolled_obj.configure(wrap=tk.WORD)
+            fws_text_scrolled_obj.cget("wrap")
+            # -> 'word'
         """
         return self.text_widget.configure(cnf, **kwargs)
 
@@ -147,6 +170,9 @@ class FwsTextScrolled(ttk.Frame):
             key: str - 設定キー名。
         Returns:
             Any - 設定値。
+        Example:
+            wrap_mode = fws_text_scrolled_obj.cget("wrap")
+            # -> 'none'
         """
         return self.text_widget.cget(key)
 
@@ -160,6 +186,9 @@ class FwsTextScrolled(ttk.Frame):
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_text_scrolled_obj.focus_set()
+            # -> None (内部 Text ウィジェットへフォーカスを移動)
         """
         self.text_widget.focus_set()
 
@@ -173,6 +202,9 @@ class FwsTextScrolled(ttk.Frame):
             index: Any - 表示対象の位置。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_text_scrolled_obj.see(tk.END)
+            # -> None (末尾位置が表示領域に入るようスクロール)
         """
         self.text_widget.see(index)
     #endregion

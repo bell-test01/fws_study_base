@@ -8,7 +8,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.3.0.1
+    2.5.0.1
 """
 #region imports
 import functools
@@ -29,6 +29,9 @@ class FwsEventException:
         イベントハンドラメソッドに @catch_exception デコレータを付与することで、
         メソッド実行中に発生した予期せぬ例外を捕捉し、エラーログ出力と
         親ウィンドウ（操作画面）にかぶせたエラーダイアログ表示を行います。
+    Example:
+        fws_event_exception_obj = FwsEventException(fws_logger_obj, error_dialog_title="例外エラー")
+        # -> <FwsEventException instance>
     """
 
     #region Constructor
@@ -48,6 +51,9 @@ class FwsEventException:
             error_dialog_title: str - エラーダイアログのタイトル文字列（デフォルト: "例外エラー"）。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_event_exception_obj = FwsEventException(fws_logger_obj, error_dialog_title="例外エラー")
+            # -> <FwsEventException instance>
         """
         self._fws_logger_obj: fws_log.FwsLogger = fws_logger_obj
         """fws_log.FwsLogger - エラー出力用ロガーインスタンス"""
@@ -67,6 +73,14 @@ class FwsEventException:
             func: Callable[..., Any] - デコレート対象のイベントメソッド。
         Returns:
             Callable[..., Any] - 例外捕捉処理が付与されたラッパー関数。
+        Example:
+            @fws_event_exception_obj.catch_exception
+            def on_click_save() -> str:
+                return "saved"
+
+            res = on_click_save()
+            print(res)
+            # -> saved
         """
         @functools.wraps(func)
         def _wraps_catch_exception(*args: object, **kwargs: Any) -> Any:

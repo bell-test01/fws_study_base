@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.3.0.1
+    2.5.0.1
 """
 
 import tkinter as tk
@@ -70,6 +70,10 @@ def is_dark_mode() -> bool:
         なし
     Returns:
         bool - ダークモードの場合は True、ライトモードの場合は False。
+    Example:
+        dark_enabled = is_dark_mode()
+        print(dark_enabled)
+        # -> False
     """
     return _is_dark_mode
 
@@ -85,6 +89,10 @@ def get_text_colors(is_disabled: bool = False) -> tuple[str, str]:
         is_disabled: bool - 無効化状態（disabled）の場合は True。デフォルトは False。
     Returns:
         tuple[str, str] - (background, foreground) のカラーコードタプル。
+    Example:
+        bg_color, fg_color = get_text_colors(is_disabled=False)
+        print((bg_color, fg_color))
+        # -> ('white', 'black')
     """
     palette: dict[str, str] = DARK_PALETTE if _is_dark_mode else LIGHT_PALETTE
     if is_disabled:
@@ -103,6 +111,10 @@ def get_treeview_stripe_colors() -> tuple[str, str]:
         なし
     Returns:
         tuple[str, str] - (stripe_even_bg, stripe_odd_bg) のカラーコードタプル。
+    Example:
+        even_bg, odd_bg = get_treeview_stripe_colors()
+        print((even_bg, odd_bg))
+        # -> ('#f0f0f0', '#ffffff')
     """
     palette: dict[str, str] = DARK_PALETTE if _is_dark_mode else LIGHT_PALETTE
     return (palette["stripe_even_bg"], palette["stripe_odd_bg"])
@@ -118,6 +130,10 @@ def get_status_fg_color(is_error: bool = False) -> str:
         is_error: bool - エラー状態の場合は True。デフォルトは False。
     Returns:
         str - ステータス文字のカラーコード。
+    Example:
+        fg_color = get_status_fg_color(is_error=True)
+        print(fg_color)
+        # -> #d32f2f
     """
     palette: dict[str, str] = DARK_PALETTE if _is_dark_mode else LIGHT_PALETTE
     return palette["error_fg"] if is_error else palette["fg"]
@@ -135,6 +151,9 @@ def apply_widget_theme(widget: tk.Misc) -> None:
         widget: tk.Misc - 配色適用対象のルートまたは親ウィジェット。
     Returns:
         None - 戻り値なし。
+    Example:
+        apply_widget_theme(root)
+        # -> None（配下の tk ウィジェットと Treeview タグへ現在モードの配色を適用）
     """
     palette: dict[str, str] = DARK_PALETTE if _is_dark_mode else LIGHT_PALETTE
     _apply_widget_theme_recursive(widget, palette)
@@ -528,6 +547,9 @@ def sync_treeview_rowheight(root: tk.Misc, app_font: Any) -> None:
         app_font: Any - 行高計測対象の名前付きフォントオブジェクト。
     Returns:
         None - 戻り値なし。
+    Example:
+        sync_treeview_rowheight(root, app_font)
+        # -> None（フォントの linespace に合わせて Treeview の rowheight を更新）
     """
     if hasattr(app_font, "metrics"):
         rowheight: int = max(int(app_font.metrics("linespace")) + 6, 20)
@@ -548,6 +570,9 @@ def apply_color_mode(root: tk.Misc, is_dark: bool, app_font: Any = None) -> None
         app_font: Any - 維持・適用するフォント指定。省略時は切替前の "." フォント設定を維持します。
     Returns:
         None - 戻り値なし。
+    Example:
+        apply_color_mode(root, is_dark=True)
+        # -> None（ダークモードへ切り替え、全ウィジェットへ配色を適用）
     """
     global _is_dark_mode
 
@@ -588,6 +613,9 @@ def apply_default_font(font_name: str = "Meiryo UI", font_size: int = 9) -> None
         font_size: int - フォントサイズ。デフォルトは 9。
     Returns:
         None - 戻り値なし。
+    Example:
+        apply_default_font("Meiryo UI", 10)
+        # -> None（標準フォントを Meiryo UI 10pt に設定）
     """
     style: ttk.Style = ttk.Style()
     default_font: tuple[str, int] = (font_name, font_size)
@@ -605,6 +633,10 @@ def apply_theme(theme_name: str) -> bool:
         theme_name: str - 適用するテーマ名。
     Returns:
         bool - テーマの適用に成功した場合は True、テーマが存在しない場合は False。
+    Example:
+        applied = apply_theme("clam")
+        print(applied)
+        # -> True
     """
     style: ttk.Style = ttk.Style()
     if theme_name in style.theme_names():

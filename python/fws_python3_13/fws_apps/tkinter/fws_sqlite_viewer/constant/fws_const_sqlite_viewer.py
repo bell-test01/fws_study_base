@@ -2,17 +2,19 @@
 Summary:
     fws_const_sqlite_viewer 定数定義および初期設定モジュール。
 Description:
-    fws_sqlite_viewer アプリ全体で使用する定数、パス管理変数、およびロガー・セッション・メッセージの初期設定関数を提供します。
+    fws_sqlite_viewer アプリ全体で使用する定数、パス管理変数、およびロガー・セッション・メッセージ・固定値（master_code_value）マスタの初期設定関数を提供します。
 Attachment:
     なし
 Version:
-    2.1.0.2
+    3.0.1.0
 """
 #region imports
 from pathlib import Path
 from typing import Any
 
+from fws_lib.constant import fws_const_lib
 from fws_lib.general import (
+    fws_common_master,
     fws_file,
     fws_json,
     fws_log,
@@ -24,33 +26,54 @@ from fws_lib.gui.utils import fws_gui_util_event_exception
 #------------------------------------------------------------------------------
 # アプリケーション管理値
 #------------------------------------------------------------------------------
-APP_VERSION: str = "2.1.0.2"
+APP_VERSION: str = "3.0.1.0"
 """str - アプリケーションバージョン"""
 APP_NAME_ENGLISH: str = "fws_sqlite_viewer"
 """str - アプリケーション英語名称"""
-APP_FONT_NAME: str = "Meiryo UI"
+APP_TOOL_ID: str = "T0002"
+"""str - 共通マスタ上の自アプリツールID"""
+APP_FONT_NAME: str = ""
 """str - アプリケーション標準フォント名"""
+
+#------------------------------------------------------------------------------
+# 固定値マスタ（master_code_value）グループ・コードID定数
+#------------------------------------------------------------------------------
+CODE_GROUP_APP_FONT: str = "APP_FONT"
+"""str - 共通UIフォント設定コードグループID"""
+CODE_ID_FONT_NAME: str = "FONT_NAME"
+"""str - 標準フォント名コードID"""
+CODE_ID_FONT_SIZE: str = "FONT_SIZE"
+"""str - 標準フォントサイズコードID"""
+CODE_ID_MIN_FONT_SIZE: str = "MIN_FONT_SIZE"
+"""str - 最小フォントサイズコードID"""
+CODE_ID_MAX_FONT_SIZE: str = "MAX_FONT_SIZE"
+"""str - 最大フォントサイズコードID"""
+CODE_GROUP_UI_SETTINGS: str = "UI_SETTINGS"
+"""str - UI設定コードグループID"""
+CODE_ID_WINDOW_MIN_WIDTH: str = "WINDOW_MIN_WIDTH"
+"""str - ウィンドウ最小幅コードID"""
+CODE_ID_WINDOW_MIN_HEIGHT: str = "WINDOW_MIN_HEIGHT"
+"""str - ウィンドウ最小高さコードID"""
+CODE_ID_STATUS_MESSAGE_TIMEOUT_MS: str = "STATUS_MESSAGE_TIMEOUT_MS"
+"""str - ステータスバー一時メッセージ表示時間コードID"""
+CODE_ID_DEFAULT_MAIN_GEOMETRY: str = "DEFAULT_MAIN_GEOMETRY"
+"""str - メイン画面デフォルトジオメトリコードID"""
+CODE_GROUP_SQL_DATA_TYPES: str = "SQL_DATA_TYPES"
+"""str - SQLデータ型候補コードグループID"""
 
 #------------------------------------------------------------------------------
 # 画面・UI定数
 #------------------------------------------------------------------------------
 WINDOW_TITLE: str = f"{APP_NAME_ENGLISH} v{APP_VERSION}"
 """str - メインウィンドウのタイトル"""
-WINDOW_MIN_WIDTH: int = 600
+WINDOW_MIN_WIDTH: int = 0
 """int - ウィンドウの最小幅"""
-WINDOW_MIN_HEIGHT: int = 400
+WINDOW_MIN_HEIGHT: int = 0
 """int - ウィンドウの最小高さ"""
-STATUS_MESSAGE_TIMEOUT_MS: int = 3000
+STATUS_MESSAGE_TIMEOUT_MS: int = 0
 """int - ステータスバーの一時メッセージ表示時間（ミリ秒）"""
 
-SQL_DATA_TYPES: list[str] = [
-    "INTEGER", "INT", "BIGINT", "SMALLINT", "TINYINT", "BIT",
-    "DECIMAL(18,2)", "FLOAT", "REAL", "NUMERIC",
-    "VARCHAR(50)", "VARCHAR(255)", "VARCHAR(MAX)",
-    "NVARCHAR(50)", "NVARCHAR(255)", "NVARCHAR(MAX)", "TEXT",
-    "DATE", "TIME", "DATETIME", "DATETIME2",
-    "UNIQUEIDENTIFIER", "BLOB", "VARBINARY(MAX)",
-]
+SQL_DATA_TYPES: list[str] = []
 """list[str] - SQLiteおよびSQL Serverでよく用いられるデータ型のリスト"""
 
 VIEW_NAME_FWS_VIEW_SQLITE_VIEWER: str = "fws_view_sqlite_viewer"
@@ -71,7 +94,7 @@ def initialize_application(project_dir: Path, app_dir: Path) -> None:
         アプリケーションの全体初期化を実行します。
     Description:
         ルートディレクトリ設定、ロギング設定、イベント例外ハンドラ設定、セッションファイル読み込み、
-        共通マスタデータベース初期化、および共通メッセージマスタ読み込みを順次実行します。
+        共通マスタデータベース初期化、共通メッセージマスタ読み込み、および固定値（master_code_value）マスタ読み込みを順次実行します。
     Args:
         project_dir: Path - プロジェクトのルートディレクトリパス。
         app_dir: Path - アプリケーションのルートディレクトリパス。
@@ -84,6 +107,7 @@ def initialize_application(project_dir: Path, app_dir: Path) -> None:
     _setup_session_file_data()
     _create_init_db_file()
     _setup_messages()
+    _setup_code_values()
 
 
 #region PathSetting
@@ -120,12 +144,10 @@ PATH_APP_LOG_FILE: Path = Path()
 #--------------------------------------
 DIR_DB: Path = Path()
 """Path - データベース共通ディレクトリ"""
-PATH_MST_COMMON_DB_FILE: Path = Path()
+PATH_MASTER_COMMON_DB_FILE: Path = Path()
 """Path - 共通マスタDBファイルパス"""
-DB_NAME_MST_COMMON: str = "fws_mst_common"
-"""str - 共通マスタデータベース名称（兼ATTACHスキーマエイリアス名）"""
-ATTACHE_DB_PATHS: dict[str, str | Path] = {}
-"""dict[str, str | Path] - アタッチデータベースパス辞書"""
+PATH_INIT_MASTER_COMMON_SQL: Path = Path()
+"""Path - 共通マスタDBスキーマ初期化SQLファイルパス"""
 
 
 def _setup_app_dir(project_dir: Path, app_dir: Path) -> None:
@@ -143,8 +165,8 @@ def _setup_app_dir(project_dir: Path, app_dir: Path) -> None:
     global DIR_PROJECT \
         , DIR_APP \
         , DIR_DB \
-        , PATH_MST_COMMON_DB_FILE \
-        , ATTACHE_DB_PATHS \
+        , PATH_MASTER_COMMON_DB_FILE \
+        , PATH_INIT_MASTER_COMMON_SQL \
         , DIR_APP_DATA \
         , PATH_APP_SESSION_FILE \
         , DIR_APP_OUTPUT, DIR_APP_TMP, DIR_APP_LOG \
@@ -160,10 +182,10 @@ def _setup_app_dir(project_dir: Path, app_dir: Path) -> None:
     PATH_APP_LOG_FILE = DIR_APP_LOG / f"{APP_NAME_ENGLISH}.log"
 
     DIR_DB = DIR_APP.parent.parent / "DB"
-    PATH_MST_COMMON_DB_FILE = DIR_DB / f"{DB_NAME_MST_COMMON}.db"
-    ATTACHE_DB_PATHS = {
-        DB_NAME_MST_COMMON: PATH_MST_COMMON_DB_FILE,
-    }
+    PATH_MASTER_COMMON_DB_FILE = DIR_DB / fws_const_lib.FILE_NAME_MASTER_COMMON_DB
+    PATH_INIT_MASTER_COMMON_SQL = (
+        DIR_PROJECT / "fws_lib" / "general" / "sql" / "init_master_common.sql"
+    )
 #endregion
 #endregion
 
@@ -224,7 +246,7 @@ SESSION_DATA: dict[str, Any] = {}
 """dict[str, Any] - セッションデータメモリ保持用辞書"""
 SESSION_KEY_GEOMETRY: str = "geometry"
 """str - ウィンドウジオメトリのキー"""
-DEFAULT_MAIN_GEOMETRY: str = "1000x650"
+DEFAULT_MAIN_GEOMETRY: str = ""
 """str - メイン画面デフォルトジオメトリ"""
 SESSION_KEY_FONT_SIZE: str = "font_size"
 """str - 画面フォントサイズのセッションキー"""
@@ -234,11 +256,11 @@ SESSION_KEY_MAIN_DB: str = "main_db"
 """str - 前回接続メインDBパスのセッションキー"""
 SESSION_KEY_ATTACHED_DBS: str = "attached_dbs"
 """str - 前回アタッチDB一覧のセッションキー"""
-DEFAULT_APP_FONT_SIZE: int = 9
+DEFAULT_APP_FONT_SIZE: int = 0
 """int - アプリケーション標準フォントサイズ（デフォルト値）"""
-MIN_APP_FONT_SIZE: int = 6
+MIN_APP_FONT_SIZE: int = 0
 """int - アプリケーション標準フォントサイズ（最小値）"""
-MAX_APP_FONT_SIZE: int = 32
+MAX_APP_FONT_SIZE: int = 0
 """int - アプリケーション標準フォントサイズ（最大値）"""
 
 
@@ -262,20 +284,22 @@ def _setup_session_file_data() -> None:
 
 
 #region PublicMethod
-def load_window_geometry(window_key: str, default_geometry: str = DEFAULT_MAIN_GEOMETRY) -> str:
+def load_window_geometry(window_key: str, default_geometry: str = "") -> str:
     """
     Summary:
         ウィンドウサイズをセッションデータから取得します。
     Description:
-        指定された画面キーのサイズを取得し、未設定の場合は default_geometry を返却します。
+        指定された画面キーのサイズを取得し、未設定の場合は default_geometry
+        （空文字の場合は初期化後の DEFAULT_MAIN_GEOMETRY）を返却します。
     Args:
         window_key: str - 画面識別キー。
-        default_geometry: str - 未設定時のデフォルトジオメトリ文字列。
+        default_geometry: str - 未設定時のデフォルトジオメトリ文字列（空文字時は DEFAULT_MAIN_GEOMETRY）。
     Returns:
         str - 復元対象のジオメトリ文字列。
     """
     geometry_dict: dict[str, Any] = SESSION_DATA.get(SESSION_KEY_GEOMETRY, {})
-    return str(geometry_dict.get(window_key, default_geometry))
+    resolved_default: str = default_geometry or DEFAULT_MAIN_GEOMETRY
+    return str(geometry_dict.get(window_key, resolved_default))
 
 
 def save_window_geometry(window_key: str, window_width: int, window_height: int) -> None:
@@ -434,8 +458,6 @@ def _save_session_file_data() -> None:
 
 #region MsgSetting
 #region Setting
-MESSAGES_DATA: dict[str, str] = {}
-"""dict[str, str] - メッセージデータメモリ保持用辞書"""
 #------------------------------------------------------------------------------
 # メッセージID・語句ID定数
 #------------------------------------------------------------------------------
@@ -555,18 +577,14 @@ def _setup_messages() -> None:
     Summary:
         共通メッセージ・語句マスタをデータベースから読み込みます。
     Description:
-        fws_mst_common.mst_messages テーブルからメッセージIDおよびメッセージ文字列を全件取得し、
-        メモリ上の MESSAGES_DATA に展開します。
+        fws_common_master.initialize() を呼び出し、共通（T0000）および自アプリ（APP_TOOL_ID）の
+        有効世代メッセージを共通マスタキャッシュへ読み込みます。
     Args:
         なし
     Returns:
         None - 戻り値なし。
     """
-    global MESSAGES_DATA
-    sql_text: str = "SELECT message_id, message_text FROM fws_mst_common.mst_messages;"
-    with fws_sqlite.FwsSqlite(":memory:", ATTACHE_DB_PATHS) as fws_sqlite_obj:
-        rows: list[Any] = fws_sqlite_obj.execute_fetch_all(sql_text)
-    MESSAGES_DATA = {str(row["message_id"]): str(row["message_text"]) for row in rows}
+    fws_common_master.initialize(PATH_MASTER_COMMON_DB_FILE, APP_TOOL_ID)
 #endregion
 
 
@@ -576,62 +594,104 @@ def get_message(message_id: str, params: list[Any] | tuple[Any, ...] | None = No
     Summary:
         メッセージIDに対応する文言を取得し、プレースホルダーを置換します。
     Description:
-        MESSAGES_DATA からメッセージIDに対応する文言を取得し、未定義時は message_id をそのまま使用します。
-        params が指定された場合は {0}, {1}... のプレースホルダーを順次置換して返却します。
-        params 内の要素が MESSAGES_DATA に登録済みのコードである場合はDB定義文言へ解決し、
-        未登録の場合は str(param) をそのまま埋め込みます。
+        fws_common_master.get_message() へ処理を委譲し、共通マスタキャッシュから
+        メッセージ文言の取得およびパラメータ置換を行います。
     Args:
         message_id: str - メッセージIDまたは語句ID。
         params: list[Any] | tuple[Any, ...] | None - プレースホルダー置換用パラメータ（省略時はNone）。
     Returns:
         str - 整形済みメッセージ文言。
+    Example:
+        msg = get_message("I007", ["P011", "P012"])
+        # -> "カラーモードを [ダークモード] に切り替えました。"
     """
-    message_text: str = MESSAGES_DATA.get(message_id, message_id)
-    if params is not None:
-        for idx, param in enumerate(params):
-            # 埋め込みパラメータが語句マスタIDなら解決し、未登録なら値そのものを埋め込む
-            resolved_param: str = MESSAGES_DATA.get(str(param), str(param))
-            message_text = message_text.replace(f"{{{idx}}}", resolved_param)
-    return message_text
+    return fws_common_master.get_message(message_id, params)
 #endregion
 #endregion
 
-#region InitDbSetting
+#region CodeValueSetting
 #region Setting
-FILE_NAME_INIT_DB_SQL: str = "init_db.sql"
-"""str - データベース初期化SQLファイル名"""
-
-
-def _create_init_db_file() -> None:
+def _setup_code_values() -> None:
     """
     Summary:
-        初期データベースファイルを生成し初期化SQLを実行します。
+        固定値マスタ（master_code_value）を共通マスタキャッシュからモジュール定数へ反映します。
     Description:
-        DBディレクトリと共通マスタDBファイルを生成・初期化し、data/init_db.sql および data/init_db_data.sql を実行します。
+        fws_common_master.initialize() 実行後に呼び出し、共通（T0000）および自アプリ（APP_TOOL_ID）の
+        固定値設定値を取得して各モジュールグローバル変数へ代入します。
     Args:
         なし
     Returns:
         None - 戻り値なし。
     """
-    sql_path: Path = DIR_APP_DATA / FILE_NAME_INIT_DB_SQL
-    if not fws_file.is_file(sql_path):
-        return
+    global APP_FONT_NAME \
+        , WINDOW_MIN_WIDTH \
+        , WINDOW_MIN_HEIGHT \
+        , STATUS_MESSAGE_TIMEOUT_MS \
+        , SQL_DATA_TYPES \
+        , DEFAULT_MAIN_GEOMETRY \
+        , DEFAULT_APP_FONT_SIZE \
+        , MIN_APP_FONT_SIZE \
+        , MAX_APP_FONT_SIZE
+    APP_FONT_NAME = str(
+        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_FONT_NAME)
+    )
+    DEFAULT_APP_FONT_SIZE = int(
+        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_FONT_SIZE)
+    )
+    MIN_APP_FONT_SIZE = int(
+        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_MIN_FONT_SIZE)
+    )
+    MAX_APP_FONT_SIZE = int(
+        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_MAX_FONT_SIZE)
+    )
+    WINDOW_MIN_WIDTH = int(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_WINDOW_MIN_WIDTH)
+    )
+    WINDOW_MIN_HEIGHT = int(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_WINDOW_MIN_HEIGHT)
+    )
+    STATUS_MESSAGE_TIMEOUT_MS = int(
+        fws_common_master.get_code_value(
+            CODE_GROUP_UI_SETTINGS, CODE_ID_STATUS_MESSAGE_TIMEOUT_MS
+        )
+    )
+    DEFAULT_MAIN_GEOMETRY = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_UI_SETTINGS, CODE_ID_DEFAULT_MAIN_GEOMETRY
+        )
+    )
+    SQL_DATA_TYPES = [
+        str(value)
+        for value in fws_common_master.get_code_value(CODE_GROUP_SQL_DATA_TYPES).keys()
+    ]
+#endregion
+#endregion
 
+#region InitDbSetting
+#region Setting
+def _create_init_db_file() -> None:
+    """
+    Summary:
+        初期データベースファイルを生成し初期化SQLを実行します。
+    Description:
+        DBディレクトリを作成した上で共通マスタDBへ直接接続し、
+        init_master_common.sql（3テーブル構築）および data/init_db_data.sql を順次実行します。
+    Args:
+        なし
+    Returns:
+        None - 戻り値なし。
+    """
     if not fws_file.is_dir(DIR_DB):
         fws_file.create_dir(DIR_DB)
 
-    if not fws_file.is_file(PATH_MST_COMMON_DB_FILE):
-        fws_file.create_empty_file(PATH_MST_COMMON_DB_FILE)
+    init_schema_sql_text: str = fws_file.read_text_all(PATH_INIT_MASTER_COMMON_SQL)
+    init_data_path: Path = DIR_APP_DATA / "init_db_data.sql"
 
-    sql_text: str = fws_file.read_text_all(sql_path)
-    # インメモリ接続へ共通マスタDBをアタッチした状態で初期化DDLを実行する
-    with fws_sqlite.FwsSqlite(":memory:", ATTACHE_DB_PATHS) as fws_sqlite_obj:
-        fws_sqlite_obj.execute_script(sql_text)
+    # 共通マスタDBへ直接接続し、3テーブルスキーマ構築後に自アプリ初期データを投入する
+    with fws_sqlite.FwsSqlite(PATH_MASTER_COMMON_DB_FILE) as fws_sqlite_obj:
+        fws_sqlite_obj.execute_script(init_schema_sql_text)
 
-        # 本番運用時も必須の共通メッセージ・語句マスタデータを投入する。
-        if fws_file.is_file(DIR_APP_DATA / "init_db_data.sql"):
-            fws_sqlite_obj.execute_script(
-                fws_file.read_text_all(DIR_APP_DATA / "init_db_data.sql")
-            )
+        if fws_file.is_file(init_data_path):
+            fws_sqlite_obj.execute_script(fws_file.read_text_all(init_data_path))
 #endregion
 #endregion

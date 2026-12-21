@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.3.0.0
+    4.0.0.0
 """
 
 from collections.abc import Callable
@@ -29,7 +29,7 @@ _FIELD_DESCRIPTIONS: tuple[tuple[str, str], ...] = (
     ("path_app_log_file", "専用ログファイル (<app>.log)"),
     ("dir_db", "共通DBフォルダ (DB)"),
     ("path_app_db_file", "アプリ専用DB (<app>.db)"),
-    ("path_mst_common_db", "共通マスタDB (fws_mst_common.db)"),
+    ("path_master_common_db", "共通マスタDB (fws_master_common.db)"),
 )
 
 

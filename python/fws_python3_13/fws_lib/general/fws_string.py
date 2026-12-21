@@ -6,11 +6,15 @@ Description:
 Attachment:
     なし
 Version:
-    2.3.0.1
+    2.7.0.0
 """
+#region imports
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Literal
+#endregion
 
+
+#region Type
 DateTimeFormatType = Literal[
     # --- 日付＋時刻 ---
     "%Y-%m-%d %H:%M:%S",      # 例: 2026-10-26 02:15:30 (標準・DB・ログ用)
@@ -31,35 +35,58 @@ DateTimeFormatType = Literal[
     "%Y年%m月%d日",           # 例: 2026年10月26日
     "%Y年%m月%d日 %H時%M分%S秒", # 例: 2026年10月26日 02時15分30秒
 ]
+#endregion
 
-def is_empty_or_whitespace(text: Optional[str]) -> bool:
+
+#region Public Functions
+def is_empty_or_whitespace(text: str | None) -> bool:
     """
     Summary:
         文字列が空、または空白文字のみで構成されているかを判定します。
     Description:
         入力が None の場合、または strip() の結果が空文字列の場合に True を返します。
     Args:
-        text: Optional[str] - 判定対象の文字列。
+        text: str | None - 判定対象の文字列。
     Returns:
         bool - 空または空白のみの場合は True、それ以外は False。
+    Example:
+        is_empty_or_whitespace("   ")
+        # -> True
+        is_empty_or_whitespace("hello")
+        # -> False
     """
     if text is None:
         return True
     return text.strip() == ""
 
-def get_datetime_to_format_string(datetime_format_type:DateTimeFormatType,target_datetime:datetime = datetime.now()):
+
+def get_datetime_to_format_string(
+    datetime_format_type: DateTimeFormatType,
+    target_datetime: datetime | None = None,
+) -> str:
     """
     Summary:
-        現在時刻を指定されたフォーマットの文字列として返します。
+        日時を指定されたフォーマットの文字列として返します。
     Description:
-        デフォルトでは '%Y-%m-%d %H:%M:%S' 形式で返します。
+        target_datetime が指定された場合はその日時を、省略（None）された場合は
+        呼び出し時点の現在時刻（datetime.now()）を指定フォーマットの文字列へ変換します。
     Args:
         datetime_format_type: DateTimeFormatType - 日時フォーマットタイプ。
-        target_datetime: datetime - 変換対象の日時。
+        target_datetime: datetime | None - 変換対象の日時。省略時は呼び出し時点の現在時刻を使用。
     Returns:
         str - フォーマットされたタイムスタンプ文字列。
+    Example:
+        get_datetime_to_format_string("%Y-%m-%d %H:%M:%S", datetime(2026, 4, 1, 9, 30, 0))
+        # -> '2026-04-01 09:30:00'
+        get_datetime_to_format_string("%Y/%m/%d")
+        # -> '2026/04/01' (呼び出し時点の現在日付)
     """
-    return target_datetime.strftime(datetime_format_type)
+    # デフォルト引数に datetime.now() を置くとモジュール読込時点に固定されるため、呼び出し時に解決する
+    resolved_dt: datetime = (
+        target_datetime if target_datetime is not None else datetime.now()
+    )
+    return resolved_dt.strftime(datetime_format_type)
+
 
 def escape_newlines(text: str) -> str:
     r"""
@@ -71,10 +98,14 @@ def escape_newlines(text: str) -> str:
         text: str - 変換対象の文字列。
     Returns:
         str - バックスラッシュおよび改行コードをエスケープした文字列。
+    Example:
+        escape_newlines("line1\nC:\\dir")
+        # -> 'line1\\nC:\\\\dir'
     """
     # Windowsパス等の '\' を保護するため、改行コード正規化後に '\' -> '\\' を先行してエスケープする
     normalized_text: str = text.replace("\r\n", "\n").replace("\r", "\n")
     return normalized_text.replace("\\", "\\\\").replace("\n", "\\n")
+
 
 def unescape_newlines(text: str) -> str:
     r"""
@@ -87,6 +118,9 @@ def unescape_newlines(text: str) -> str:
         text: str - 復元対象のエスケープ済み文字列。
     Returns:
         str - 実改行および元のバックスラッシュへ復元された文字列。
+    Example:
+        unescape_newlines("line1\\nC:\\\\dir")
+        # -> 'line1\nC:\\dir'
     """
     # replace連鎖による誤復元（例: '\\n' の二重解釈）を防ぐため、先読み付き単一パスで復元する
     result_chars: list[str] = []
@@ -107,3 +141,4 @@ def unescape_newlines(text: str) -> str:
         result_chars.append(current_char)
         index += 1
     return "".join(result_chars)
+#endregion

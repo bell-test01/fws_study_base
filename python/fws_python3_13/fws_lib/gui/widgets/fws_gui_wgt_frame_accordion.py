@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.3.0.1
+    2.5.0.1
 """
 #region imports
 import tkinter as tk
@@ -23,6 +23,10 @@ class FwsFrameAccordion(ttk.Frame):
     Description:
         ttk.Frame を継承し、ヘッダー（タイトルラベル、トグルボタン）とコンテンツコンテナを配置して、
         トグルボタン押下によるコンテンツ領域の表示・非表示を自律制御します。
+    Example:
+        fws_frame_accordion_obj = FwsFrameAccordion(parent_frame, title="詳細設定")
+        fws_frame_accordion_obj.get_title()
+        # -> '詳細設定'
     """
 
     #region Constructor
@@ -45,6 +49,9 @@ class FwsFrameAccordion(ttk.Frame):
             **kwargs: Any - ttk.Frame に渡す追加オプション。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_frame_accordion_obj = FwsFrameAccordion(parent_frame, title="詳細設定", is_expanded=True)
+            # -> <FwsFrameAccordion object>
         """
         super().__init__(parent, style="Border.TFrame", **kwargs)
         self.frm_header: ttk.Frame
@@ -107,6 +114,10 @@ class FwsFrameAccordion(ttk.Frame):
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_frame_accordion_obj.expand()
+            fws_frame_accordion_obj.is_expanded
+            # -> True
         """
         # 既に展開済みなら仮想イベントの重複発火を防ぐため早期リターン
         if self.is_expanded:
@@ -128,6 +139,10 @@ class FwsFrameAccordion(ttk.Frame):
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_frame_accordion_obj.collapse()
+            fws_frame_accordion_obj.is_expanded
+            # -> False
         """
         # 既に折りたたみ済みなら仮想イベントの重複発火を防ぐため早期リターン
         if not self.is_expanded:
@@ -149,6 +164,10 @@ class FwsFrameAccordion(ttk.Frame):
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_frame_accordion_obj.toggle()
+            fws_frame_accordion_obj.is_expanded
+            # -> False (展開状態から呼び出した場合)
         """
         if self.is_expanded:
             self.collapse()
@@ -165,6 +184,10 @@ class FwsFrameAccordion(ttk.Frame):
             title: str - 新しいタイトル文字列。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_frame_accordion_obj.set_title("基本設定")
+            fws_frame_accordion_obj.get_title()
+            # -> '基本設定'
         """
         self.lbl_title.configure(text=title)
 
@@ -178,6 +201,9 @@ class FwsFrameAccordion(ttk.Frame):
             なし
         Returns:
             str - 現在のタイトル文字列。
+        Example:
+            title = fws_frame_accordion_obj.get_title()
+            # -> '基本設定'
         """
         return str(self.lbl_title.cget("text"))
     #endregion

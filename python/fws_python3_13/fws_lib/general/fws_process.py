@@ -8,7 +8,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.5.0.0
+    2.5.0.1
 """
 #region imports
 import os
@@ -33,6 +33,9 @@ def start_process(
         cwd: Path | str | None - プロセスの作業ディレクトリ。省略時はNone。
     Returns:
         subprocess.Popen[bytes] - 起動したプロセスのPopenオブジェクト。
+    Example:
+        proc = start_process(["notepad.exe", "readme.txt"], cwd=Path("docs"))
+        # -> <Popen: returncode: None args: ['notepad.exe', 'readme.txt']>
     """
     working_dir: str | None = str(Path(cwd).resolve()) if cwd is not None else None
     return subprocess.Popen(command_args, cwd=working_dir)
@@ -49,6 +52,9 @@ def open_by_os(target_path: Path | str) -> None:
         target_path: Path | str - 開く対象のファイルまたはディレクトリパス。
     Returns:
         None - 戻り値なし。
+    Example:
+        open_by_os(Path("output/report.xlsx"))
+        # -> None (既定アプリケーションで開く)
     """
     os.startfile(str(target_path))
 
@@ -64,6 +70,9 @@ def open_in_explorer(target_path: Path | str) -> None:
         target_path: Path | str - エクスプローラで表示するファイルまたはディレクトリパス。
     Returns:
         None - 戻り値なし。
+    Example:
+        open_in_explorer(Path("output/report.xlsx"))
+        # -> None (エクスプローラで対象を選択表示)
     """
     # Windows の explorer /select, は相対パスや / 区切りでファイルを選択できないため絶対パス・OS 標準区切りへ正規化する
     path_obj: Path = Path(target_path).resolve()
@@ -83,6 +92,9 @@ def open_url(url: str) -> None:
         url: str - 開く対象のURL文字列。
     Returns:
         None - 戻り値なし。
+    Example:
+        open_url("https://example.com")
+        # -> None (既定ブラウザでURLを開く)
     """
     webbrowser.open(url)
 #endregion

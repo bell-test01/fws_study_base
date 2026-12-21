@@ -2,11 +2,11 @@
 Summary:
     作業テンプレートエンティティモジュール。
 Description:
-    データベースの mst_task_templates テーブルの1レコードに対応するデータ構造を提供します。
+    データベースの master_task_templates テーブルの1レコードに対応するデータ構造を提供します。
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    Implemented
+    0.68.0.0
 """
 #region imports
 from dataclasses import dataclass
@@ -19,7 +19,7 @@ class FwsEntityChatTemplateTaskTemplate:
     Summary:
         作業テンプレートエンティティクラス。
     Description:
-        データベースの mst_task_templates テーブルの1レコード構造を保持します。
+        データベースの master_task_templates テーブルの1レコード構造を保持します。
     """
 
     task_template_id: str = ""

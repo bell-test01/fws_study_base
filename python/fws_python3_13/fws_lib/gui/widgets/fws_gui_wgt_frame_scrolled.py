@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.3.0.1
+    2.5.0.1
 """
 #region imports
 import tkinter as tk
@@ -25,6 +25,11 @@ class FwsFrameScrolled(ttk.Frame):
     Description:
         ttk.Frame を継承し、Canvas と垂直スクロールバーを grid 配置して、
         コンテンツフレームの動的サイズ変更や親幅レスポンシブ追従、マウスホイール連動スクロールを自律制御します。
+    Example:
+        fws_frame_scrolled_obj = FwsFrameScrolled(parent_frame)
+        fws_frame_scrolled_obj.scroll_to_top()
+        fws_frame_scrolled_obj.yview()
+        # -> (0.0, 1.0)
     """
 
     RESIZE_DEBOUNCE_MS: int = 40
@@ -42,6 +47,9 @@ class FwsFrameScrolled(ttk.Frame):
             **kwargs: Any - ttk.Frame に渡す追加オプション。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_frame_scrolled_obj = FwsFrameScrolled(parent_frame)
+            # -> <FwsFrameScrolled object>
         """
         super().__init__(parent, **kwargs)
         self.content_frame: ttk.Frame
@@ -129,6 +137,9 @@ class FwsFrameScrolled(ttk.Frame):
             *args: Any - 可変長引数。
         Returns:
             Any - スクロール位置情報またはNone。
+        Example:
+            pos = fws_frame_scrolled_obj.yview()
+            # -> (0.0, 1.0)
         """
         return self._cvs_scroll.yview(*args)
 
@@ -142,6 +153,9 @@ class FwsFrameScrolled(ttk.Frame):
             fraction: float - 移動先位置（0.0〜1.0）。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_frame_scrolled_obj.yview_moveto(0.5)
+            # -> None (垂直スクロール位置を中央付近へ移動)
         """
         self._cvs_scroll.yview_moveto(fraction)
 
@@ -155,6 +169,9 @@ class FwsFrameScrolled(ttk.Frame):
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_frame_scrolled_obj.scroll_to_top()
+            # -> None (垂直スクロール位置を先頭 0.0 へ移動)
         """
         self._cvs_scroll.yview_moveto(0.0)
 
@@ -168,6 +185,9 @@ class FwsFrameScrolled(ttk.Frame):
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_frame_scrolled_obj.scroll_to_bottom()
+            # -> None (垂直スクロール位置を末尾 1.0 へ移動)
         """
         self._cvs_scroll.yview_moveto(1.0)
 
@@ -182,6 +202,9 @@ class FwsFrameScrolled(ttk.Frame):
             callback: Callable[[Any], None] - クリック時に呼び出すコールバック関数。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_frame_scrolled_obj.bind_background_click(lambda event: print(event.x, event.y))
+            # -> None (空白領域クリック時のイベントハンドラを登録)
         """
         self._cvs_scroll.bind("<ButtonPress-1>", callback, add="+")
         self.content_frame.bind("<ButtonPress-1>", callback, add="+")

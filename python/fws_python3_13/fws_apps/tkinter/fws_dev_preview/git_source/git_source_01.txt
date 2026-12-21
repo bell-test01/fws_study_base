@@ -1,5 +1,5 @@
 <<<FWS_BUNDLE_META app="fws_dev_preview" part="1/1" files="26" >>>
-<<<FWS_FILE_BEGIN path="README.md" sha256="d2ec791dda5b1289fba7945a4e0581acb85b84a88a408d62a44bb9f175de8f39" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="README.md" sha256="5e0c76c9080bd1fd30bc119a9963470f3c71415d60a66d7a1b7ff994f79b5c57" eof_nl="1" >>>
 # fws_dev_preview (fws_lib 部品カタログ・仕様ビューア)
 
 ## 概要
@@ -26,6 +26,34 @@ python fws_python3_13/fws_apps/tkinter/fws_dev_preview/fws_dev_preview.pyw
 ## バージョン別更新ファイル履歴
 
 バージョンごとに新規作成・更新したファイル一覧を記録します（今後のバージョンアップ時は新しいバージョン見出しを追記してください）。
+
+### 1.1.1.0
+
+- `README.md`
+- `constant/fws_const_dev_preview.py`
+- `docs_fws_dev_preview/01_architecture_and_spec.md`
+- `docs_fws_dev_preview/02_active_tasks_and_handover.md`
+- `docs_fws_dev_preview/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
+- `views/event/fws_event_dev_preview.py`
+
+### 1.1.0.0
+
+- `README.md`
+- `businesses/business/fws_business_ast_parser.py`
+- `businesses/entity/fws_entity_ast_class.py`
+- `businesses/entity/fws_entity_ast_function.py`
+- `constant/fws_const_dev_preview.py`
+- `docs_fws_dev_preview/01_architecture_and_spec.md`
+- `docs_fws_dev_preview/02_active_tasks_and_handover.md`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
+- `views/event/fws_event_dev_preview.py`
+- `views/logic/fws_logic_dev_preview.py`
+- `views/model/fws_model_catalog_tree_node.py`
+- `views/model/fws_model_component_detail.py`
+- `views/view/fws_view_dev_preview.py`
 
 ### 1.0.0.1
 
@@ -113,7 +141,7 @@ Version:
     1.0.0.0
 """
 <<<FWS_FILE_END path="businesses/business/__init__.py" >>>
-<<<FWS_FILE_BEGIN path="businesses/business/fws_business_ast_parser.py" sha256="33c6dc1f816aae79d897aa776c4adabb9d7641c14dae822e6faa1c0caa504f7d" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="businesses/business/fws_business_ast_parser.py" sha256="79d6ebdaf1e6befbd2f09c10a40b9f30e3765ff817b882a1b401c7bad6746e62" eof_nl="1" >>>
 """
 Summary:
     GUI非依存のPython AST解析エンジン Business モジュール。
@@ -124,12 +152,13 @@ Description:
 Attachment:
     docs_fws_dev_preview/implementation_plan.md
 Version:
-    1.0.0.1
+    1.1.0.0
 """
 
 import ast
 from pathlib import Path
 import re
+import textwrap
 from typing import Any
 
 from fws_apps.tkinter.fws_dev_preview.businesses.entity import fws_entity_ast_attribute
@@ -416,6 +445,7 @@ class FwsBusinessAstParser:
             methods=tuple(methods),
             is_private=class_node.name.startswith("_"),
             line_number=class_node.lineno,
+            example=class_doc["example"],
         )
 
     def _parse_function(
@@ -474,6 +504,7 @@ class FwsBusinessAstParser:
             is_async=isinstance(func_node, ast.AsyncFunctionDef),
             is_private=self._is_private_function_name(func_node.name),
             line_number=func_node.lineno,
+            example=doc_info["example"],
         )
 
     def _build_signature_and_parameters(
@@ -849,7 +880,7 @@ class FwsBusinessAstParser:
             doc: str | None - ast.get_docstring の戻り値。
         Returns:
             dict[str, Any] - summary, description, args, return_type, return_description,
-                raises, user_actions, screen_name, version を格納した辞書。
+                raises, user_actions, screen_name, version, example を格納した辞書。
         """
         result: dict[str, Any] = {
             "summary": "",
@@ -861,6 +892,7 @@ class FwsBusinessAstParser:
             "user_actions": (),
             "screen_name": "",
             "version": "",
+            "example": "",
         }
         if not doc:
             return result
@@ -882,16 +914,24 @@ class FwsBusinessAstParser:
         }
 
         current_section: str = "pre"
+        example_header_indent: int = 0
         raw_line: str
         # フェーズ1: 見出し行を検出し、見出し出現前(pre)および各セクション行バッファへ振り分け
         for raw_line in doc.splitlines():
             stripped: str = raw_line.strip()
-            matched_header, remainder = self._match_section_header(stripped)
-            if matched_header:
-                current_section = matched_header
-                if remainder:
-                    sections[current_section].append(remainder)
-                continue
+            line_indent: int = len(raw_line) - len(raw_line.lstrip(" "))
+            # Example内コードのインデント済み行(args: 等)が見出し誤認されないよう見出し以下のインデント行のみ判定
+            if current_section != "example" or (
+                stripped and line_indent <= example_header_indent
+            ):
+                matched_header, remainder = self._match_section_header(stripped)
+                if matched_header:
+                    current_section = matched_header
+                    if current_section == "example":
+                        example_header_indent = line_indent
+                    if remainder:
+                        sections[current_section].append(remainder)
+                    continue
             sections[current_section].append(raw_line)
 
         # フェーズ2: FWS明示見出しが無い場合は見出し前段落(pre)を概要・詳細へフォールバック
@@ -904,20 +944,14 @@ class FwsBusinessAstParser:
         if not description_text:
             description_text = pre_description
 
-        # Note / Example セクションは詳細説明の末尾へブロック形式で統合
-        extra_blocks: list[str] = []
+        # Note セクションは詳細説明の末尾へブロック形式で統合
         note_text: str = self._join_paragraph_lines(sections["note"])
         if note_text:
-            extra_blocks.append(f"[Note]\n{note_text}")
-        example_text: str = self._join_paragraph_lines(sections["example"])
-        if example_text:
-            extra_blocks.append(f"[Example]\n{example_text}")
-        if extra_blocks:
-            joined_extra: str = "\n\n".join(extra_blocks)
+            note_block: str = f"[Note]\n{note_text}"
             description_text = (
-                f"{description_text}\n\n{joined_extra}"
+                f"{description_text}\n\n{note_block}"
                 if description_text
-                else joined_extra
+                else note_block
             )
 
         # フェーズ3: 引数・戻り値・例外・UserAction等の構造化項目を解析
@@ -936,7 +970,28 @@ class FwsBusinessAstParser:
         )
         result["screen_name"] = self._join_paragraph_lines(sections["screen_name"])
         result["version"] = self._join_paragraph_lines(sections["version"])
+        result["example"] = self._format_example_lines(sections["example"])
         return result
+
+    def _format_example_lines(self, lines: list[str]) -> str:
+        """
+        Summary:
+            Example セクションの行群から相対インデントと内部空行を保持したコード文字列を整形します。
+        Description:
+            前後の空行のみを除去した上で textwrap.dedent を適用し、共通インデントを取り除きます。
+        Args:
+            lines: list[str] - Exampleセクションの生行リスト。
+        Returns:
+            str - 整形済み実行例コード文字列。
+        """
+        trimmed_lines: list[str] = list(lines)
+        while trimmed_lines and not trimmed_lines[0].strip():
+            trimmed_lines.pop(0)
+        while trimmed_lines and not trimmed_lines[-1].strip():
+            trimmed_lines.pop()
+        if not trimmed_lines:
+            return ""
+        return textwrap.dedent("\n".join(trimmed_lines))
 
     def _match_section_header(self, stripped_line: str) -> tuple[str, str]:
         """
@@ -1453,7 +1508,7 @@ class FwsEntityAstAttribute:
     is_private: bool
     """bool - アンダースコア始まりの非公開属性フラグ"""
 <<<FWS_FILE_END path="businesses/entity/fws_entity_ast_attribute.py" >>>
-<<<FWS_FILE_BEGIN path="businesses/entity/fws_entity_ast_class.py" sha256="2862320fa8bc1562a66543761ee8b71bd88e96984c5dc5a5a6de0e210432a219" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="businesses/entity/fws_entity_ast_class.py" sha256="b232433c663da8b4f2e26462f49771731a36dad99255b47d3b970246e7e712d8" eof_nl="1" >>>
 """
 Summary:
     AST解析によるクラス定義 Entity モジュール。
@@ -1463,7 +1518,7 @@ Description:
 Attachment:
     docs_fws_dev_preview/implementation_plan.md
 Version:
-    1.0.0.0
+    1.1.0.0
 """
 
 from dataclasses import dataclass
@@ -1497,8 +1552,10 @@ class FwsEntityAstClass:
     """bool - アンダースコア始まりの非公開クラスフラグ"""
     line_number: int
     """int - 定義開始行番号"""
+    example: str
+    """str - クラスレベルの実行例コード文字列"""
 <<<FWS_FILE_END path="businesses/entity/fws_entity_ast_class.py" >>>
-<<<FWS_FILE_BEGIN path="businesses/entity/fws_entity_ast_function.py" sha256="43907bad7b2613512d8365a9f1179eb53c6df78b0163b9f1026e79bb20cbe2c9" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="businesses/entity/fws_entity_ast_function.py" sha256="9b5f12dd7e6c590c29651d01c68b4e8ab92b02a1be6d33f9948f073556a3fc55" eof_nl="1" >>>
 """
 Summary:
     AST解析による関数・メソッド定義 Entity モジュール。
@@ -1508,7 +1565,7 @@ Description:
 Attachment:
     docs_fws_dev_preview/implementation_plan.md
 Version:
-    1.0.0.0
+    1.1.0.0
 """
 
 from dataclasses import dataclass
@@ -1556,6 +1613,8 @@ class FwsEntityAstFunction:
     """bool - 非公開メソッド・関数フラグ（ダンダーはFalse）"""
     line_number: int
     """int - 定義開始行番号"""
+    example: str
+    """str - 実行例コード文字列"""
 <<<FWS_FILE_END path="businesses/entity/fws_entity_ast_function.py" >>>
 <<<FWS_FILE_BEGIN path="businesses/entity/fws_entity_ast_module.py" sha256="ea72a98c49d1e46801baa0dfc8b766f37c1f136888dabd7d395788812beeda27" eof_nl="1" >>>
 """
@@ -1731,7 +1790,7 @@ Version:
     1.0.0.0
 """
 <<<FWS_FILE_END path="constant/__init__.py" >>>
-<<<FWS_FILE_BEGIN path="constant/fws_const_dev_preview.py" sha256="8b43a1b8bc53b24eec3f9745bc57fe052f7efbb4c6fa5d7377907fb0b0b1511e" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="constant/fws_const_dev_preview.py" sha256="e1d70e7a4d3c169cf582329fba2ecd8b5a8b50f2afaca3c5b57183ccd13b6ecc" eof_nl="1" >>>
 """
 Summary:
     fws_dev_preview アプリケーション定数定義モジュール。
@@ -1741,14 +1800,14 @@ Description:
 Attachment:
     docs_fws_dev_preview/implementation_plan.md
 Version:
-    1.0.0.1
+    1.1.1.0
 """
 
 from pathlib import Path
 from typing import Any
 
 # バージョン情報
-APP_VERSION: str = "1.0.0.1"
+APP_VERSION: str = "1.1.1.0"
 
 # アプリケーション識別情報
 APP_NAME_JP: str = "fws_lib 部品カタログ・仕様ビューア"
@@ -1875,7 +1934,7 @@ Version:
     1.0.0.0
 """
 <<<FWS_FILE_END path="views/event/__init__.py" >>>
-<<<FWS_FILE_BEGIN path="views/event/fws_event_dev_preview.py" sha256="29d0ec35b12e9b5b37068ace5c7a59074889324415d9804e5e767ef2810566c3" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/event/fws_event_dev_preview.py" sha256="62b526772268e36803d8bc0c5744048c0d15423bc13c47004a73c2e4b1b2d279" eof_nl="1" >>>
 """
 Summary:
     fws_dev_preview メイン画面 Event モジュール。
@@ -1887,13 +1946,15 @@ ScreenName:
 Attachment:
     docs_fws_dev_preview/implementation_plan.md
 Version:
-    1.0.0.1
+    1.1.1.0
 """
 
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog
 from tkinter import messagebox
+
+from fws_lib.gui.utils import fws_gui_util_window
 
 from fws_apps.tkinter.fws_dev_preview.views.logic import fws_logic_dev_preview
 from fws_apps.tkinter.fws_dev_preview.views.model import fws_model_catalog_tree_node
@@ -1934,9 +1995,13 @@ class FwsEventDevPreview:
         self._current_source_root: Path = Path()
         """Path - 現在表示中の対象ソースルートパス"""
         self._current_module_id: str = ""
-        """str - 現在右ペインへ表示中のモジュールID"""
-        self._node_module_map: dict[str, str] = {}
-        """dict[str, str] - TreeviewアイテムIDからモジュールIDへの対応マップ"""
+        """str - 現在中央ペインへ表示中のモジュールID"""
+        self._current_node_id: str = ""
+        """str - 現在左ペインツリーで選択中のノードID"""
+        self._node_info_map: dict[str, tuple[str, str]] = {}
+        """dict[str, tuple[str, str]] - TreeviewアイテムIDから(モジュールID, アンカー名)への対応マップ"""
+        self._is_updating_tree: bool = False
+        """bool - プログラムによるツリー更新・選択復元中のイベント再入防止フラグ"""
 
         self._bind_events()
 
@@ -2025,7 +2090,9 @@ class FwsEventDevPreview:
         """
         try:
             self._load_source_root(
-                self._current_source_root, preferred_module_id=self._current_module_id
+                self._current_source_root,
+                preferred_module_id=self._current_module_id,
+                preferred_node_id=self._current_node_id,
             )
         except Exception as err:
             self._handle_event_error("Reload", err)
@@ -2033,63 +2100,105 @@ class FwsEventDevPreview:
     def chk_show_private_click(self) -> None:
         """
         Summary:
-            非公開メンバー（_始まり）のAPI仕様表示を切り替えます。
+            非公開メンバー（_始まり）のツリーおよびAPI仕様表示を切り替えます。
         Description:
-            選択中モジュールのAPI仕様表示のみを即時再描画し、ステージ状態は維持します。
+            キャッシュ済みAST情報からツリーノードとAPI仕様のみを再構築し、
+            展開状態と選択メンバーを復元した上でライブデモステージは維持します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         UserAction:
-            非公開(_)も表示チェックボタン切替 - 選択中モジュールのAPI仕様が即時更新される。
+            非公開(_)も表示チェックボタン切替 - ツリーとAPI仕様が即時更新される。
         """
-        # モジュール未選択時はガードし、選択中のみデモステージを維持したまま仕様欄を再構築
-        if not self._current_module_id:
-            return
         try:
             show_private: bool = bool(
                 self._fws_view_dev_preview_obj.var_show_private.get()
             )
-            fws_model_component_detail_obj: fws_model_component_detail.FwsModelComponentDetail = (
-                self._fws_logic_dev_preview_obj.build_component_detail(
-                    self._current_module_id, show_private
+            preserved_open_ids: frozenset[str] = (
+                self._fws_view_dev_preview_obj.get_open_tree_node_ids()
+            )
+            nodes: list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode] = (
+                self._fws_logic_dev_preview_obj.build_catalog_tree_nodes(show_private)
+            )
+            self._update_tree_catalog(nodes, preserved_open_ids)
+
+            if self._current_module_id:
+                # 選択中メンバーが非公開フィルタで消えた場合は親モジュールノードへフォールバック
+                fallback_node_id: str = f"mod:{self._current_module_id}"
+                target_node_id: str = (
+                    self._current_node_id
+                    if self._current_node_id in self._node_info_map
+                    else (
+                        fallback_node_id
+                        if fallback_node_id in self._node_info_map
+                        else ""
+                    )
                 )
-            )
-            self._fws_view_dev_preview_obj.set_component_detail(
-                fws_model_component_detail_obj
-            )
+                target_anchor: str = ""
+                if target_node_id:
+                    self._select_tree_node_programmatically(target_node_id)
+                    self._current_node_id = target_node_id
+                    target_anchor = self._node_info_map[target_node_id][1]
+
+                fws_model_component_detail_obj: fws_model_component_detail.FwsModelComponentDetail = (
+                    self._fws_logic_dev_preview_obj.build_component_detail(
+                        self._current_module_id, show_private
+                    )
+                )
+                self._fws_view_dev_preview_obj.set_component_detail(
+                    fws_model_component_detail_obj
+                )
+                self._fws_view_dev_preview_obj.scroll_to_anchor(target_anchor)
+
             mode_label: str = "表示" if show_private else "非表示"
             self._append_log("ApiSpec", f"非公開メンバー表示を「{mode_label}」へ切替")
         except Exception as err:
             self._handle_event_error("ApiSpec", err)
 
-    def trv_components_select(self, _event: tk.Event | None = None) -> None:
+    def trv_components_select(self, _event: tk.Event) -> None:
         """
         Summary:
-            左ペインのツリー選択変更に応じて右ペインの表示を切り替えます。
+            左ペインのツリー選択変更に応じて中央ペインの仕様・アンカー位置およびデモを切り替えます。
         Description:
-            モジュールノード選択時のみ右ペインとデモステージを更新し、カテゴリノードは無視します。
+            別モジュール選択時はdocとdemoを再構築し、同一モジュール内メンバー選択時は
+            docの該当アンカー位置へ高速スクロール＆ハイライトのみ実行します。
         Args:
-            _event: tk.Event | None - Tkinterツリー選択イベントオブジェクト。
+            _event: tk.Event - Tkinterツリー選択イベントオブジェクト。
         Returns:
             None - 戻り値なし。
         UserAction:
-            左ペインのモジュールノードをクリック - 右ペインのコード・API仕様・画面構成ステージが切り替わる。
+            左ペインのモジュールまたはメンバーを選択 - 対象仕様へジャンプまたは表示切替する。
         """
+        # プログラムによるツリー再投入・選択復元中の <<TreeviewSelect>> 再入発火を抑止
+        if self._is_updating_tree:
+            return
         selected_items: tuple[str, ...] = (
             self._fws_view_dev_preview_obj.trv_components.selection()
         )
         if not selected_items:
             return
 
-        module_id: str = self._node_module_map.get(selected_items[0], "")
-        # カテゴリノード選択(module_id空)および同一モジュールの再選択は無視して再描画を防止
-        if not module_id or module_id == self._current_module_id:
+        node_id: str = selected_items[0]
+        node_info: tuple[str, str] | None = self._node_info_map.get(node_id)
+        # カテゴリノード(マップ未登録)は無視
+        if node_info is None:
             return
 
+        module_id: str
+        anchor_name: str
+        module_id, anchor_name = node_info
+
         try:
-            self._select_module(module_id)
-            self._append_log("Catalog", f"表示切替: {module_id}")
+            if module_id != self._current_module_id:
+                self._select_module(module_id, anchor_name)
+                self._current_node_id = node_id
+                self._append_log("Catalog", f"表示切替: {module_id}")
+                return
+
+            # 同一モジュール内の別メンバー選択時はdoc再描画・demo再構築を行わずアンカージャンプのみ実行
+            self._fws_view_dev_preview_obj.scroll_to_anchor(anchor_name)
+            self._current_node_id = node_id
         except Exception as err:
             self._handle_event_error("Catalog", err)
 
@@ -2144,12 +2253,16 @@ class FwsEventDevPreview:
             ウィンドウの閉じるボタン押下 - ウィンドウサイズと対象パスを保存して終了する。
         """
         try:
-            width: int = self._fws_view_dev_preview_obj.winfo_width()
-            height: int = self._fws_view_dev_preview_obj.winfo_height()
-            # 未描画時の極小サイズ(1x1)や無効ディレクトリでの誤上書きを防止
-            if width > 1 and height > 1 and self._current_source_root.is_dir():
+            window_size: tuple[int, int] | None = (
+                fws_gui_util_window.get_normal_window_size(
+                    self._fws_view_dev_preview_obj
+                )
+            )
+            # 通常状態かつ有効ディレクトリの場合のみ保存し、最大化・最小化・未描画時の誤上書きを防止
+            if window_size is not None and self._current_source_root.is_dir():
+                window_width, window_height = window_size
                 self._fws_logic_dev_preview_obj.save_session(
-                    width, height, self._current_source_root
+                    window_width, window_height, self._current_source_root
                 )
         except Exception as err:
             self._handle_event_error("Close", err)
@@ -2181,58 +2294,69 @@ class FwsEventDevPreview:
         self._append_log("System", f"ビューアを起動しました ({width}x{height})")
 
     def _load_source_root(
-        self, source_root: Path, preferred_module_id: str = ""
+        self,
+        source_root: Path,
+        preferred_module_id: str = "",
+        preferred_node_id: str = "",
     ) -> None:
         """
         Summary:
-            指定されたソースルートを再解析し左ペインおよび右ペインを更新します。
+            指定されたソースルートを再解析しツリー・仕様ペイン・デモペインを更新します。
         Description:
-            Logic層でAST解析とデモ解決を行い、カテゴリツリーを構築したうえで
-            指定モジュール（未指定または不在時は先頭モジュール）を選択表示します。
-            モジュール0件時は右ペイン詳細をクリアしデモ未定義案内を表示します。
+            Logic層でAST解析とデモ解決を行い、カタログツリーを構築したうえで
+            指定ノード（不在時は指定モジュールまたは先頭モジュール）を選択表示します。
+            モジュール0件時は詳細表示をクリアしデモ未定義案内を表示します。
         Args:
             source_root: Path - 解析対象のソースルートディレクトリパス。
             preferred_module_id: str - 再読込後に維持したいモジュールID。
+            preferred_node_id: str - 再読込後に維持したいツリーノードID。
         Returns:
             None - 戻り値なし。
         """
+        resolved_root: Path = source_root.resolve()
+        show_private: bool = bool(self._fws_view_dev_preview_obj.var_show_private.get())
+        preserved_open_ids: frozenset[str] = (
+            self._fws_view_dev_preview_obj.get_open_tree_node_ids()
+            if resolved_root == self._current_source_root
+            else frozenset()
+        )
+
         nodes: list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode]
         demo_root: Path
         total_count: int
         demo_count: int
         nodes, demo_root, total_count, demo_count = (
-            self._fws_logic_dev_preview_obj.reload_catalog(source_root)
+            self._fws_logic_dev_preview_obj.reload_catalog(resolved_root, show_private)
         )
 
-        self._current_source_root = source_root.resolve()
-        # TreeviewノードIDからモジュールIDを引く逆引きマップを構築
-        self._node_module_map = {
-            fws_model_catalog_tree_node_obj.node_id: fws_model_catalog_tree_node_obj.module_id
-            for fws_model_catalog_tree_node_obj in nodes
-            if fws_model_catalog_tree_node_obj.module_id
-        }
+        self._current_source_root = resolved_root
         self._fws_view_dev_preview_obj.set_root_paths(
             self._current_source_root, demo_root
         )
-        first_node_id: str = self._fws_view_dev_preview_obj.populate_component_catalog(
-            nodes
-        )
+        first_node_id: str = self._update_tree_catalog(nodes, preserved_open_ids)
 
-        # 再読込時は直前選択モジュールを優先復元し、不在時は先頭モジュールを選択
-        preferred_node_id: str = f"mod:{preferred_module_id}"
+        # 再読込時は直前選択メンバー -> 直前選択モジュール -> 先頭モジュールの優先順で復元
+        preferred_mod_node_id: str = f"mod:{preferred_module_id}"
         target_node_id: str = (
             preferred_node_id
-            if preferred_node_id in self._node_module_map
-            else first_node_id
+            if preferred_node_id in self._node_info_map
+            else (
+                preferred_mod_node_id
+                if preferred_mod_node_id in self._node_info_map
+                else first_node_id
+            )
         )
 
-        # 再読込による強制再描画のため現在選択IDをリセットしてから選択処理を実行
+        # 再読込による強制再描画のため現在選択状態をリセットしてから選択処理を実行
         self._current_module_id = ""
+        self._current_node_id = ""
         if target_node_id:
-            self._fws_view_dev_preview_obj.trv_components.selection_set(target_node_id)
-            self._fws_view_dev_preview_obj.trv_components.focus(target_node_id)
-            self._fws_view_dev_preview_obj.trv_components.see(target_node_id)
-            self._select_module(self._node_module_map[target_node_id])
+            self._select_tree_node_programmatically(target_node_id)
+            target_module_id: str
+            target_anchor_name: str
+            target_module_id, target_anchor_name = self._node_info_map[target_node_id]
+            self._select_module(target_module_id, target_anchor_name)
+            self._current_node_id = target_node_id
         else:
             self._fws_view_dev_preview_obj.clear_component_detail()
             self._fws_view_dev_preview_obj.render_demo_unavailable(
@@ -2245,15 +2369,70 @@ class FwsEventDevPreview:
             f"{self._current_source_root}",
         )
 
-    def _select_module(self, module_id: str) -> None:
+    def _update_tree_catalog(
+        self,
+        nodes: list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode],
+        preserved_open_ids: frozenset[str],
+    ) -> str:
         """
         Summary:
-            指定モジュールIDの詳細仕様と画面構成ステージを右ペインへ描画します。
+            逆引きマップを更新し、再入防止ガード付きで左ペインツリーへノードを投入します。
+        Description:
+            ノードIDから(モジュールID, アンカー名)を引く内部マップを再構築し、
+            Treeview更新中の選択イベント抑止フラグを有効化した状態で投入します。
+        Args:
+            nodes: list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode] - ツリーノード一覧。
+            preserved_open_ids: frozenset[str] - 展開状態を維持するノードID集合。
+        Returns:
+            str - 先頭モジュールノードの iid（0件時は空文字）。
+        """
+        self._node_info_map = {
+            fws_model_catalog_tree_node_obj.node_id: (
+                fws_model_catalog_tree_node_obj.module_id,
+                fws_model_catalog_tree_node_obj.anchor_name,
+            )
+            for fws_model_catalog_tree_node_obj in nodes
+            if fws_model_catalog_tree_node_obj.module_id
+        }
+        self._is_updating_tree = True
+        try:
+            return self._fws_view_dev_preview_obj.populate_component_catalog(
+                nodes, preserved_open_ids
+            )
+        finally:
+            self._is_updating_tree = False
+
+    def _select_tree_node_programmatically(self, node_id: str) -> None:
+        """
+        Summary:
+            再入防止ガード付きで左ペインツリーの指定ノードを選択・表示位置調整します。
+        Description:
+            _is_updating_tree フラグを有効にした状態で選択状態・フォーカス・表示位置を更新し、
+            プログラム操作に伴う選択イベントの多重発火を防ぎます。
+        Args:
+            node_id: str - 選択する Treeview アイテムID。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._is_updating_tree = True
+        try:
+            self._fws_view_dev_preview_obj.trv_components.selection_set(node_id)
+            self._fws_view_dev_preview_obj.trv_components.focus(node_id)
+            self._fws_view_dev_preview_obj.trv_components.see(node_id)
+            self._fws_view_dev_preview_obj.update_idletasks()
+        finally:
+            self._is_updating_tree = False
+
+    def _select_module(self, module_id: str, anchor_name: str = "") -> None:
+        """
+        Summary:
+            指定モジュールIDの詳細仕様とライブデモステージを更新し指定アンカーへスクロールします。
         Description:
             Logic層からViewModelを取得してヘッダ・コード・API仕様を更新し、
             デモが存在する場合は動的実行、未定義の場合は案内を表示します。
         Args:
             module_id: str - 表示対象のモジュールID。
+            anchor_name: str - API仕様ペインの初期スクロール先アンカー名。
         Returns:
             None - 戻り値なし。
         """
@@ -2266,6 +2445,7 @@ class FwsEventDevPreview:
         self._fws_view_dev_preview_obj.set_component_detail(
             fws_model_component_detail_obj
         )
+        self._fws_view_dev_preview_obj.scroll_to_anchor(anchor_name)
 
         # 仕様・コード更新後、デモ有無に応じて動的ステージ実行または未定義案内へ分岐
         if (
@@ -2335,18 +2515,19 @@ Version:
     1.0.0.0
 """
 <<<FWS_FILE_END path="views/logic/__init__.py" >>>
-<<<FWS_FILE_BEGIN path="views/logic/fws_logic_dev_preview.py" sha256="8d83eb80f412f972e257643b30eec80675ee7a937fdf56306939625cdf07176a" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/logic/fws_logic_dev_preview.py" sha256="6a8052f67413f4ad9696348b56811d23932a2534219b61412644964f7e6ef927" eof_nl="1" >>>
 """
 Summary:
     fws_dev_preview 画面ロジック（Entity -> Model 変換・API仕様整形）Logic モジュール。
 Description:
     Business層（AST解析・デモローダ・セッション管理）を統括し、
-    左ペインのカテゴリツリーModelおよび右ペインのJSDoc風API仕様Modelを構築します。
+    左ペインのカテゴリ/モジュール/メンバーツリーModelおよび中央ペインの
+    MSDN風1モジュール1ページAPI仕様Modelを構築します。
     Tkinterウィジェットへの依存を一切持ちません。
 Attachment:
     docs_fws_dev_preview/implementation_plan.md
 Version:
-    1.0.0.1
+    1.1.0.0
 """
 
 from datetime import datetime
@@ -2455,16 +2636,17 @@ class FwsLogicDevPreview:
         )
 
     def reload_catalog(
-        self, source_root: Path
+        self, source_root: Path, show_private: bool = False
     ) -> tuple[list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode], Path, int, int]:
         """
         Summary:
-            対象ソースルートを再解析し、左ペインのカテゴリツリーModel一覧を構築します。
+            対象ソースルートを再解析し、左ペインのカタログツリーModel一覧を構築します。
         Description:
             AST解析と外部デモ検出を実行して内部キャッシュを更新し、
-            カテゴリ階層とモジュールノードの一覧を返却します。
+            build_catalog_tree_nodes 経由でカテゴリ・モジュール・メンバーノードを構築します。
         Args:
             source_root: Path - 解析対象のソースルートディレクトリパス。
+            show_private: bool - 非公開メンバー(_)をツリーへ含める場合はTrue。
         Returns:
             tuple[list[FwsModelCatalogTreeNode], Path, int, int] -
                 (ツリーノード一覧, 解決されたデモルートパス, 総モジュール数, デモあり件数)。
@@ -2480,9 +2662,6 @@ class FwsLogicDevPreview:
         # 再解析時にモジュール・デモの内部キャッシュをリセット
         self._parsed_modules = {}
         self._demo_specs = {}
-
-        nodes: list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode] = []
-        created_categories: set[str] = set()
         demo_count: int = 0
 
         fws_entity_ast_module_obj: fws_entity_ast_module.FwsEntityAstModule
@@ -2501,6 +2680,34 @@ class FwsLogicDevPreview:
             if fws_entity_demo_spec_obj.has_demo:
                 demo_count += 1
 
+        nodes: list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode] = (
+            self.build_catalog_tree_nodes(show_private)
+        )
+        return nodes, demo_root, len(modules), demo_count
+
+    def build_catalog_tree_nodes(
+        self, show_private: bool
+    ) -> list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode]:
+        """
+        Summary:
+            キャッシュ済みAST解析結果から左ペイン用の階層ツリーノード一覧を構築します。
+        Description:
+            AST再解析を行わず、カテゴリ・モジュール・可視クラス・可視メソッド(__init__先頭)・
+            可視トップレベル関数の各ノードおよび対応アンカー名を同一規則で生成します。
+        Args:
+            show_private: bool - 非公開メンバー(_)をツリーへ含める場合はTrue。
+        Returns:
+            list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode] - ツリーノード一覧。
+        """
+        nodes: list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode] = []
+        created_categories: set[str] = set()
+
+        module_id: str
+        fws_entity_ast_module_obj: fws_entity_ast_module.FwsEntityAstModule
+        for module_id, fws_entity_ast_module_obj in self._parsed_modules.items():
+            fws_entity_demo_spec_obj: fws_entity_demo_spec.FwsEntityDemoSpec = (
+                self._demo_specs[module_id]
+            )
             parent_id: str = ""
             path_parts: list[str] = []
             part: str
@@ -2518,22 +2725,84 @@ class FwsLogicDevPreview:
                             display_text=part,
                             node_kind="category",
                             module_id="",
+                            anchor_name="",
                         )
                     )
                 parent_id = category_node_id
 
             prefix: str = "[Demo] " if fws_entity_demo_spec_obj.has_demo else ""
+            mod_node_id: str = f"mod:{module_id}"
             nodes.append(
                 fws_model_catalog_tree_node.FwsModelCatalogTreeNode(
-                    node_id=f"mod:{fws_entity_ast_module_obj.module_id}",
+                    node_id=mod_node_id,
                     parent_id=parent_id,
                     display_text=f"{prefix}{fws_entity_ast_module_obj.module_name}",
                     node_kind="module",
-                    module_id=fws_entity_ast_module_obj.module_id,
+                    module_id=module_id,
+                    anchor_name="anchor_mod",
                 )
             )
 
-        return nodes, demo_root, len(modules), demo_count
+            # クラスノードおよび配下メソッドノード生成（API仕様側と同一の一意サフィックス規則を共有）
+            class_counts: dict[str, int] = {}
+            fws_entity_ast_class_obj: fws_entity_ast_class.FwsEntityAstClass
+            for fws_entity_ast_class_obj in self._get_visible_classes(
+                fws_entity_ast_module_obj, show_private
+            ):
+                unique_class_key: str = self._allocate_unique_key(
+                    class_counts, fws_entity_ast_class_obj.name
+                )
+                class_node_id: str = f"cls:{module_id}:{unique_class_key}"
+                nodes.append(
+                    fws_model_catalog_tree_node.FwsModelCatalogTreeNode(
+                        node_id=class_node_id,
+                        parent_id=mod_node_id,
+                        display_text=f"class {fws_entity_ast_class_obj.name}",
+                        node_kind="class",
+                        module_id=module_id,
+                        anchor_name=f"anchor_cls_{unique_class_key}",
+                    )
+                )
+
+                method_counts: dict[str, int] = {}
+                fws_entity_ast_function_obj: fws_entity_ast_function.FwsEntityAstFunction
+                for fws_entity_ast_function_obj in self._get_ordered_visible_methods(
+                    fws_entity_ast_class_obj, show_private
+                ):
+                    unique_method_key: str = self._allocate_unique_key(
+                        method_counts, fws_entity_ast_function_obj.name
+                    )
+                    nodes.append(
+                        fws_model_catalog_tree_node.FwsModelCatalogTreeNode(
+                            node_id=f"mtd:{module_id}:{unique_class_key}:{unique_method_key}",
+                            parent_id=class_node_id,
+                            display_text=fws_entity_ast_function_obj.name,
+                            node_kind="method",
+                            module_id=module_id,
+                            anchor_name=f"anchor_mtd_{unique_class_key}_{unique_method_key}",
+                        )
+                    )
+
+            # トップレベル関数ノード生成
+            func_counts: dict[str, int] = {}
+            for fws_entity_ast_function_obj in self._get_visible_functions(
+                fws_entity_ast_module_obj, show_private
+            ):
+                unique_func_key: str = self._allocate_unique_key(
+                    func_counts, fws_entity_ast_function_obj.name
+                )
+                nodes.append(
+                    fws_model_catalog_tree_node.FwsModelCatalogTreeNode(
+                        node_id=f"fn:{module_id}:{unique_func_key}",
+                        parent_id=mod_node_id,
+                        display_text=fws_entity_ast_function_obj.name,
+                        node_kind="function",
+                        module_id=module_id,
+                        anchor_name=f"anchor_fn_{unique_func_key}",
+                    )
+                )
+
+        return nodes
 
     def build_component_detail(
         self, module_id: str, show_private: bool
@@ -2590,12 +2859,11 @@ class FwsLogicDevPreview:
             if fws_entity_demo_spec_obj.has_demo
             else "記述ソースコード（本体ソース／デモ未定義）"
         )
-        api_spec_segments: tuple[tuple[str, str], ...] = self._build_api_spec_segments(
-            fws_entity_ast_module_obj, show_private
+        api_spec_segments: tuple[tuple[str, str, str], ...] = (
+            self._build_api_spec_segments(fws_entity_ast_module_obj, show_private)
         )
 
         return fws_model_component_detail.FwsModelComponentDetail(
-            module_id=fws_entity_ast_module_obj.module_id,
             title_text=title_text,
             module_path_text=module_path_text,
             summary_text=summary_text,
@@ -2625,44 +2893,144 @@ class FwsLogicDevPreview:
     #endregion
 
     #region Private Methods
+    def _allocate_unique_key(
+        self, seen_counts: dict[str, int], base_key: str
+    ) -> str:
+        """
+        Summary:
+            同一スコープ内で重複しない一意な識別キーを採番します。
+        Description:
+            初出時は元のキー名をそのまま返し、2回目以降は連番サフィックス(_2, _3...)を付与します。
+        Args:
+            seen_counts: dict[str, int] - スコープ内の出現回数記録辞書。
+            base_key: str - 元のメンバー名。
+        Returns:
+            str - スコープ内で一意な識別キー文字列。
+        """
+        count: int = seen_counts.get(base_key, 0) + 1
+        seen_counts[base_key] = count
+        return base_key if count == 1 else f"{base_key}_{count}"
+
+    def _get_visible_classes(
+        self,
+        fws_entity_ast_module_obj: fws_entity_ast_module.FwsEntityAstModule,
+        show_private: bool,
+    ) -> list[fws_entity_ast_class.FwsEntityAstClass]:
+        """
+        Summary:
+            公開/非公開設定に応じて表示対象クラス一覧を抽出します。
+        Description:
+            show_private が True の場合は全クラス、False の場合は公開クラスのみを返却します。
+        Args:
+            fws_entity_ast_module_obj: fws_entity_ast_module.FwsEntityAstModule - 対象モジュールEntity。
+            show_private: bool - 非公開クラスを含める場合はTrue。
+        Returns:
+            list[fws_entity_ast_class.FwsEntityAstClass] - 可視クラスリスト。
+        """
+        return [
+            fws_entity_ast_class_obj
+            for fws_entity_ast_class_obj in fws_entity_ast_module_obj.classes
+            if show_private or not fws_entity_ast_class_obj.is_private
+        ]
+
+    def _get_ordered_visible_methods(
+        self,
+        fws_entity_ast_class_obj: fws_entity_ast_class.FwsEntityAstClass,
+        show_private: bool,
+    ) -> list[fws_entity_ast_function.FwsEntityAstFunction]:
+        """
+        Summary:
+            可視メソッド一覧を __init__ 先頭・残余定義順で抽出します。
+        Description:
+            公開/非公開設定に従ってメソッドを抽出し、コンストラクタ(__init__)を先頭に、
+            残余メソッドを元の定義順のまま並べて返却します。
+        Args:
+            fws_entity_ast_class_obj: fws_entity_ast_class.FwsEntityAstClass - 対象クラスEntity。
+            show_private: bool - 非公開メソッドを含める場合はTrue。
+        Returns:
+            list[fws_entity_ast_function.FwsEntityAstFunction] - 整列済み可視メソッドリスト。
+        """
+        visible: list[fws_entity_ast_function.FwsEntityAstFunction] = [
+            fws_entity_ast_function_obj
+            for fws_entity_ast_function_obj in fws_entity_ast_class_obj.methods
+            if show_private or not fws_entity_ast_function_obj.is_private
+        ]
+        init_methods: list[fws_entity_ast_function.FwsEntityAstFunction] = [
+            mtd for mtd in visible if mtd.name == "__init__"
+        ]
+        other_methods: list[fws_entity_ast_function.FwsEntityAstFunction] = [
+            mtd for mtd in visible if mtd.name != "__init__"
+        ]
+        return init_methods + other_methods
+
+    def _get_visible_functions(
+        self,
+        fws_entity_ast_module_obj: fws_entity_ast_module.FwsEntityAstModule,
+        show_private: bool,
+    ) -> list[fws_entity_ast_function.FwsEntityAstFunction]:
+        """
+        Summary:
+            公開/非公開設定に応じてトップレベル可視関数一覧を抽出します。
+        Description:
+            show_private が True の場合は全トップレベル関数、False の場合は公開関数のみを返却します。
+        Args:
+            fws_entity_ast_module_obj: fws_entity_ast_module.FwsEntityAstModule - 対象モジュールEntity。
+            show_private: bool - 非公開関数を含める場合はTrue。
+        Returns:
+            list[fws_entity_ast_function.FwsEntityAstFunction] - 可視関数リスト。
+        """
+        return [
+            fws_entity_ast_function_obj
+            for fws_entity_ast_function_obj in fws_entity_ast_module_obj.functions
+            if show_private or not fws_entity_ast_function_obj.is_private
+        ]
+
     def _build_api_spec_segments(
         self,
         fws_entity_ast_module_obj: fws_entity_ast_module.FwsEntityAstModule,
         show_private: bool,
-    ) -> tuple[tuple[str, str], ...]:
+    ) -> tuple[tuple[str, str, str], ...]:
         """
         Summary:
-            モジュール解析EntityからJSDoc風のタグ装飾付きAPI仕様セグメント列を構築します。
+            モジュール解析EntityからMSDN風のアンカー付きAPI仕様セグメント列を構築します。
         Description:
-            モジュール概要、定数、クラス（継承・属性・メソッド）、トップレベル関数を
-            公開/非公開フィルタに従って構造化出力します。
+            モジュール概要、定数、クラス（継承・属性・クラスExample・コンストラクタ・メソッド）、
+            トップレベル関数を公開/非公開フィルタに従って1ページへ構造化出力します。
         Args:
             fws_entity_ast_module_obj: fws_entity_ast_module.FwsEntityAstModule - 対象モジュールEntity。
             show_private: bool - 非公開メンバーを表示に含める場合はTrue。
         Returns:
-            tuple[tuple[str, str], ...] - (文字列, タグ名) のタプル列。
+            tuple[tuple[str, str, str], ...] - (文字列, タグ名, アンカー名) のタプル列。
         """
-        segments: list[tuple[str, str]] = []
+        segments: list[tuple[str, str, str]] = []
 
         # AST構文エラー時は仕様生成を中断しエラーセグメントのみ返却
         if fws_entity_ast_module_obj.parse_error:
             segments.append(
-                (f"[AST解析エラー] {fws_entity_ast_module_obj.parse_error}\n\n", "error")
+                (
+                    f"[AST解析エラー] {fws_entity_ast_module_obj.parse_error}\n\n",
+                    "error",
+                    "",
+                )
             )
             return tuple(segments)
 
-        segments.append((f"Module: {fws_entity_ast_module_obj.dotted_path}\n", "h1"))
+        segments.append(
+            (f"Module: {fws_entity_ast_module_obj.dotted_path}\n", "h1", "anchor_mod")
+        )
         if fws_entity_ast_module_obj.version:
-            segments.append((f"Version: {fws_entity_ast_module_obj.version}\n", "muted"))
+            segments.append(
+                (f"Version: {fws_entity_ast_module_obj.version}\n", "muted", "")
+            )
         if fws_entity_ast_module_obj.screen_name:
             segments.append(
-                (f"ScreenName: {fws_entity_ast_module_obj.screen_name}\n", "muted")
+                (f"ScreenName: {fws_entity_ast_module_obj.screen_name}\n", "muted", "")
             )
         if fws_entity_ast_module_obj.summary:
-            segments.append((f"{fws_entity_ast_module_obj.summary}\n", "body"))
+            segments.append((f"{fws_entity_ast_module_obj.summary}\n", "body", ""))
         if fws_entity_ast_module_obj.description:
-            segments.append((f"{fws_entity_ast_module_obj.description}\n", "body"))
-        segments.append(("\n", "body"))
+            segments.append((f"{fws_entity_ast_module_obj.description}\n", "body", ""))
+        segments.append(("\n", "body", ""))
 
         # 定数・モジュール変数
         visible_constants: list[fws_entity_ast_attribute.FwsEntityAstAttribute] = [
@@ -2671,62 +3039,73 @@ class FwsLogicDevPreview:
             if show_private or not fws_entity_ast_attribute_obj.is_private
         ]
         if visible_constants:
-            segments.append(("■ モジュール定数 / 変数\n", "h1"))
+            segments.append(("■ モジュール定数 / 変数\n", "h1", ""))
             fws_entity_ast_attribute_obj: fws_entity_ast_attribute.FwsEntityAstAttribute
             for fws_entity_ast_attribute_obj in visible_constants:
                 self._append_attribute_segments(
                     segments, fws_entity_ast_attribute_obj, indent="  "
                 )
-            segments.append(("\n", "body"))
+            segments.append(("\n", "body", ""))
 
-        # クラス一覧
-        visible_classes: list[fws_entity_ast_class.FwsEntityAstClass] = [
-            fws_entity_ast_class_obj
-            for fws_entity_ast_class_obj in fws_entity_ast_module_obj.classes
-            if show_private or not fws_entity_ast_class_obj.is_private
-        ]
+        # クラス一覧（ツリー側と同一の重複回避キー規則でアンカーを付与）
+        visible_classes: list[fws_entity_ast_class.FwsEntityAstClass] = (
+            self._get_visible_classes(fws_entity_ast_module_obj, show_private)
+        )
         if visible_classes:
+            class_counts: dict[str, int] = {}
             fws_entity_ast_class_obj: fws_entity_ast_class.FwsEntityAstClass
             for fws_entity_ast_class_obj in visible_classes:
+                unique_class_key: str = self._allocate_unique_key(
+                    class_counts, fws_entity_ast_class_obj.name
+                )
                 self._append_class_segments(
-                    segments, fws_entity_ast_class_obj, show_private
+                    segments, fws_entity_ast_class_obj, show_private, unique_class_key
                 )
 
         # トップレベル関数一覧
-        visible_functions: list[fws_entity_ast_function.FwsEntityAstFunction] = [
-            fws_entity_ast_function_obj
-            for fws_entity_ast_function_obj in fws_entity_ast_module_obj.functions
-            if show_private or not fws_entity_ast_function_obj.is_private
-        ]
+        visible_functions: list[fws_entity_ast_function.FwsEntityAstFunction] = (
+            self._get_visible_functions(fws_entity_ast_module_obj, show_private)
+        )
         if visible_functions:
-            segments.append(("■ トップレベル関数\n", "h1"))
+            fn_heading: str = "■ 関数一覧\n" if show_private else "■ 公開関数\n"
+            segments.append((fn_heading, "h1", ""))
+            func_counts: dict[str, int] = {}
             fws_entity_ast_function_obj: fws_entity_ast_function.FwsEntityAstFunction
             for fws_entity_ast_function_obj in visible_functions:
+                unique_func_key: str = self._allocate_unique_key(
+                    func_counts, fws_entity_ast_function_obj.name
+                )
                 self._append_function_segments(
-                    segments, fws_entity_ast_function_obj, indent="  "
+                    segments,
+                    fws_entity_ast_function_obj,
+                    indent="  ",
+                    anchor_name=f"anchor_fn_{unique_func_key}",
                 )
 
         # 表示対象メンバーが1件も存在しない場合のフォールバック表示
         if not visible_constants and not visible_classes and not visible_functions:
-            segments.append(("（表示対象の公開API定義はありません）\n", "muted"))
+            segments.append(("（表示対象の公開API定義はありません）\n", "muted", ""))
 
         return tuple(segments)
 
     def _append_class_segments(
         self,
-        segments: list[tuple[str, str]],
+        segments: list[tuple[str, str, str]],
         fws_entity_ast_class_obj: fws_entity_ast_class.FwsEntityAstClass,
         show_private: bool,
+        unique_class_key: str,
     ) -> None:
         """
         Summary:
             1クラス分のAPI仕様セグメントを出力リストへ追記します。
         Description:
-            クラス宣言・継承元・概要・属性・メソッド一覧を整形して追記します。
+            クラス宣言・継承元・概要・属性・クラスレベルExample・コンストラクタ・
+            メソッド一覧をアンカー付きで整形して追記します。
         Args:
-            segments: list[tuple[str, str]] - 追記先のセグメントリスト。
+            segments: list[tuple[str, str, str]] - 追記先のセグメントリスト。
             fws_entity_ast_class_obj: fws_entity_ast_class.FwsEntityAstClass - 対象クラスEntity。
             show_private: bool - 非公開メンバーを表示する場合はTrue。
+            unique_class_key: str - クラス単位の一意アンカー識別キー。
         Returns:
             None - 戻り値なし。
         """
@@ -2735,13 +3114,21 @@ class FwsLogicDevPreview:
             if fws_entity_ast_class_obj.base_classes
             else ""
         )
-        segments.append((f"■ class {fws_entity_ast_class_obj.name}{bases_str}", "h1"))
-        segments.append((f"  [L{fws_entity_ast_class_obj.line_number}]\n", "muted"))
+        segments.append(
+            (
+                f"■ class {fws_entity_ast_class_obj.name}{bases_str}",
+                "h1",
+                f"anchor_cls_{unique_class_key}",
+            )
+        )
+        segments.append((f"  [L{fws_entity_ast_class_obj.line_number}]\n", "muted", ""))
 
         if fws_entity_ast_class_obj.summary:
-            segments.append((f"  {fws_entity_ast_class_obj.summary}\n", "body"))
+            segments.append((f"  {fws_entity_ast_class_obj.summary}\n", "body", ""))
         if fws_entity_ast_class_obj.description:
-            segments.append((f"  {fws_entity_ast_class_obj.description}\n", "body"))
+            desc_line: str
+            for desc_line in fws_entity_ast_class_obj.description.splitlines():
+                segments.append((f"  {desc_line}\n", "body", ""))
 
         visible_attrs: list[fws_entity_ast_attribute.FwsEntityAstAttribute] = [
             fws_entity_ast_attribute_obj
@@ -2749,31 +3136,64 @@ class FwsLogicDevPreview:
             if show_private or not fws_entity_ast_attribute_obj.is_private
         ]
         if visible_attrs:
-            segments.append(("  [Attributes]\n", "label"))
+            segments.append(("  [Attributes]\n", "label", ""))
             fws_entity_ast_attribute_obj: fws_entity_ast_attribute.FwsEntityAstAttribute
             for fws_entity_ast_attribute_obj in visible_attrs:
                 self._append_attribute_segments(
                     segments, fws_entity_ast_attribute_obj, indent="    "
                 )
 
-        visible_methods: list[fws_entity_ast_function.FwsEntityAstFunction] = [
-            fws_entity_ast_function_obj
-            for fws_entity_ast_function_obj in fws_entity_ast_class_obj.methods
-            if show_private or not fws_entity_ast_function_obj.is_private
-        ]
-        if visible_methods:
-            segments.append(("  [Methods]\n", "label"))
-            fws_entity_ast_function_obj: fws_entity_ast_function.FwsEntityAstFunction
-            for fws_entity_ast_function_obj in visible_methods:
+        if fws_entity_ast_class_obj.example:
+            self._append_example_segments(
+                segments, fws_entity_ast_class_obj.example, label_indent="  "
+            )
+
+        ordered_methods: list[fws_entity_ast_function.FwsEntityAstFunction] = (
+            self._get_ordered_visible_methods(fws_entity_ast_class_obj, show_private)
+        )
+        method_counts: dict[str, int] = {}
+        init_entries: list[tuple[fws_entity_ast_function.FwsEntityAstFunction, str]] = []
+        other_entries: list[tuple[fws_entity_ast_function.FwsEntityAstFunction, str]] = []
+        fws_entity_ast_function_obj: fws_entity_ast_function.FwsEntityAstFunction
+        for fws_entity_ast_function_obj in ordered_methods:
+            unique_method_key: str = self._allocate_unique_key(
+                method_counts, fws_entity_ast_function_obj.name
+            )
+            mtd_anchor: str = f"anchor_mtd_{unique_class_key}_{unique_method_key}"
+            if fws_entity_ast_function_obj.name == "__init__":
+                init_entries.append((fws_entity_ast_function_obj, mtd_anchor))
+            else:
+                other_entries.append((fws_entity_ast_function_obj, mtd_anchor))
+
+        if init_entries:
+            segments.append(("  [コンストラクタ]\n", "label", ""))
+            mtd_anchor_item: str
+            for fws_entity_ast_function_obj, mtd_anchor_item in init_entries:
                 self._append_function_segments(
-                    segments, fws_entity_ast_function_obj, indent="    "
+                    segments,
+                    fws_entity_ast_function_obj,
+                    indent="    ",
+                    anchor_name=mtd_anchor_item,
                 )
 
-        segments.append(("\n", "body"))
+        if other_entries:
+            methods_heading: str = (
+                "  [メソッド一覧]\n" if show_private else "  [公開メソッド]\n"
+            )
+            segments.append((methods_heading, "label", ""))
+            for fws_entity_ast_function_obj, mtd_anchor_item in other_entries:
+                self._append_function_segments(
+                    segments,
+                    fws_entity_ast_function_obj,
+                    indent="    ",
+                    anchor_name=mtd_anchor_item,
+                )
+
+        segments.append(("\n", "body", ""))
 
     def _append_attribute_segments(
         self,
-        segments: list[tuple[str, str]],
+        segments: list[tuple[str, str, str]],
         fws_entity_ast_attribute_obj: fws_entity_ast_attribute.FwsEntityAstAttribute,
         indent: str,
     ) -> None:
@@ -2783,7 +3203,7 @@ class FwsLogicDevPreview:
         Description:
             名前・型ヒント・初期値（長文は省略）・説明文を整形して追記します。
         Args:
-            segments: list[tuple[str, str]] - 追記先のセグメントリスト。
+            segments: list[tuple[str, str, str]] - 追記先のセグメントリスト。
             fws_entity_ast_attribute_obj: fws_entity_ast_attribute.FwsEntityAstAttribute - 対象属性Entity。
             indent: str - 先頭インデント文字列。
         Returns:
@@ -2803,49 +3223,62 @@ class FwsLogicDevPreview:
             (
                 f"{indent}• {fws_entity_ast_attribute_obj.name}{type_part}{default_part}",
                 "sig",
+                "",
             )
         )
         if fws_entity_ast_attribute_obj.description:
-            segments.append((f" — {fws_entity_ast_attribute_obj.description}", "body"))
-        segments.append(("\n", "body"))
+            segments.append((f" — {fws_entity_ast_attribute_obj.description}", "body", ""))
+        segments.append(("\n", "body", ""))
 
     def _append_function_segments(
         self,
-        segments: list[tuple[str, str]],
+        segments: list[tuple[str, str, str]],
         fws_entity_ast_function_obj: fws_entity_ast_function.FwsEntityAstFunction,
         indent: str,
+        anchor_name: str,
     ) -> None:
         """
         Summary:
             1関数・メソッド分のAPI仕様セグメントを出力リストへ追記します。
         Description:
             デコレータ、シグネチャ、概要・詳細、Args、Returns、Raises、
-            UserAction、Virtual Events を構造化して追記します。
+            UserAction、Virtual Events、Example を構造化して追記します。
         Args:
-            segments: list[tuple[str, str]] - 追記先のセグメントリスト。
+            segments: list[tuple[str, str, str]] - 追記先のセグメントリスト。
             fws_entity_ast_function_obj: fws_entity_ast_function.FwsEntityAstFunction - 対象関数Entity。
             indent: str - 先頭インデント文字列。
+            anchor_name: str - シグネチャ見出しへ設定するアンカーマーク名。
         Returns:
             None - 戻り値なし。
         """
         inner_indent: str = f"{indent}  "
         decorator: str
         for decorator in fws_entity_ast_function_obj.decorators:
-            segments.append((f"{indent}{decorator}\n", "muted"))
+            segments.append((f"{indent}{decorator}\n", "muted", ""))
 
-        segments.append((f"{indent}{fws_entity_ast_function_obj.signature_text}", "h2"))
-        segments.append((f"  [L{fws_entity_ast_function_obj.line_number}]\n", "muted"))
+        segments.append(
+            (
+                f"{indent}{fws_entity_ast_function_obj.signature_text}",
+                "h2",
+                anchor_name,
+            )
+        )
+        segments.append(
+            (f"  [L{fws_entity_ast_function_obj.line_number}]\n", "muted", "")
+        )
 
-        # シグネチャ・概要・引数・戻り値・例外・UserAction・仮想イベントを順にタグ付き追記
+        # シグネチャ・概要・引数・戻り値・例外・UserAction・仮想イベント・実行例を順にタグ付き追記
         if fws_entity_ast_function_obj.summary:
-            segments.append((f"{inner_indent}{fws_entity_ast_function_obj.summary}\n", "body"))
+            segments.append(
+                (f"{inner_indent}{fws_entity_ast_function_obj.summary}\n", "body", "")
+            )
         if fws_entity_ast_function_obj.description:
             desc_line: str
             for desc_line in fws_entity_ast_function_obj.description.splitlines():
-                segments.append((f"{inner_indent}{desc_line}\n", "body"))
+                segments.append((f"{inner_indent}{desc_line}\n", "body", ""))
 
         if fws_entity_ast_function_obj.parameters:
-            segments.append((f"{inner_indent}Args:\n", "label"))
+            segments.append((f"{inner_indent}Args:\n", "label", ""))
             fws_entity_ast_parameter_obj: fws_entity_ast_parameter.FwsEntityAstParameter
             for fws_entity_ast_parameter_obj in fws_entity_ast_function_obj.parameters:
                 type_text: str = (
@@ -2863,36 +3296,37 @@ class FwsLogicDevPreview:
                         f"{inner_indent}  - {fws_entity_ast_parameter_obj.name}"
                         f"{type_text}{default_text}",
                         "sig",
+                        "",
                     )
                 )
                 if fws_entity_ast_parameter_obj.description:
                     segments.append(
-                        (f" : {fws_entity_ast_parameter_obj.description}", "body")
+                        (f" : {fws_entity_ast_parameter_obj.description}", "body", "")
                     )
-                segments.append(("\n", "body"))
+                segments.append(("\n", "body", ""))
 
         if (
             fws_entity_ast_function_obj.return_type
             or fws_entity_ast_function_obj.return_description
         ):
-            segments.append((f"{inner_indent}Returns: ", "label"))
+            segments.append((f"{inner_indent}Returns: ", "label", ""))
             if fws_entity_ast_function_obj.return_type:
-                segments.append((fws_entity_ast_function_obj.return_type, "sig"))
+                segments.append((fws_entity_ast_function_obj.return_type, "sig", ""))
             if fws_entity_ast_function_obj.return_description:
                 sep: str = " — " if fws_entity_ast_function_obj.return_type else ""
                 segments.append(
-                    (f"{sep}{fws_entity_ast_function_obj.return_description}", "body")
+                    (f"{sep}{fws_entity_ast_function_obj.return_description}", "body", "")
                 )
-            segments.append(("\n", "body"))
+            segments.append(("\n", "body", ""))
 
         if fws_entity_ast_function_obj.raises:
-            segments.append((f"{inner_indent}Raises:\n", "label"))
+            segments.append((f"{inner_indent}Raises:\n", "label", ""))
             raise_item: str
             for raise_item in fws_entity_ast_function_obj.raises:
-                segments.append((f"{inner_indent}  - {raise_item}\n", "body"))
+                segments.append((f"{inner_indent}  - {raise_item}\n", "body", ""))
 
         if fws_entity_ast_function_obj.user_actions:
-            segments.append((f"{inner_indent}UserAction:\n", "label"))
+            segments.append((f"{inner_indent}UserAction:\n", "label", ""))
             fws_entity_ast_user_action_obj: fws_entity_ast_user_action.FwsEntityAstUserAction
             for (
                 fws_entity_ast_user_action_obj
@@ -2903,28 +3337,54 @@ class FwsLogicDevPreview:
                     if fws_entity_ast_user_action_obj.expected_behavior
                     else fws_entity_ast_user_action_obj.trigger
                 )
-                segments.append((f"{inner_indent}  - {action_text}\n", "body"))
+                segments.append((f"{inner_indent}  - {action_text}\n", "body", ""))
 
         if fws_entity_ast_function_obj.virtual_events:
-            segments.append((f"{inner_indent}Virtual Events: ", "label"))
+            segments.append((f"{inner_indent}Virtual Events: ", "label", ""))
             segments.append(
-                (", ".join(fws_entity_ast_function_obj.virtual_events) + "\n", "sig")
+                (", ".join(fws_entity_ast_function_obj.virtual_events) + "\n", "sig", "")
             )
 
-        segments.append(("\n", "body"))
+        if fws_entity_ast_function_obj.example:
+            self._append_example_segments(
+                segments, fws_entity_ast_function_obj.example, label_indent=inner_indent
+            )
+
+        segments.append(("\n", "body", ""))
+
+    def _append_example_segments(
+        self,
+        segments: list[tuple[str, str, str]],
+        example_text: str,
+        label_indent: str,
+    ) -> None:
+        """
+        Summary:
+            クラスおよび関数・メソッド共通で Example コードブロックを追記します。
+        Description:
+            見出しラベルに続き、デデント済みコード本体を行頭余白なしで code_block タグ挿入します。
+        Args:
+            segments: list[tuple[str, str, str]] - 追記先のセグメントリスト。
+            example_text: str - デデント済み実行例コード文字列。
+            label_indent: str - 見出しラベル用の先頭インデント文字列。
+        Returns:
+            None - 戻り値なし。
+        """
+        segments.append((f"{label_indent}Example (実行例と結果):\n", "label", ""))
+        segments.append((f"{example_text}\n", "code_block", ""))
     #endregion
 <<<FWS_FILE_END path="views/logic/fws_logic_dev_preview.py" >>>
-<<<FWS_FILE_BEGIN path="views/model/fws_model_catalog_tree_node.py" sha256="55736dcca1c6ac58963a8d21ff9a3ee5781e9df48647091f1772124073e6b1cb" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/model/fws_model_catalog_tree_node.py" sha256="1ae20ba45fddc310d48df9632c69fc05cbc4ad716b21b58570dd2f97eb9ae7af" eof_nl="1" >>>
 """
 Summary:
     左ペイン部品カタログツリーノード ViewModel モジュール。
 Description:
-    Treeview へ投入するカテゴリノードおよびモジュールノードの表示用データを
-    不変データ構造として定義します。
+    Treeview へ投入するカテゴリ・モジュール・クラス・メソッド・関数ノードの
+    表示用データを不変データ構造として定義します。
 Attachment:
     docs_fws_dev_preview/implementation_plan.md
 Version:
-    1.0.0.0
+    1.1.0.0
 """
 
 from dataclasses import dataclass
@@ -2936,21 +3396,23 @@ class FwsModelCatalogTreeNode:
     Summary:
         左ペインの部品一覧ツリー1ノード分の表示モデルクラス。
     Description:
-        Treeview の iid・親iid・表示文字列・ノード種別・モジュールIDを不変で保持します。
+        Treeview の iid・親iid・表示文字列・ノード種別・モジュールID・アンカー名を不変で保持します。
     """
 
     node_id: str
-    """str - Treeview のアイテムID（cat:... または mod:...）"""
+    """str - Treeview のアイテムID（cat:..., mod:..., cls:..., mtd:..., fn:...）"""
     parent_id: str
     """str - 親ノードのアイテムID（ルート直下は空文字）"""
     display_text: str
     """str - ツリー上に表示するラベル文字列"""
     node_kind: str
-    """str - ノード種別（category または module）"""
+    """str - ノード種別（category / module / class / method / function）"""
     module_id: str
     """str - モジュールノードに対応する識別キー（カテゴリノード時は空文字）"""
+    anchor_name: str
+    """str - doc ペイン側の対応アンカーマーク名（カテゴリノード時は空文字）"""
 <<<FWS_FILE_END path="views/model/fws_model_catalog_tree_node.py" >>>
-<<<FWS_FILE_BEGIN path="views/model/fws_model_component_detail.py" sha256="2f7d099cdf21004c29e692a152274a7a08b1d49a08d897d950b7df7a65c513fc" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/model/fws_model_component_detail.py" sha256="1bb121cfc9ebd2a4aa12540216561cd251ccf6fec84a90289a591692355746a2" eof_nl="1" >>>
 """
 Summary:
     右ペイン部品詳細表示 ViewModel モジュール。
@@ -2960,7 +3422,7 @@ Description:
 Attachment:
     docs_fws_dev_preview/implementation_plan.md
 Version:
-    1.0.0.0
+    1.1.0.0
 """
 
 from dataclasses import dataclass
@@ -2977,8 +3439,6 @@ class FwsModelComponentDetail:
         テキスト・タグ配列・デモ実行情報を不変で保持します。
     """
 
-    module_id: str
-    """str - 対象モジュールの識別キー"""
     title_text: str
     """str - ヘッダ部の見出し文字列"""
     module_path_text: str
@@ -2989,8 +3449,8 @@ class FwsModelComponentDetail:
     """str - 記述ソースコード枠のタイトル文字列"""
     source_code_text: str
     """str - 記述ソースコード欄へ表示するコード全文"""
-    api_spec_segments: tuple[tuple[str, str], ...]
-    """tuple[tuple[str, str], ...] - (表示文字列, タグ名) の連続タプル"""
+    api_spec_segments: tuple[tuple[str, str, str], ...]
+    """tuple[tuple[str, str, str], ...] - (表示文字列, タグ名, アンカー名) の連続タプル"""
     has_demo: bool
     """bool - 実行可能なデモモジュールの存在フラグ"""
     demo_file_path: Path | None
@@ -3012,18 +3472,19 @@ Version:
     1.0.0.0
 """
 <<<FWS_FILE_END path="views/view/__init__.py" >>>
-<<<FWS_FILE_BEGIN path="views/view/fws_view_dev_preview.py" sha256="1d4aa20c58f7cfb7c730dd4fa3893a0b43b09478baa9f4780436715ee7ffc350" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/view/fws_view_dev_preview.py" sha256="e15fa3dc16b670a13fbe9d6c5d00f8ea399c65f8409615d58a7709f760a56933" eof_nl="1" >>>
 """
 Summary:
     fws_dev_preview メイン画面 View モジュール。
 Description:
-    対象ソース/デモパスバー、左ペインのカテゴリ階層ツリー、右ペインの
-    「記述ソースコード」「API仕様 (JSDoc形式)」「画面構成（動的デモステージ）」、
+    対象ソース/デモパスバー、左ペインのカテゴリ/モジュール/メンバーツリー、
+    中央ペインの「選択中の部品情報」「API仕様 (MSDN風)」、
+    右ペインの「ライブデモステージ」「記述ソースコード」、
     および下部簡易イベントログを構築・描画します。
 Attachment:
     docs_fws_dev_preview/implementation_plan.md
 Version:
-    1.0.0.1
+    1.1.0.0
 """
 
 from collections.abc import Callable
@@ -3047,7 +3508,7 @@ class FwsViewDevPreview(tk.Tk):
     Summary:
         部品カタログ・仕様ビューアのメインウィンドウ View クラス。
     Description:
-        tk.Tk を継承し、左右および上下の PanedWindow レイアウトと、
+        tk.Tk を継承し、水平3ペイン(tree/doc/demo)の PanedWindow レイアウトと、
         外部デモモジュールの動的ロード実行および安全破棄機能を提供します。
     """
 
@@ -3057,7 +3518,7 @@ class FwsViewDevPreview(tk.Tk):
         Summary:
             メインウィンドウと全常設ウィジェットを構築します。
         Description:
-            上部パスバー、左右2ペイン、右ペインの3領域（コード・API仕様・ステージ）、
+            上部パスバー、水平3ペイン（ツリー・API仕様・デモ/コード）、
             下部イベントログおよび静的タグ設定・ツールチップを初期化します。
         Args:
             なし
@@ -3081,6 +3542,12 @@ class FwsViewDevPreview(tk.Tk):
 
         self._demo_load_counter: int = 0
         """int - 動的デモモジュールの一意名採番カウンタ"""
+        self._anchor_marks: list[str] = []
+        """list[str] - API仕様テキストへ登録済みのアンカーマーク名一覧"""
+        self._is_main_sash_manual: bool = False
+        """bool - 水平3ペインのサッシュがユーザー操作で調整済みかのフラグ"""
+        self._is_demo_sash_manual: bool = False
+        """bool - 右ペイン縦分割のサッシュがユーザー操作で調整済みかのフラグ"""
         self.var_show_private: tk.BooleanVar = tk.BooleanVar(value=False)
         """tk.BooleanVar - 非公開メンバー(_)表示切替フラグ"""
 
@@ -3095,14 +3562,14 @@ class FwsViewDevPreview(tk.Tk):
         """ttk.Entry - 自動検出デモルート表示欄"""
         self.chk_show_private: ttk.Checkbutton
         """ttk.Checkbutton - 非公開メンバー表示切替チェックボタン"""
+        self._pnw_main: ttk.PanedWindow
+        """ttk.PanedWindow - 水平3ペイン分割コンテナ"""
+        self._pnw_demo_vertical: ttk.PanedWindow
+        """ttk.PanedWindow - 右ペイン上下分割コンテナ"""
         self.trv_components: ttk.Treeview
-        """ttk.Treeview - 左ペインカテゴリ・モジュールツリー"""
-        self.lbl_component_title: ttk.Label
-        """ttk.Label - 選択中部品の見出しラベル"""
-        self.lbl_component_module: ttk.Label
-        """ttk.Label - 選択中部品のモジュールパス・バージョンラベル"""
-        self.lbl_component_summary: ttk.Label
-        """ttk.Label - 選択中部品の概要ラベル"""
+        """ttk.Treeview - 左ペインカテゴリ・モジュール・メンバーツリー"""
+        self.txt_component_info: tk.Text
+        """tk.Text - 選択中部品情報表示テキストエリア"""
         self.frm_code_box: ttk.LabelFrame
         """ttk.LabelFrame - 記述ソースコード表示枠"""
         self.btn_copy_code: ttk.Button
@@ -3184,10 +3651,10 @@ class FwsViewDevPreview(tk.Tk):
     def _build_main_panes(self) -> None:
         """
         Summary:
-            左右2ペインおよび右ペイン内の3分割 PanedWindow を構築します。
+            水平3ペイン（ツリー・API仕様・デモ/コード）PanedWindow を構築します。
         Description:
-            左ペインにカテゴリ/モジュールツリー、右ペインにヘッダ・記述ソースコード・
-            API仕様・画面構成ステージを配置します。
+            左ペインにカテゴリ/モジュール/メンバーツリー、中央ペインにヘッダとAPI仕様、
+            右ペイン上下にライブデモステージと記述ソースコードを配置します。
         Args:
             なし
         Returns:
@@ -3198,13 +3665,15 @@ class FwsViewDevPreview(tk.Tk):
         frm_main.columnconfigure(0, weight=1)
         frm_main.rowconfigure(0, weight=1)
 
-        # 左ペイン(固定幅寄り: weight=0)と右ペイン(伸縮: weight=1)でメイン領域を分割
-        pnw_main: ttk.PanedWindow = ttk.PanedWindow(frm_main, orient=tk.HORIZONTAL)
-        pnw_main.grid(row=0, column=0, sticky=tk.NSEW)
+        # 水平3ペイン (左: ツリー[weight=0] / 中央: API仕様[weight=1] / 右: デモ&コード[weight=1])
+        self._pnw_main = ttk.PanedWindow(frm_main, orient=tk.HORIZONTAL)
+        self._pnw_main.grid(row=0, column=0, sticky=tk.NSEW)
+        self._pnw_main.bind("<B1-Motion>", self._on_main_pane_manual_drag)
+        self._pnw_main.bind("<Configure>", self._on_main_pane_configure)
 
-        # 左ペイン: カテゴリ / モジュールツリー
+        # 左ペイン: カテゴリ / モジュール / メンバーツリー
         frm_catalog_box: ttk.LabelFrame = ttk.LabelFrame(
-            pnw_main, text="カテゴリ / モジュール", padding=6
+            self._pnw_main, text="カテゴリ / モジュール / メンバー", padding=6
         )
         frm_catalog_box.columnconfigure(0, weight=1)
         frm_catalog_box.rowconfigure(0, weight=1)
@@ -3212,61 +3681,128 @@ class FwsViewDevPreview(tk.Tk):
         self.trv_components = ttk.Treeview(
             frm_catalog_box, show="tree", selectmode="browse"
         )
-        self.trv_components.column("#0", width=260, stretch=True)
+        self.trv_components.column("#0", width=250, stretch=True)
         self.trv_components.grid(row=0, column=0, sticky=tk.NSEW)
 
-        scb_components: ttk.Scrollbar = ttk.Scrollbar(
+        scb_components_y: ttk.Scrollbar = ttk.Scrollbar(
             frm_catalog_box,
             orient=tk.VERTICAL,
             command=self.trv_components.yview,
         )
-        scb_components.grid(row=0, column=1, sticky=tk.NS)
-        self.trv_components.configure(yscrollcommand=scb_components.set)
-        pnw_main.add(frm_catalog_box, weight=0)
+        scb_components_y.grid(row=0, column=1, sticky=tk.NS)
 
-        # 右ペイン: 選択中1部品の詳細表示
-        frm_detail_pane: ttk.Frame = ttk.Frame(pnw_main)
-        frm_detail_pane.columnconfigure(0, weight=1)
-        frm_detail_pane.rowconfigure(1, weight=1)
-        pnw_main.add(frm_detail_pane, weight=1)
+        scb_components_x: ttk.Scrollbar = ttk.Scrollbar(
+            frm_catalog_box,
+            orient=tk.HORIZONTAL,
+            command=self.trv_components.xview,
+        )
+        scb_components_x.grid(row=1, column=0, sticky=tk.EW)
+        self.trv_components.configure(
+            yscrollcommand=scb_components_y.set,
+            xscrollcommand=scb_components_x.set,
+        )
+        self._pnw_main.add(frm_catalog_box, weight=0)
 
-        # 右ペイン上部ヘッダ
+        # 中央ペイン: 上下分割 (上: モジュール情報ヘッダ / 下: MSDN風API仕様ドキュメント)
+        pnw_doc_vertical: ttk.PanedWindow = ttk.PanedWindow(
+            self._pnw_main, orient=tk.VERTICAL
+        )
+        self._pnw_main.add(pnw_doc_vertical, weight=1)
+
         frm_detail_header: ttk.LabelFrame = ttk.LabelFrame(
-            frm_detail_pane, text="選択中の部品情報", padding=8
+            pnw_doc_vertical, text="選択中の部品情報", padding=6
         )
-        frm_detail_header.grid(row=0, column=0, pady=(0, 6), sticky=tk.EW)
         frm_detail_header.columnconfigure(0, weight=1)
+        frm_detail_header.rowconfigure(0, weight=1)
 
-        self.lbl_component_title = ttk.Label(
-            frm_detail_header, text="", font=("Meiryo UI", 10, "bold")
+        self.txt_component_info = tk.Text(
+            frm_detail_header,
+            height=4,
+            width=1,
+            wrap=tk.NONE,
+            font=("Meiryo UI", 9),
+            undo=True,
+            state=tk.DISABLED,
         )
-        self.lbl_component_title.grid(row=0, column=0, sticky=tk.W)
+        self.txt_component_info.grid(row=0, column=0, sticky=tk.NSEW)
 
-        self.lbl_component_module = ttk.Label(
-            frm_detail_header, text="", font=("Consolas", 9)
+        scb_info_y: ttk.Scrollbar = ttk.Scrollbar(
+            frm_detail_header,
+            orient=tk.VERTICAL,
+            command=self.txt_component_info.yview,
         )
-        self.lbl_component_module.grid(row=1, column=0, pady=(2, 2), sticky=tk.W)
+        scb_info_y.grid(row=0, column=1, sticky=tk.NS)
 
-        self.lbl_component_summary = ttk.Label(
-            frm_detail_header, text="", wraplength=860, justify=tk.LEFT
+        scb_info_x: ttk.Scrollbar = ttk.Scrollbar(
+            frm_detail_header,
+            orient=tk.HORIZONTAL,
+            command=self.txt_component_info.xview,
         )
-        self.lbl_component_summary.grid(row=2, column=0, sticky=tk.W)
-
-        # 垂直 PanedWindow（上: コード＋API仕様 / 下: 画面構成ステージ）
-        pnw_detail_vertical: ttk.PanedWindow = ttk.PanedWindow(
-            frm_detail_pane, orient=tk.VERTICAL
+        scb_info_x.grid(row=1, column=0, sticky=tk.EW)
+        self.txt_component_info.configure(
+            yscrollcommand=scb_info_y.set,
+            xscrollcommand=scb_info_x.set,
         )
-        pnw_detail_vertical.grid(row=1, column=0, sticky=tk.NSEW)
+        pnw_doc_vertical.add(frm_detail_header, weight=0)
 
-        # 水平 PanedWindow（左: 記述ソースコード / 右: API仕様）
-        pnw_docs_horizontal: ttk.PanedWindow = ttk.PanedWindow(
-            pnw_detail_vertical, orient=tk.HORIZONTAL
+        frm_api_box: ttk.LabelFrame = ttk.LabelFrame(
+            pnw_doc_vertical, text="API仕様 (MSDN風)", padding=6
         )
-        pnw_detail_vertical.add(pnw_docs_horizontal, weight=1)
+        frm_api_box.columnconfigure(0, weight=1)
+        frm_api_box.rowconfigure(0, weight=1)
 
-        # 記述ソースコード枠
+        self.txt_api_spec = tk.Text(
+            frm_api_box,
+            height=12,
+            width=1,
+            wrap=tk.NONE,
+            font=("Meiryo UI", 9),
+            undo=True,
+            state=tk.DISABLED,
+        )
+        self.txt_api_spec.grid(row=0, column=0, sticky=tk.NSEW)
+
+        scb_api_y: ttk.Scrollbar = ttk.Scrollbar(
+            frm_api_box,
+            orient=tk.VERTICAL,
+            command=self.txt_api_spec.yview,
+        )
+        scb_api_y.grid(row=0, column=1, sticky=tk.NS)
+
+        scb_api_x: ttk.Scrollbar = ttk.Scrollbar(
+            frm_api_box,
+            orient=tk.HORIZONTAL,
+            command=self.txt_api_spec.xview,
+        )
+        scb_api_x.grid(row=1, column=0, sticky=tk.EW)
+        self.txt_api_spec.configure(
+            yscrollcommand=scb_api_y.set,
+            xscrollcommand=scb_api_x.set,
+        )
+        pnw_doc_vertical.add(frm_api_box, weight=1)
+
+        # 右ペイン: 上下分割 (上: ライブデモステージ / 下: 記述ソースコード)
+        self._pnw_demo_vertical = ttk.PanedWindow(
+            self._pnw_main, orient=tk.VERTICAL
+        )
+        self._pnw_demo_vertical.bind("<B1-Motion>", self._on_demo_pane_manual_drag)
+        self._pnw_demo_vertical.bind("<Configure>", self._on_demo_pane_configure)
+        self._pnw_main.add(self._pnw_demo_vertical, weight=1)
+
+        self.frm_stage_box = ttk.LabelFrame(
+            self._pnw_demo_vertical, text="ライブデモステージ", padding=8
+        )
+        self.frm_stage_box.columnconfigure(0, weight=1)
+        self.frm_stage_box.rowconfigure(0, weight=1)
+
+        self.frm_widget_stage = ttk.Frame(self.frm_stage_box)
+        self.frm_widget_stage.grid(row=0, column=0, sticky=tk.NSEW)
+        self.frm_widget_stage.columnconfigure(0, weight=1)
+        self.frm_widget_stage.rowconfigure(0, weight=1)
+        self._pnw_demo_vertical.add(self.frm_stage_box, weight=7)
+
         self.frm_code_box = ttk.LabelFrame(
-            pnw_docs_horizontal, text="記述ソースコード", padding=6
+            self._pnw_demo_vertical, text="記述ソースコード", padding=6
         )
         self.frm_code_box.columnconfigure(0, weight=1)
         self.frm_code_box.rowconfigure(1, weight=1)
@@ -3281,8 +3817,8 @@ class FwsViewDevPreview(tk.Tk):
 
         self.txt_source_code = tk.Text(
             self.frm_code_box,
-            height=12,
-            width=52,
+            height=6,
+            width=1,
             wrap=tk.NONE,
             font=("Consolas", 9),
             undo=True,
@@ -3307,47 +3843,7 @@ class FwsViewDevPreview(tk.Tk):
             yscrollcommand=scb_code_y.set,
             xscrollcommand=scb_code_x.set,
         )
-        pnw_docs_horizontal.add(self.frm_code_box, weight=1)
-
-        # API仕様 (JSDoc形式) 枠
-        frm_api_box: ttk.LabelFrame = ttk.LabelFrame(
-            pnw_docs_horizontal, text="API仕様 (JSDoc形式)", padding=6
-        )
-        frm_api_box.columnconfigure(0, weight=1)
-        frm_api_box.rowconfigure(0, weight=1)
-
-        self.txt_api_spec = tk.Text(
-            frm_api_box,
-            height=12,
-            width=52,
-            wrap=tk.WORD,
-            font=("Meiryo UI", 9),
-            undo=True,
-            state=tk.DISABLED,
-        )
-        self.txt_api_spec.grid(row=0, column=0, sticky=tk.NSEW)
-
-        scb_api_y: ttk.Scrollbar = ttk.Scrollbar(
-            frm_api_box,
-            orient=tk.VERTICAL,
-            command=self.txt_api_spec.yview,
-        )
-        scb_api_y.grid(row=0, column=1, sticky=tk.NS)
-        self.txt_api_spec.configure(yscrollcommand=scb_api_y.set)
-        pnw_docs_horizontal.add(frm_api_box, weight=1)
-
-        # 下部: 画面構成（ウィジェット）ステージ枠
-        self.frm_stage_box = ttk.LabelFrame(
-            pnw_detail_vertical, text="画面構成（ウィジェット）", padding=8
-        )
-        self.frm_stage_box.columnconfigure(0, weight=1)
-        self.frm_stage_box.rowconfigure(0, weight=1)
-
-        self.frm_widget_stage = ttk.Frame(self.frm_stage_box)
-        self.frm_widget_stage.grid(row=0, column=0, sticky=tk.NSEW)
-        self.frm_widget_stage.columnconfigure(0, weight=1)
-        self.frm_widget_stage.rowconfigure(0, weight=1)
-        pnw_detail_vertical.add(self.frm_stage_box, weight=1)
+        self._pnw_demo_vertical.add(self.frm_code_box, weight=3)
 
     def _build_event_log_panel(self) -> None:
         """
@@ -3387,14 +3883,25 @@ class FwsViewDevPreview(tk.Tk):
     def _configure_api_text_tags(self) -> None:
         """
         Summary:
-            API仕様テキストエリアの装飾タグを静的設定します。
+            部品情報およびAPI仕様テキストエリアの装飾タグを静的設定します。
         Description:
-            見出し・シグネチャ・ラベル・本文・補足・エラーのフォントと色を定義します。
+            選択中の部品情報見出し・パス・概要タグ、およびAPI仕様の見出し・
+            シグネチャ・コードブロック・アクティブ行ハイライトを定義します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
+        self.txt_component_info.tag_configure(
+            "info_title", font=("Meiryo UI", 10, "bold"), foreground="#1f1f1f"
+        )
+        self.txt_component_info.tag_configure(
+            "info_module", font=("Consolas", 9), foreground="#2b2b2b"
+        )
+        self.txt_component_info.tag_configure(
+            "info_summary", font=("Meiryo UI", 9), foreground="#1f1f1f"
+        )
+
         self.txt_api_spec.tag_configure(
             "h1", font=("Meiryo UI", 10, "bold"), foreground="#1a3a6b"
         )
@@ -3416,6 +3923,19 @@ class FwsViewDevPreview(tk.Tk):
         self.txt_api_spec.tag_configure(
             "error", font=("Meiryo UI", 9, "bold"), foreground="#b00020"
         )
+        self.txt_api_spec.tag_configure(
+            "code_block",
+            font=("Consolas", 9),
+            foreground="#1e1e1e",
+            background="#f0f4f8",
+            lmargin1=24,
+            lmargin2=24,
+            rmargin=12,
+            spacing1=2,
+            spacing3=2,
+        )
+        # ジャンプ先ハイライトが他タグの背景色に覆われないよう最上位優先度として最後に定義
+        self.txt_api_spec.tag_configure("active_section", background="#fff3cd")
 
     def _attach_static_tooltips(self) -> None:
         """
@@ -3442,7 +3962,7 @@ class FwsViewDevPreview(tk.Tk):
         )
         fws_gui_util_tooltip.attach_tooltip(
             self.trv_components,
-            "確認したいモジュールを選択すると右側にコード・API仕様・デモUIが表示されます。",
+            "確認したいモジュールやクラス・メソッド・関数を選択すると、中央にAPI仕様、右側にライブデモとコードが表示されます。",
         )
         fws_gui_util_tooltip.attach_tooltip(
             self.btn_copy_code,
@@ -3492,19 +4012,21 @@ class FwsViewDevPreview(tk.Tk):
     def populate_component_catalog(
         self,
         nodes: list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode],
+        preserved_open_ids: frozenset[str] = frozenset(),
     ) -> str:
         """
         Summary:
-            左ペインのカテゴリ・モジュールツリーへノード一覧を投入します。
+            左ペインのカタログツリーへノード一覧を投入します。
         Description:
-            既存ノードをクリアした後、カテゴリを展開状態で挿入し、
+            既存ノードをクリアした後、カテゴリ・クラスおよび維持対象ノードを展開状態で挿入し、
             最初に見つかったモジュールノードの iid を返却します。
         Args:
             nodes: list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode] - ツリーノード一覧。
+            preserved_open_ids: frozenset[str] - 再構築後も展開状態を維持するノードID集合。
         Returns:
             str - 先頭モジュールノードの iid（モジュール0件時は空文字）。
         """
-        # 既存ツリーを全消去してから、カテゴリを展開済み状態で順次登録
+        # 既存ツリーを全消去してから、カテゴリ・クラスと維持対象ノードを展開状態で順次登録
         item_id: str
         for item_id in self.trv_components.get_children(""):
             self.trv_components.delete(item_id)
@@ -3512,7 +4034,10 @@ class FwsViewDevPreview(tk.Tk):
         first_module_node_id: str = ""
         fws_model_catalog_tree_node_obj: fws_model_catalog_tree_node.FwsModelCatalogTreeNode
         for fws_model_catalog_tree_node_obj in nodes:
-            is_open: bool = fws_model_catalog_tree_node_obj.node_kind == "category"
+            is_open: bool = (
+                fws_model_catalog_tree_node_obj.node_kind in ("category", "class")
+                or fws_model_catalog_tree_node_obj.node_id in preserved_open_ids
+            )
             self.trv_components.insert(
                 fws_model_catalog_tree_node_obj.parent_id,
                 tk.END,
@@ -3527,29 +4052,54 @@ class FwsViewDevPreview(tk.Tk):
                 first_module_node_id = fws_model_catalog_tree_node_obj.node_id
         return first_module_node_id
 
+    def get_open_tree_node_ids(self) -> frozenset[str]:
+        """
+        Summary:
+            左ペインのツリー内で現在展開されている全アイテムIDを収集します。
+        Description:
+            ルート配下の全ノードを再帰的に走査し、open 状態の iid 集合を返却します。
+        Args:
+            なし
+        Returns:
+            frozenset[str] - 展開状態にあるノードIDの不変集合。
+        """
+        open_ids: set[str] = set()
+        pending_ids: list[str] = list(self.trv_components.get_children(""))
+        while pending_ids:
+            item_id: str = pending_ids.pop()
+            if self.trv_components.item(item_id, "open"):
+                open_ids.add(item_id)
+            pending_ids.extend(self.trv_components.get_children(item_id))
+        return frozenset(open_ids)
+
     def set_component_detail(
         self,
         fws_model_component_detail_obj: fws_model_component_detail.FwsModelComponentDetail,
     ) -> None:
         """
         Summary:
-            右ペインのヘッダ・記述ソースコード・API仕様表示を更新します。
+            中央ペインのヘッダ・API仕様および右ペイン下段の記述ソースコード表示を更新します。
         Description:
-            ViewModel に整形済みのテキストおよびタグ付きセグメントをそのまま描画します。
+            ViewModel に整形済みのテキスト・タグ・アンカー情報に従って描画とマーク登録を行います。
         Args:
-            fws_model_component_detail_obj: fws_model_component_detail.FwsModelComponentDetail - 右ペイン表示ViewModel。
+            fws_model_component_detail_obj: fws_model_component_detail.FwsModelComponentDetail - 表示ViewModel。
         Returns:
             None - 戻り値なし。
         """
-        self.lbl_component_title.configure(
-            text=fws_model_component_detail_obj.title_text
+        self.txt_component_info.configure(state=tk.NORMAL)
+        self.txt_component_info.delete("1.0", tk.END)
+        self.txt_component_info.insert(
+            tk.END, f"{fws_model_component_detail_obj.title_text}\n", "info_title"
         )
-        self.lbl_component_module.configure(
-            text=fws_model_component_detail_obj.module_path_text
+        self.txt_component_info.insert(
+            tk.END, f"{fws_model_component_detail_obj.module_path_text}\n", "info_module"
         )
-        self.lbl_component_summary.configure(
-            text=fws_model_component_detail_obj.summary_text
+        self.txt_component_info.insert(
+            tk.END, fws_model_component_detail_obj.summary_text, "info_summary"
         )
+        self.txt_component_info.edit_reset()
+        self.txt_component_info.configure(state=tk.DISABLED)
+
         self.frm_code_box.configure(
             text=fws_model_component_detail_obj.code_frame_title
         )
@@ -3563,12 +4113,23 @@ class FwsViewDevPreview(tk.Tk):
         self.txt_source_code.edit_reset()
         self.txt_source_code.configure(state=tk.DISABLED)
 
-        # タグ付きAPI仕様セグメントを順次挿入し、編集履歴を初期化
+        # 旧アンカーマークと選択ハイライトを消去してからアンカー付きセグメントを順次挿入
+        self._clear_api_anchors()
         self.txt_api_spec.configure(state=tk.NORMAL)
         self.txt_api_spec.delete("1.0", tk.END)
         text_chunk: str
         tag_name: str
-        for text_chunk, tag_name in fws_model_component_detail_obj.api_spec_segments:
+        anchor_name: str
+        for (
+            text_chunk,
+            tag_name,
+            anchor_name,
+        ) in fws_model_component_detail_obj.api_spec_segments:
+            if anchor_name:
+                start_index: str = self.txt_api_spec.index("end-1c")
+                self.txt_api_spec.mark_set(anchor_name, start_index)
+                self.txt_api_spec.mark_gravity(anchor_name, tk.LEFT)
+                self._anchor_marks.append(anchor_name)
             self.txt_api_spec.insert(tk.END, text_chunk, tag_name)
         self.txt_api_spec.edit_reset()
         self.txt_api_spec.configure(state=tk.DISABLED)
@@ -3576,7 +4137,7 @@ class FwsViewDevPreview(tk.Tk):
     def clear_component_detail(self) -> None:
         """
         Summary:
-            右ペインのヘッダ・記述ソースコード・API仕様表示を初期状態へクリアします。
+            ヘッダ・記述ソースコード・API仕様表示およびアンカー情報を初期状態へクリアします。
         Description:
             解析対象モジュールが0件のフォルダへ切り替えた際などに、
             直前選択モジュールの表示情報が残留しないよう初期化します。
@@ -3585,9 +4146,11 @@ class FwsViewDevPreview(tk.Tk):
         Returns:
             None - 戻り値なし。
         """
-        self.lbl_component_title.configure(text="")
-        self.lbl_component_module.configure(text="")
-        self.lbl_component_summary.configure(text="")
+        self.txt_component_info.configure(state=tk.NORMAL)
+        self.txt_component_info.delete("1.0", tk.END)
+        self.txt_component_info.edit_reset()
+        self.txt_component_info.configure(state=tk.DISABLED)
+
         self.frm_code_box.configure(text="記述ソースコード")
 
         self.txt_source_code.configure(state=tk.NORMAL)
@@ -3595,10 +4158,36 @@ class FwsViewDevPreview(tk.Tk):
         self.txt_source_code.edit_reset()
         self.txt_source_code.configure(state=tk.DISABLED)
 
+        self._clear_api_anchors()
         self.txt_api_spec.configure(state=tk.NORMAL)
         self.txt_api_spec.delete("1.0", tk.END)
         self.txt_api_spec.edit_reset()
         self.txt_api_spec.configure(state=tk.DISABLED)
+
+    def scroll_to_anchor(self, anchor_name: str) -> None:
+        """
+        Summary:
+            API仕様テキストエリアを指定アンカー位置へスクロールし対象行をハイライトします。
+        Description:
+            既存の選択ハイライトを解除した上で、登録済みアンカーが存在すれば該当見出し行へ
+            スクロールして active_section タグを付与します。未登録時は先頭へ戻します。
+        Args:
+            anchor_name: str - ジャンプ先のアンカーマーク名。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.txt_api_spec.tag_remove("active_section", "1.0", tk.END)
+        if anchor_name and anchor_name in self._anchor_marks:
+            # テキスト挿入直後でも正確な行位置へ移動できるようレイアウト計算を確定してからスクロール
+            self.txt_api_spec.update_idletasks()
+            self.txt_api_spec.yview(anchor_name)
+            self.txt_api_spec.tag_add(
+                "active_section",
+                f"{anchor_name} linestart",
+                f"{anchor_name} lineend",
+            )
+            return
+        self.txt_api_spec.yview_moveto(0.0)
 
     def clear_widget_stage(self) -> None:
         """
@@ -3639,7 +4228,7 @@ class FwsViewDevPreview(tk.Tk):
             str - 正常時は空文字、エラー発生時はエラーメッセージ文字列。
         """
         self.clear_widget_stage()
-        self.frm_stage_box.configure(text="画面構成（ウィジェット）")
+        self.frm_stage_box.configure(text="ライブデモステージ")
 
         # 再読込時に旧モジュールキャッシュと衝突しないよう連番で一意なモジュール名を採番
         self._demo_load_counter += 1
@@ -3669,12 +4258,12 @@ class FwsViewDevPreview(tk.Tk):
             # デモ側エラーでプレビュー本体が落ちないようステージをクリアしてエラー表示へ切替
             error_message: str = f"デモの実行に失敗しました ({demo_file_path.name}): {err}"
             self.clear_widget_stage()
-            self.frm_stage_box.configure(text="画面構成（デモ実行エラー）")
+            self.frm_stage_box.configure(text="ライブデモステージ（デモ実行エラー）")
             lbl_error: ttk.Label = ttk.Label(
                 self.frm_widget_stage,
                 text=error_message,
                 foreground="#b00020",
-                wraplength=760,
+                wraplength=420,
                 justify=tk.LEFT,
             )
             lbl_error.grid(row=0, column=0, padx=12, pady=12, sticky=tk.NW)
@@ -3683,7 +4272,7 @@ class FwsViewDevPreview(tk.Tk):
     def render_demo_unavailable(self, notice_text: str) -> None:
         """
         Summary:
-            デモ未定義モジュール選択時の案内を画面構成ステージへ表示します。
+            デモ未定義モジュール選択時の案内をライブデモステージへ表示します。
         Description:
             既存ステージを安全破棄し、案内メッセージラベルを中央配置します。
         Args:
@@ -3692,11 +4281,12 @@ class FwsViewDevPreview(tk.Tk):
             None - 戻り値なし。
         """
         self.clear_widget_stage()
-        self.frm_stage_box.configure(text="画面構成（デモ未定義）")
+        self.frm_stage_box.configure(text="ライブデモステージ（デモ未定義）")
         lbl_notice: ttk.Label = ttk.Label(
             self.frm_widget_stage,
             text=notice_text,
             foreground="#555555",
+            wraplength=420,
             justify=tk.CENTER,
         )
         lbl_notice.grid(row=0, column=0, padx=16, pady=24)
@@ -3743,6 +4333,79 @@ class FwsViewDevPreview(tk.Tk):
     #endregion
 
     #region Private Methods
+    def _on_main_pane_manual_drag(self, _event: tk.Event) -> None:
+        """
+        Summary:
+            水平3ペインのユーザーによるサッシュ手動ドラッグを検知し記録します。
+        Description:
+            手動調整後はウィンドウリサイズ時に初期均等配分で上書きしないようフラグを立てます。
+        Args:
+            _event: tk.Event - マウスドラッグイベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._is_main_sash_manual = True
+
+    def _on_main_pane_configure(self, event: tk.Event) -> None:
+        """
+        Summary:
+            水平3ペインの初期表示・リサイズ時に中央ペインと右ペインの幅を均等配分します。
+        Description:
+            手動操作前かつ有効幅がある場合のみ、左ペインを最大260px・残余を2等分する位置へサッシュを設定します。
+        Args:
+            event: tk.Event - Configure イベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        if not self._is_main_sash_manual and event.width > 300:
+            left_width: int = min(260, event.width // 3)
+            second_sash: int = left_width + (event.width - left_width) // 2
+            self._pnw_main.sashpos(0, left_width)
+            self._pnw_main.sashpos(1, second_sash)
+
+    def _on_demo_pane_manual_drag(self, _event: tk.Event) -> None:
+        """
+        Summary:
+            右ペイン上下分割のユーザーによるサッシュ手動ドラッグを検知し記録します。
+        Description:
+            手動調整後はウィンドウリサイズ時に初期7:3比率で上書きしないようフラグを立てます。
+        Args:
+            _event: tk.Event - マウスドラッグイベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._is_demo_sash_manual = True
+
+    def _on_demo_pane_configure(self, event: tk.Event) -> None:
+        """
+        Summary:
+            右ペインの初期表示・リサイズ時にライブデモステージの初期高さを約7割へ設定します。
+        Description:
+            手動操作前かつ有効高さがある場合のみ、全体高さの70%位置へサッシュを設定します。
+        Args:
+            event: tk.Event - Configure イベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        if not self._is_demo_sash_manual and event.height > 100:
+            self._pnw_demo_vertical.sashpos(0, int(event.height * 0.7))
+
+    def _clear_api_anchors(self) -> None:
+        """
+        Summary:
+            API仕様テキストに登録されているアンカーマークおよび選択ハイライトを解除します。
+        Description:
+            管理中の全マークを mark_unset で解放し、active_section タグ範囲を消去します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.txt_api_spec.tag_remove("active_section", "1.0", tk.END)
+        if self._anchor_marks:
+            self.txt_api_spec.mark_unset(*self._anchor_marks)
+            self._anchor_marks.clear()
+
     def _set_readonly_entry_text(self, entry_widget: ttk.Entry, text: str) -> None:
         """
         Summary:

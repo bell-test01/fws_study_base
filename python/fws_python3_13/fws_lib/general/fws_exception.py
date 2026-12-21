@@ -1,6 +1,6 @@
 """
 Version:
-    2.3.0.1
+    2.5.0.1
 """
 import functools
 import sys
@@ -9,11 +9,29 @@ import tkinter.messagebox
 import traceback
 
 class FwsAppError(Exception):
-    """アプリケーション共通の基底例外クラス"""
+    """
+    アプリケーション共通の基底例外クラス
+
+    Example:
+        try:
+            raise FwsAppError("処理に失敗しました")
+        except FwsAppError as e:
+            str(e)
+        # -> '処理に失敗しました'
+    """
     pass
 
 class FwsValidationError(FwsAppError):
-    """入力値検証などバリデーションに失敗した際の例外クラス"""
+    """
+    入力値検証などバリデーションに失敗した際の例外クラス
+
+    Example:
+        try:
+            raise FwsValidationError("入力値が不正です")
+        except FwsAppError as e:
+            type(e).__name__
+        # -> 'FwsValidationError'
+    """
     pass
 
 def with_error_handling(title="エラー", ui_mode="tkinter", logger_obj=None):
@@ -26,6 +44,13 @@ def with_error_handling(title="エラー", ui_mode="tkinter", logger_obj=None):
         ui_mode (str): "tkinter" の場合はメッセージボックスを表示。
                        "console" の場合は標準エラー出力に表示。
         logger_obj: Logger object for error logging.
+    Example:
+        @with_error_handling(title="保存エラー", ui_mode="console")
+        def save_data() -> None:
+            raise ValueError("無効な値です")
+
+        save_data()
+        # -> None (標準エラー出力へ "[保存エラー] ValueError: 無効な値です" を出力)
     """
     def decorator(func):
         @functools.wraps(func)

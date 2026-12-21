@@ -25,6 +25,34 @@ python fws_python3_13/fws_apps/tkinter/fws_dev_preview/fws_dev_preview.pyw
 
 バージョンごとに新規作成・更新したファイル一覧を記録します（今後のバージョンアップ時は新しいバージョン見出しを追記してください）。
 
+### 1.1.1.0
+
+- `README.md`
+- `constant/fws_const_dev_preview.py`
+- `docs_fws_dev_preview/01_architecture_and_spec.md`
+- `docs_fws_dev_preview/02_active_tasks_and_handover.md`
+- `docs_fws_dev_preview/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
+- `views/event/fws_event_dev_preview.py`
+
+### 1.1.0.0
+
+- `README.md`
+- `businesses/business/fws_business_ast_parser.py`
+- `businesses/entity/fws_entity_ast_class.py`
+- `businesses/entity/fws_entity_ast_function.py`
+- `constant/fws_const_dev_preview.py`
+- `docs_fws_dev_preview/01_architecture_and_spec.md`
+- `docs_fws_dev_preview/02_active_tasks_and_handover.md`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
+- `views/event/fws_event_dev_preview.py`
+- `views/logic/fws_logic_dev_preview.py`
+- `views/model/fws_model_catalog_tree_node.py`
+- `views/model/fws_model_component_detail.py`
+- `views/view/fws_view_dev_preview.py`
+
 ### 1.0.0.1
 
 - `README.md`

@@ -2,11 +2,11 @@
 Summary:
     R指定予備品マスタエンティティモジュール。
 Description:
-    データベースの mst_r_spares テーブルの1レコードに対応するデータ構造を提供します。
+    データベースの master_r_spares テーブルの1レコードに対応するデータ構造を提供します。
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.49.0.0
+    0.68.0.0
 """
 #region imports
 from dataclasses import dataclass
@@ -19,7 +19,7 @@ class FwsEntityChatTemplateRSpareMaster:
     Summary:
         R指定予備品マスタエンティティクラス。
     Description:
-        データベースの mst_r_spares テーブルの1レコード構造を保持します。
+        データベースの master_r_spares テーブルの1レコード構造を保持します。
     """
 
     rm_number: str = ""

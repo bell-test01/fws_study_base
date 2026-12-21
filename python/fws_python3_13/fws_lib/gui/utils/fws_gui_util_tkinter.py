@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.5.0.0
+    2.5.0.1
 """
 #region imports
 from collections.abc import Callable
@@ -28,6 +28,10 @@ def save_geometry(window: tk.Tk) -> str:
         window: tk.Tk - 計測対象の Tkinter ウィンドウ。
     Returns:
         str - サイズを表す "WxH" 形式の文字列。
+    Example:
+        size_str = save_geometry(root)
+        print(size_str)
+        # -> 800x600
     """
     geom: str = window.geometry()
     return geom.split('+')[0]
@@ -44,6 +48,9 @@ def restore_geometry(window: tk.Tk, geometry_str: str) -> None:
         geometry_str: str - 保存済みのジオメトリ文字列。
     Returns:
         None - 戻り値なし。
+    Example:
+        restore_geometry(root, "800x600+100+100")
+        # -> None（サイズ "800x600" のみをウィンドウに適用）
     """
     if geometry_str:
         size_only: str = geometry_str.split('+')[0]
@@ -63,6 +70,9 @@ def create_scrollable_treeview(
         parent: tk.Widget - 配置先の親ウィジェット。
     Returns:
         tuple[ttk.Treeview, ttk.Scrollbar, ttk.Scrollbar] - Treeview と縦・横スクロールバーのタプル。
+    Example:
+        tree, vsb, hsb = create_scrollable_treeview(frame)
+        # -> (<ttk.Treeview object>, <ttk.Scrollbar object>, <ttk.Scrollbar object>)
     """
     tree: ttk.Treeview = ttk.Treeview(parent)
 
@@ -83,6 +93,10 @@ class FwsDebouncer:
     Description:
         インクリメンタル検索や自動保存、連続リサイズなどの連続イベントを一定時間（delay_ms）後に
         1回だけ実行するよう集約します。対象ウィジェット破棄時は <Destroy> イベントで自動キャンセルします。
+    Example:
+        fws_debouncer_obj = FwsDebouncer(entry, 300, on_search)
+        fws_debouncer_obj.trigger()
+        # -> None（300ms 後に on_search を実行予約）
     """
 
     #region Constructor
@@ -104,6 +118,9 @@ class FwsDebouncer:
             callback: Callable[[], None] - 遅延後に実行する引数なしコールバック関数。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_debouncer_obj = FwsDebouncer(entry, 300, on_search)
+            # -> <FwsDebouncer instance>
         """
         self._widget: tk.Misc = widget
         """tk.Misc - after スケジュール管理および生存確認対象の Tkinter ウィジェット"""
@@ -129,6 +146,9 @@ class FwsDebouncer:
             _event: Any - Tkinter イベントオブジェクト（バインド直接渡し用・省略可）。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_debouncer_obj.trigger()
+            # -> None（既存予約をキャンセルして delay_ms 後の実行を再予約）
         """
         self.cancel()
         if not self._is_widget_alive():
@@ -146,6 +166,9 @@ class FwsDebouncer:
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_debouncer_obj.cancel()
+            # -> None（保留中の遅延実行予約をキャンセル）
         """
         if self._after_id is None:
             return

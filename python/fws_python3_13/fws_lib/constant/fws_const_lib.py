@@ -7,11 +7,11 @@ Description:
 Attachment:
     なし
 Version:
-    2.5.0.0
+    5.4.0.0
 """
 
 #region constants
-APP_VERSION: str = "2.5.0.0"
+APP_VERSION: str = "5.4.0.0"
 """str - アプリケーション/ライブラリバージョン"""
 
 LIB_VERSION: str = APP_VERSION
@@ -44,10 +44,10 @@ DIR_NAME_DB: str = "DB"
 FILE_NAME_SESSION: str = "session.json"
 """str - セッション設定ファイル名"""
 
-DB_NAME_MST_COMMON: str = "fws_mst_common"
+DB_NAME_MASTER_COMMON: str = "fws_master_common"
 """str - 共通マスタデータベース名兼ATTACHスキーマエイリアス名"""
 
-FILE_NAME_MST_COMMON_DB: str = f"{DB_NAME_MST_COMMON}.db"
+FILE_NAME_MASTER_COMMON_DB: str = f"{DB_NAME_MASTER_COMMON}.db"
 """str - 共通マスタデータベースファイル名"""
 #endregion
 

@@ -8,12 +8,13 @@ Description:
 Attachment:
     docs_fws_dev_preview/implementation_plan.md
 Version:
-    1.0.0.1
+    1.1.0.0
 """
 
 import ast
 from pathlib import Path
 import re
+import textwrap
 from typing import Any
 
 from fws_apps.tkinter.fws_dev_preview.businesses.entity import fws_entity_ast_attribute
@@ -300,6 +301,7 @@ class FwsBusinessAstParser:
             methods=tuple(methods),
             is_private=class_node.name.startswith("_"),
             line_number=class_node.lineno,
+            example=class_doc["example"],
         )
 
     def _parse_function(
@@ -358,6 +360,7 @@ class FwsBusinessAstParser:
             is_async=isinstance(func_node, ast.AsyncFunctionDef),
             is_private=self._is_private_function_name(func_node.name),
             line_number=func_node.lineno,
+            example=doc_info["example"],
         )
 
     def _build_signature_and_parameters(
@@ -733,7 +736,7 @@ class FwsBusinessAstParser:
             doc: str | None - ast.get_docstring の戻り値。
         Returns:
             dict[str, Any] - summary, description, args, return_type, return_description,
-                raises, user_actions, screen_name, version を格納した辞書。
+                raises, user_actions, screen_name, version, example を格納した辞書。
         """
         result: dict[str, Any] = {
             "summary": "",
@@ -745,6 +748,7 @@ class FwsBusinessAstParser:
             "user_actions": (),
             "screen_name": "",
             "version": "",
+            "example": "",
         }
         if not doc:
             return result
@@ -766,16 +770,24 @@ class FwsBusinessAstParser:
         }
 
         current_section: str = "pre"
+        example_header_indent: int = 0
         raw_line: str
         # フェーズ1: 見出し行を検出し、見出し出現前(pre)および各セクション行バッファへ振り分け
         for raw_line in doc.splitlines():
             stripped: str = raw_line.strip()
-            matched_header, remainder = self._match_section_header(stripped)
-            if matched_header:
-                current_section = matched_header
-                if remainder:
-                    sections[current_section].append(remainder)
-                continue
+            line_indent: int = len(raw_line) - len(raw_line.lstrip(" "))
+            # Example内コードのインデント済み行(args: 等)が見出し誤認されないよう見出し以下のインデント行のみ判定
+            if current_section != "example" or (
+                stripped and line_indent <= example_header_indent
+            ):
+                matched_header, remainder = self._match_section_header(stripped)
+                if matched_header:
+                    current_section = matched_header
+                    if current_section == "example":
+                        example_header_indent = line_indent
+                    if remainder:
+                        sections[current_section].append(remainder)
+                    continue
             sections[current_section].append(raw_line)
 
         # フェーズ2: FWS明示見出しが無い場合は見出し前段落(pre)を概要・詳細へフォールバック
@@ -788,20 +800,14 @@ class FwsBusinessAstParser:
         if not description_text:
             description_text = pre_description
 
-        # Note / Example セクションは詳細説明の末尾へブロック形式で統合
-        extra_blocks: list[str] = []
+        # Note セクションは詳細説明の末尾へブロック形式で統合
         note_text: str = self._join_paragraph_lines(sections["note"])
         if note_text:
-            extra_blocks.append(f"[Note]\n{note_text}")
-        example_text: str = self._join_paragraph_lines(sections["example"])
-        if example_text:
-            extra_blocks.append(f"[Example]\n{example_text}")
-        if extra_blocks:
-            joined_extra: str = "\n\n".join(extra_blocks)
+            note_block: str = f"[Note]\n{note_text}"
             description_text = (
-                f"{description_text}\n\n{joined_extra}"
+                f"{description_text}\n\n{note_block}"
                 if description_text
-                else joined_extra
+                else note_block
             )
 
         # フェーズ3: 引数・戻り値・例外・UserAction等の構造化項目を解析
@@ -820,7 +826,28 @@ class FwsBusinessAstParser:
         )
         result["screen_name"] = self._join_paragraph_lines(sections["screen_name"])
         result["version"] = self._join_paragraph_lines(sections["version"])
+        result["example"] = self._format_example_lines(sections["example"])
         return result
+
+    def _format_example_lines(self, lines: list[str]) -> str:
+        """
+        Summary:
+            Example セクションの行群から相対インデントと内部空行を保持したコード文字列を整形します。
+        Description:
+            前後の空行のみを除去した上で textwrap.dedent を適用し、共通インデントを取り除きます。
+        Args:
+            lines: list[str] - Exampleセクションの生行リスト。
+        Returns:
+            str - 整形済み実行例コード文字列。
+        """
+        trimmed_lines: list[str] = list(lines)
+        while trimmed_lines and not trimmed_lines[0].strip():
+            trimmed_lines.pop(0)
+        while trimmed_lines and not trimmed_lines[-1].strip():
+            trimmed_lines.pop()
+        if not trimmed_lines:
+            return ""
+        return textwrap.dedent("\n".join(trimmed_lines))
 
     def _match_section_header(self, stripped_line: str) -> tuple[str, str]:
         """

@@ -8,7 +8,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.4.0.0
+    2.5.0.1
 """
 #region imports
 from enum import StrEnum
@@ -38,6 +38,9 @@ class FwsLogLevelEnum(StrEnum):
     Description:
         FwsLogger で指定可能なログレベルの定数文字列を提供します。
         StrEnum を継承しているため、文字列としてもそのまま利用可能です。
+    Example:
+        level = FwsLogLevelEnum.INFO
+        # -> 'INFO'
     """
     DEBUG = "DEBUG"
     """str - デバッグレベル（詳細情報）"""
@@ -62,6 +65,11 @@ class FwsLogger:
         動詞始まりのログ出力メソッド（output_info, output_warning, output_error,
         output_debug, output_critical）、ハンドラ解放メソッド（close）、アプリ全体への自動ロギング一括適用窓口（enable_auto_log）、
         およびCLI・ワーカースレッド・Tkinterの未捕捉例外自動ロギング（setup_global_exception_handler）を備えます。
+    Example:
+        fws_logger_obj = FwsLogger("my_app", Path("log/app.log"))
+        fws_logger_obj.output_info("アプリケーションを開始しました")
+        fws_logger_obj.close()
+        # -> None (ログ出力およびハンドラ解放)
     """
 
     #region Constructor
@@ -90,6 +98,13 @@ class FwsLogger:
             backup_count: int - 保持する過去ログファイルの世代数（デフォルト: 5）。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_logger_obj = FwsLogger(
+                "my_app",
+                Path("log/app.log"),
+                log_level=FwsLogLevelEnum.DEBUG,
+                is_enable_console=True,
+            )
         """
         self._logger: logging.Logger = logging.getLogger(logger_name)
         """logging.Logger - 内部標準ロガーインスタンス"""
@@ -141,6 +156,9 @@ class FwsLogger:
             **kwargs: Any - キーワード引数。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_logger_obj.output_info("処理を開始しました: target=%s", "sample.csv")
+            # -> None (INFOログを出力)
         """
         self._logger.info(msg, *args, **kwargs)
 
@@ -156,6 +174,9 @@ class FwsLogger:
             **kwargs: Any - キーワード引数。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_logger_obj.output_warning("設定ファイルが見つからないため既定値を使用します")
+            # -> None (WARNINGログを出力)
         """
         self._logger.warning(msg, *args, **kwargs)
 
@@ -171,6 +192,9 @@ class FwsLogger:
             **kwargs: Any - キーワード引数。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_logger_obj.output_error("ファイル読み込みに失敗しました: %s", "config.json")
+            # -> None (ERRORログを出力)
         """
         self._logger.error(msg, *args, **kwargs)
 
@@ -186,6 +210,9 @@ class FwsLogger:
             **kwargs: Any - キーワード引数。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_logger_obj.output_debug("取得レコード件数: %d", 42)
+            # -> None (DEBUGログを出力)
         """
         self._logger.debug(msg, *args, **kwargs)
 
@@ -201,6 +228,9 @@ class FwsLogger:
             **kwargs: Any - キーワード引数。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_logger_obj.output_critical("必須リソースの初期化に失敗しました")
+            # -> None (CRITICALログを出力)
         """
         self._logger.critical(msg, *args, **kwargs)
 
@@ -215,6 +245,9 @@ class FwsLogger:
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_logger_obj.close()
+            # -> None (登録済みハンドラを解除・クローズ)
         """
         for handler in list(self._logger.handlers):
             self._logger.removeHandler(handler)
@@ -242,6 +275,9 @@ class FwsLogger:
             log_internal: bool - アンダースコア始まりの内部関数・内部メソッドをログ対象に含めるフラグ（デフォルト: False）。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_logger_obj.enable_auto_log(Path("fws_apps/my_app"), Path("."))
+            # -> None (配下モジュールへ自動トレースログを適用)
         """
         # project_root から app_path の親階層までのプレフィックスを算出（ログ用短縮名生成に使用）
         prefix_parts: tuple[str, ...] = (
@@ -277,6 +313,9 @@ class FwsLogger:
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_logger_obj.setup_global_exception_handler()
+            # -> None (未捕捉例外フックを登録)
         """
         # 元ハンドラを退避し、CRITICALログ記録後に標準の例外表示・終了処理を継続できるようにする
         original_sys_excepthook: Any = sys.excepthook
@@ -376,6 +415,12 @@ class FwsLogger:
             **kwargs: Any - キーワード引数。
         Returns:
             Any - 元関数の実行結果。
+        Example:
+            def add(a: int, b: int) -> int:
+                return a + b
+
+            fws_logger_obj.output_start_end_log_wrapper(add, "sample.add", 1, 2)
+            # -> 3
         """
         self.output_info(f"[START]\t{qualname}")
         try:

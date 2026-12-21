@@ -2,13 +2,13 @@
 Summary:
     fws_gui_util_dialog 単体動作確認デモモジュール。
 Description:
-    show_info / show_warning / show_error / ask_yes_no / ask_ok_cancel /
+    show_info / show_warning / show_error / ask_yes_no / ask_ok_cancel / ask_string /
     ask_open_file / ask_open_dir / ask_save_as_file の各種ダイアログ、
-    および最前面(-topmost)親からの継承・Enter/Escape応答をボタン操作トリガーで確認するデモUIを構築します。
+    および最前面(-topmost)・透過(-alpha)親からの継承・Enter/Escape応答をボタン操作トリガーで確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    2.4.0.0
+    5.4.0.0
 """
 
 from collections.abc import Callable
@@ -149,10 +149,11 @@ def _on_topmost_yes_no_click(
 ) -> None:
     """
     Summary:
-        一時的な -topmost 親ウィンドウから ask_yes_no を呼び出して手前表示とキー応答を確認します。
+        一時的な -topmost・-alpha 親ウィンドウから ask_yes_no を呼び出して属性継承とキー応答を確認します。
     Description:
-        プレビュー本体ウィンドウの -topmost 属性を変更せず、一時生成した Toplevel ウィンドウへ
-        -topmost=True を設定して ask_yes_no を呼び出し、終了後に try/finally で確実に破棄します。
+        プレビュー本体ウィンドウの属性を変更せず、一時生成した Toplevel ウィンドウへ
+        -topmost=True および -alpha=0.75 を設定して ask_yes_no を呼び出し、
+        終了後に try/finally で確実に破棄します。
     Args:
         parent_frame: ttk.Frame - 親となるデモルートフレーム。
         ent_message: ttk.Entry - メッセージ入力欄。
@@ -161,21 +162,22 @@ def _on_topmost_yes_no_click(
     Returns:
         None - 戻り値なし。
     """
-    message: str = ent_message.get().strip() or "最前面(-topmost)親ウィンドウ上での確認ダイアログです。"
+    message: str = ent_message.get().strip() or "最前面(-topmost)・透過(-alpha=0.75)親ウィンドウ上での確認ダイアログです。"
     base_parent: tk.Misc = _get_parent_window(parent_frame)
     top_win: tk.Toplevel = tk.Toplevel(base_parent)
     try:
-        top_win.title("最前面(-topmost)一時親ウィンドウ")
+        top_win.title("最前面(-topmost)・透過(-alpha)一時親ウィンドウ")
         top_win.geometry("320x120")
         top_win.attributes("-topmost", True)
+        top_win.attributes("-alpha", 0.75)
         top_win.update_idletasks()
         result: bool = fws_gui_util_dialog.ask_yes_no(
-            "最前面親からの確認 (ask_yes_no)", message, parent=top_win
+            "最前面・透過親からの確認 (ask_yes_no)", message, parent=top_win
         )
-        lbl_result.configure(text=f"結果: topmost親 ask_yes_no -> {result}")
+        lbl_result.configure(text=f"結果: topmost/alpha親 ask_yes_no -> {result}")
         log_callback(
             "fws_gui_util_dialog",
-            f"-topmost 親からの ask_yes_no() -> {result}",
+            f"-topmost/-alpha(0.75) 親からの ask_yes_no() -> {result}",
         )
     finally:
         if top_win.winfo_exists():
@@ -207,6 +209,39 @@ def _on_ask_ok_cancel_click(
     )
     lbl_result.configure(text=f"結果: ask_ok_cancel -> {result}")
     log_callback("fws_gui_util_dialog", f"ask_ok_cancel() -> {result}")
+
+
+def _on_ask_string_click(
+    parent_frame: ttk.Frame,
+    ent_message: ttk.Entry,
+    lbl_result: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        ask_string ダイアログ（必須入力モード）を表示し、入力結果をログ出力します。
+    Description:
+        allow_empty=False で文字列入力ダイアログを開き、確定値またはキャンセル状態を
+        結果ラベルとログへ記録します。
+    Args:
+        parent_frame: ttk.Frame - 親となるデモルートフレーム。
+        ent_message: ttk.Entry - メッセージ入力欄。
+        lbl_result: ttk.Label - 実行結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    message: str = ent_message.get().strip() or "文字列を入力してください。（必須入力）"
+    entered: str | None = fws_gui_util_dialog.ask_string(
+        "入力 (ask_string)",
+        message,
+        allow_empty=False,
+        empty_message="値を入力してください。",
+        parent=_get_parent_window(parent_frame),
+    )
+    display: str = entered if entered is not None else "(キャンセル)"
+    lbl_result.configure(text=f"結果: ask_string -> {display}")
+    log_callback("fws_gui_util_dialog", f"ask_string() -> {display}")
 
 
 def _on_ask_open_file_click(
@@ -298,13 +333,16 @@ def build_demo(
     Summary:
         fws_gui_util_dialog の単体動作確認ステージを構築します。
     Description:
-        各種メッセージダイアログおよびファイル/フォルダ選択ダイアログを
+        各種メッセージダイアログ、文字列入力ダイアログ、およびファイル/フォルダ選択ダイアログを
         ボタン押下時のみ呼び出すデモUIを parent 内に構築します。
     Args:
         parent: ttk.Frame - デモウィジェット配置先の親フレーム。
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
+    Example:
+        build_demo(parent_frame, log_callback)
+        # -> None（各種ダイアログ起動ボタンを備えたデモUIを構築）
     """
     parent.columnconfigure(0, weight=1)
     parent.rowconfigure(0, weight=1)
@@ -317,7 +355,7 @@ def build_demo(
         frm_root,
         text=(
             "各ボタンを押下するとモーダルダイアログが表示されます"
-            "（Enter=True / Escape・×ボタン=False の応答を確認可能。初期構築時には表示しません）。"
+            "（Enter=確定 / Escape・×ボタン=キャンセル の応答を確認可能。初期構築時には表示しません）。"
         ),
     )
     lbl_guide.grid(row=0, column=0, columnspan=2, pady=(0, 8), sticky=tk.W)
@@ -335,17 +373,22 @@ def build_demo(
     frm_msg_buttons.grid(row=2, column=0, columnspan=2, pady=(0, 8), sticky=tk.EW)
 
     frm_topmost_buttons: ttk.LabelFrame = ttk.LabelFrame(
-        frm_root, text="最前面(-topmost)継承確認", padding=8
+        frm_root, text="最前面(-topmost)・透過(-alpha)継承確認", padding=8
     )
     frm_topmost_buttons.grid(row=3, column=0, columnspan=2, pady=(0, 8), sticky=tk.EW)
+
+    frm_input_buttons: ttk.LabelFrame = ttk.LabelFrame(
+        frm_root, text="文字列入力ダイアログ (FwsInputDialog)", padding=8
+    )
+    frm_input_buttons.grid(row=4, column=0, columnspan=2, pady=(0, 8), sticky=tk.EW)
 
     frm_file_buttons: ttk.LabelFrame = ttk.LabelFrame(
         frm_root, text="ファイル・フォルダ選択ダイアログ", padding=8
     )
-    frm_file_buttons.grid(row=4, column=0, columnspan=2, pady=(0, 8), sticky=tk.EW)
+    frm_file_buttons.grid(row=5, column=0, columnspan=2, pady=(0, 8), sticky=tk.EW)
 
     lbl_result: ttk.Label = ttk.Label(frm_root, text="結果: 待機中")
-    lbl_result.grid(row=5, column=0, columnspan=2, sticky=tk.W)
+    lbl_result.grid(row=6, column=0, columnspan=2, sticky=tk.W)
 
     btn_info: ttk.Button = ttk.Button(
         frm_msg_buttons,
@@ -394,12 +437,21 @@ def build_demo(
 
     btn_topmost_yes_no: ttk.Button = ttk.Button(
         frm_topmost_buttons,
-        text="最前面(-topmost)親から確認",
+        text="最前面(-topmost)・透過(-alpha)継承確認",
         command=partial(
             _on_topmost_yes_no_click, frm_root, ent_message, lbl_result, log_callback
         ),
     )
     btn_topmost_yes_no.pack(side=tk.LEFT)
+
+    btn_ask_string: ttk.Button = ttk.Button(
+        frm_input_buttons,
+        text="ask_string (必須入力)",
+        command=partial(
+            _on_ask_string_click, frm_root, ent_message, lbl_result, log_callback
+        ),
+    )
+    btn_ask_string.pack(side=tk.LEFT)
 
     btn_open_file: ttk.Button = ttk.Button(
         frm_file_buttons,

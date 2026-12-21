@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.5.0.0
+    2.5.0.1
 """
 #region imports
 import functools
@@ -27,6 +27,11 @@ class FwsTreeviewEditable(ttk.Treeview):
         ttk.Treeview を継承し、外枠コンテナ（FwsManagedContainer）内に縦横スクロールバーを配置し、
         列ソート、インラインセル編集（値変更時のみ last_edited_info 更新・<<TreeviewCellEdited>> 発火）、
         行ドラッグ並べ替え（<<TreeviewRowReordered>> 発火）を提供します。
+    Example:
+        fws_treeview_editable_obj = FwsTreeviewEditable(parent_frame, columns=("name", "score"), show="headings")
+        fws_treeview_editable_obj.heading("name", text="名前")
+        fws_treeview_editable_obj.heading("name", "text")
+        # -> '名前'
     """
 
     #region Constructor
@@ -52,6 +57,14 @@ class FwsTreeviewEditable(ttk.Treeview):
             **tree_kwargs: Any - ttk.Treeview に渡す追加オプション。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_treeview_editable_obj = FwsTreeviewEditable(
+                parent_frame,
+                editable_columns=("name",),
+                columns=("name", "score"),
+                show="headings",
+            )
+            # -> <FwsTreeviewEditable object>
         """
         self._fws_managed_container_obj: fws_gui_internal_geometry.FwsManagedContainer = (
             fws_gui_internal_geometry.FwsManagedContainer(master)
@@ -129,6 +142,10 @@ class FwsTreeviewEditable(ttk.Treeview):
             **kw: Any - ヘッダーに設定するオプション。
         Returns:
             Any - ttk.Treeview.heading の戻り値。
+        Example:
+            fws_treeview_editable_obj.heading("name", text="名前")
+            fws_treeview_editable_obj.heading("name", "text")
+            # -> '名前'
         """
         # 参照取得(option指定)や明示的command指定は上書きせず、ヘッダー設定時のみ自動ソートを登録する
         if self.enable_sort and option is None and kw and "command" not in kw:
@@ -148,6 +165,9 @@ class FwsTreeviewEditable(ttk.Treeview):
             reverse: bool | None - 降順にする場合は True、昇順は False。None の場合は前回から自動反転。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_treeview_editable_obj.sort_by_column("score", reverse=True)
+            # -> None (指定列を降順でソートし、次回用にソート順を反転記録)
         """
         is_reverse: bool = self._sort_reverse.get(column, False) if reverse is None else reverse
 
@@ -178,6 +198,9 @@ class FwsTreeviewEditable(ttk.Treeview):
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_treeview_editable_obj.destroy()
+            # -> None (編集用 Entry・Treeview本体・外枠コンテナを安全に破棄)
         """
         # 本体と外枠コンテナの相互destroy呼び出しによる無限再帰を防ぐ再入防止ガード
         if self._is_destroying:

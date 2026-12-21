@@ -2,145 +2,173 @@
 Summary:
     共通マスタデータベース参照ユーティリティモジュール。
 Description:
-    fws_mst_common.db からメッセージおよび汎用設定値を読み取り専用でロードし、
-    メッセージ解決APIおよび型別設定値取得APIを提供します。
+    fws_master_common.db から起動当日の有効期間に該当する共通（T0000）および
+    自アプリ（tool_id）のメッセージ・固定値マスタを読み取り専用でロードし、
+    メッセージ解決APIおよび固定値取得APIを提供します。
 Attachment:
     なし
 Version:
-    2.3.0.1
+    5.0.0.0
 """
 #region imports
+from datetime import date
+from enum import StrEnum
+from operator import itemgetter
 from pathlib import Path
 from typing import Any
 
 from fws_lib.general import fws_file
 from fws_lib.general import fws_sqlite
+from fws_lib.general import fws_string
 #endregion
 
 
 #region constants
-# ------------------------------------------------------------------------------
-# 情報メッセージ ID
-# ------------------------------------------------------------------------------
-MSG_INFO_READY: str = "I001"
-"""str - 待機中"""
-MSG_INFO_LAUNCHED: str = "I002"
-"""str - {0}を起動しました。"""
-MSG_INFO_ACTION_TARGET_DONE: str = "I003"
-"""str - {0} [{1}] を{2}しました。"""
-MSG_INFO_SWITCHED: str = "I007"
-"""str - {0}を [{1}] に切り替えました。"""
-MSG_INFO_UPDATED: str = "I009"
-"""str - {0}を更新しました。"""
-MSG_INFO_TARGET_LOADED: str = "I010"
-"""str - {0} [{1}] を読み込みました。"""
-MSG_INFO_COPIED_TEXT: str = "I107"
-"""str - [{0}] をクリップボードにコピーしました。"""
-MSG_INFO_COPIED_ROWS: str = "I108"
-"""str - {0} 行をクリップボードにコピーしました。"""
-MSG_INFO_COPIED_ROWS_WITH_HEADER: str = "I109"
-"""str - ヘッダー付きで {0} 行をクリップボードにコピーしました。"""
+COMMON_TOOL_ID: str = "T0000"
+"""str - 全アプリ共通マスタ用のツールID"""
 
-# ------------------------------------------------------------------------------
-# 警告メッセージ ID
-# ------------------------------------------------------------------------------
-MSG_WARN_REQUIRED: str = "W001"
-"""str - {0}は必須入力です。"""
-MSG_WARN_TARGET_NOT_EXISTS: str = "W006"
-"""str - {0} [{1}] は存在しません。"""
 
-# ------------------------------------------------------------------------------
-# エラーメッセージ ID
-# ------------------------------------------------------------------------------
-MSG_ERR_INVALID_FONT_SIZE: str = "E003"
-"""str - フォントサイズには {0}〜{1} の正の整数値を入力してください。"""
-MSG_ERR_FILE_NOT_FOUND: str = "E105"
-"""str - 対象ファイルが見つかりません: {0}"""
-MSG_ERR_OPERATION_FAILED: str = "E107"
-"""str - {0}に失敗しました: {1}"""
+class FwsMasterValueTypeEnum(StrEnum):
+    """
+    Summary:
+        固定値マスタ（master_code_value）の型種別を表す列挙型。
+    Description:
+        ロード時の型変換ルールとしてサポートする str / int / float / bool を定義します。
+    Example:
+        value_type = FwsMasterValueTypeEnum.INT
+        # -> 'int'
+    """
 
-# ------------------------------------------------------------------------------
-# 埋め込み語句 ID
-# ------------------------------------------------------------------------------
-MSG_PARAM_SAVE: str = "P004"
-"""str - 保存"""
-MSG_PARAM_UPDATE: str = "P005"
-"""str - 更新"""
-MSG_PARAM_DELETE: str = "P006"
-"""str - 削除"""
-MSG_PARAM_CONFIRM_DELETE_TITLE: str = "P009"
-"""str - 削除確認"""
-MSG_PARAM_COLOR_MODE: str = "P011"
-"""str - カラーモード"""
-MSG_PARAM_DARK_MODE: str = "P012"
-"""str - ダークモード"""
-MSG_PARAM_LIGHT_MODE: str = "P013"
-"""str - ライトモード"""
-MSG_PARAM_DONE: str = "P106"
-"""str - 完了（ダイアログタイトル）"""
-MSG_PARAM_WARNING: str = "P107"
-"""str - 警告（ダイアログタイトル）"""
-MSG_PARAM_ERROR: str = "P108"
-"""str - エラー（ダイアログタイトル）"""
-
-# ------------------------------------------------------------------------------
-# 汎用設定値キー
-# ------------------------------------------------------------------------------
-KEY_APP_FONT_NAME: str = "APP_FONT_NAME"
-"""str - アプリケーション標準フォント名キー"""
-KEY_DEFAULT_APP_FONT_SIZE: str = "DEFAULT_APP_FONT_SIZE"
-"""str - アプリケーション標準フォントサイズ（デフォルト値）キー"""
-KEY_MIN_APP_FONT_SIZE: str = "MIN_APP_FONT_SIZE"
-"""str - アプリケーション標準フォントサイズ（最小値）キー"""
-KEY_MAX_APP_FONT_SIZE: str = "MAX_APP_FONT_SIZE"
-"""str - アプリケーション標準フォントサイズ（最大値）キー"""
+    STR = "str"
+    """str - 文字列型（unescape_newlines 適用）"""
+    INT = "int"
+    """str - 整数型"""
+    FLOAT = "float"
+    """str - 浮動小数点数型"""
+    BOOL = "bool"
+    """str - 真偽値型"""
 #endregion
 
 
 #region private variables
 _MESSAGES_DATA: dict[str, str] = {}
-"""dict[str, str] - メッセージ定義キャッシュ辞書"""
-_COMMON_VALUES_DATA: dict[str, str] = {}
-"""dict[str, str] - 汎用設定値キャッシュ辞書"""
+"""dict[str, str] - メッセージ定義キャッシュ辞書（message_id -> message_text）"""
+
+_CODE_VALUES_BY_ID: dict[tuple[str, str], Any] = {}
+"""dict[tuple[str, str], Any] - 固定値個別キャッシュ辞書（(code_group_id, code_id) -> 変換済み値）"""
+
+_CODE_VALUE_GROUPS: dict[str, dict[Any, str]] = {}
+"""dict[str, dict[Any, str]] - 固定値グループキャッシュ辞書（code_group_id -> {変換済み値: 表示名}）"""
 #endregion
 
 
 #region public functions
-def initialize(mst_common_db_path: Path) -> None:
+def initialize(master_common_db_path: Path, tool_id: str) -> None:
     """
     Summary:
-        共通マスタDBからメッセージおよび汎用設定値を読み込みます。
+        共通マスタDBから有効世代のメッセージおよび固定値を読み込みます。
     Description:
-        SELECT文のみを実行して mst_messages および mst_common_values の全件を取得し、
-        内部キャッシュ辞書を更新します。対象DBファイルが存在しない場合は FileNotFoundError を送出します。
+        起動当日の日付（YYYY-MM-DD）で有効な共通（T0000）および指定 tool_id のレコードを
+        SELECT文のみで取得し、重複世代優先解決・アプリ側マージ上書き・型変換・改行展開を行った上で
+        内部キャッシュ辞書を原子的に一括更新します。
     Args:
-        mst_common_db_path: Path - 共通マスタDBファイルのパス。
+        master_common_db_path: Path - 共通マスタDBファイルのパス。
+        tool_id: str - 読み込み対象のアプリケーションツールID（例: "T0001"）。
     Returns:
         None - 戻り値なし。
+    Raises:
+        FileNotFoundError: 共通マスタDBファイルが存在しない場合。
+        ValueError: master_code_value の value_type または値の型変換が不正な場合。
+    Example:
+        fws_common_master.initialize(Path("fws_master_common.db"), "T0001")
+        # -> None (共通マスタキャッシュを初期化)
     """
-    if not fws_file.is_file(mst_common_db_path):
-        raise FileNotFoundError(f"共通マスタDBが見つかりません: {mst_common_db_path}")
+    if not fws_file.is_file(master_common_db_path):
+        raise FileNotFoundError(f"共通マスタDBが見つかりません: {master_common_db_path}")
 
-    with fws_sqlite.FwsSqlite(mst_common_db_path) as fws_sqlite_obj:
-        message_rows: list[Any] = fws_sqlite_obj.execute_fetch_all(
-            "SELECT message_id, message_text FROM mst_messages;"
+    today_str: str = date.today().isoformat()
+    # 共通(T0000)をベースに読み、自アプリ(tool_id)側で後勝ち上書きする順序を構築
+    target_tool_ids: list[str] = [COMMON_TOOL_ID]
+    if tool_id != COMMON_TOOL_ID:
+        target_tool_ids.append(tool_id)
+
+    messages_data: dict[str, str] = {}
+    merged_code_rows: dict[tuple[str, str], Any] = {}
+
+    with fws_sqlite.FwsSqlite(master_common_db_path) as fws_sqlite_obj:
+        for target_tool_id in target_tool_ids:
+            message_rows: list[Any] = fws_sqlite_obj.execute_fetch_all(
+                "SELECT message_id, message_text "
+                "FROM master_messages "
+                "WHERE tool_id = ? AND start_date <= ? AND ? <= end_date "
+                "ORDER BY start_date DESC;",
+                (target_tool_id, today_str, today_str),
+            )
+            # start_date DESC で取得した先頭1件（最新開始日）のみ採用して同一ツール内の重複世代を解決
+            tool_messages: dict[str, str] = {}
+            for row in message_rows:
+                message_id: str = row["message_id"]
+                if message_id not in tool_messages:
+                    tool_messages[message_id] = fws_string.unescape_newlines(
+                        row["message_text"]
+                    )
+            # T0000 の結果へ自アプリ tool_id を message_id 単位で上書き
+            messages_data.update(tool_messages)
+
+            code_rows: list[Any] = fws_sqlite_obj.execute_fetch_all(
+                "SELECT code_group_id, code_id, display_order, value_type, "
+                "value_text, value_display_text "
+                "FROM master_code_value "
+                "WHERE tool_id = ? AND start_date <= ? AND ? <= end_date "
+                "ORDER BY start_date DESC;",
+                (target_tool_id, today_str, today_str),
+            )
+            # start_date DESC で取得した先頭1件のみ採用して同一ツール内の重複世代を解決
+            tool_code_rows: dict[tuple[str, str], Any] = {}
+            for row in code_rows:
+                code_key: tuple[str, str] = (row["code_group_id"], row["code_id"])
+                if code_key not in tool_code_rows:
+                    tool_code_rows[code_key] = row
+            # T0000 の結果へ (code_group_id, code_id) 単位でマージ上書き（同 code_id のみ置換、異 code_id は合算）
+            merged_code_rows.update(tool_code_rows)
+
+    code_values_by_id: dict[tuple[str, str], Any] = {}
+    grouped_entries: dict[str, list[tuple[int, str, Any, str]]] = {}
+    for (code_group_id, code_id), row in merged_code_rows.items():
+        converted_value: Any = _convert_code_value(
+            row["value_type"],
+            row["value_text"],
+            code_group_id,
+            code_id,
         )
-        common_value_rows: list[Any] = fws_sqlite_obj.execute_fetch_all(
-            "SELECT value_key, value_text FROM mst_common_values;"
+        code_values_by_id[(code_group_id, code_id)] = converted_value
+
+        raw_display_text: str = row["value_display_text"]
+        if raw_display_text:
+            display_text: str = fws_string.unescape_newlines(raw_display_text)
+        else:
+            display_text = str(converted_value)
+
+        grouped_entries.setdefault(code_group_id, []).append(
+            (int(row["display_order"]), code_id, converted_value, display_text)
         )
 
-    messages_data: dict[str, str] = {
-        row["message_id"]: row["message_text"] for row in message_rows
-    }
-    common_values_data: dict[str, str] = {
-        row["value_key"]: row["value_text"] for row in common_value_rows
-    }
+    code_value_groups: dict[str, dict[Any, str]] = {}
+    for code_group_id, entries in grouped_entries.items():
+        # コンボボックス等での表示順を保証するため (display_order, code_id) 昇順で整列する
+        entries.sort(key=itemgetter(0, 1))
+        code_value_groups[code_group_id] = {
+            converted_value: display_text
+            for _, _, converted_value, display_text in entries
+        }
 
-    # DB取得完了後にキャッシュを一括更新（途中失敗時のキャッシュ不整合・空状態化を防止）
+    # 全テーブルのロードと型変換がすべて成功した後にキャッシュを原子的に一括差し替え（途中失敗時の不整合を防止）
     _MESSAGES_DATA.clear()
     _MESSAGES_DATA.update(messages_data)
-    _COMMON_VALUES_DATA.clear()
-    _COMMON_VALUES_DATA.update(common_values_data)
+    _CODE_VALUES_BY_ID.clear()
+    _CODE_VALUES_BY_ID.update(code_values_by_id)
+    _CODE_VALUE_GROUPS.clear()
+    _CODE_VALUE_GROUPS.update(code_value_groups)
 
 
 def get_message(message_id: str, params: list[Any] | tuple[Any, ...] | None = None) -> str:
@@ -150,11 +178,15 @@ def get_message(message_id: str, params: list[Any] | tuple[Any, ...] | None = No
     Description:
         内部キャッシュからメッセージテンプレートを取得し、params が指定されている場合は
         各パラメータについても内部キャッシュから埋め込み語句を解決した上でプレースホルダーを置換します。
+        未登録のメッセージIDが指定された場合は message_id をそのまま返却します。
     Args:
         message_id: str - 取得対象のメッセージID。
         params: list[Any] | tuple[Any, ...] | None - プレースホルダー置換パラメータ列。
     Returns:
         str - 解決済みのメッセージ文字列。
+    Example:
+        msg = fws_common_master.get_message("I003", ["設定", "app.json"])
+        # -> "設定 [app.json] を保存しました。"
     """
     # 未登録IDはID文字列のままフォールバックし、置換パラメータ自体もマスタ語句IDとして解決する
     message_text: str = _MESSAGES_DATA.get(message_id, message_id)
@@ -165,67 +197,74 @@ def get_message(message_id: str, params: list[Any] | tuple[Any, ...] | None = No
     return message_text
 
 
-def get_str(value_key: str) -> str:
+def get_code_value(code_group_id: str, code_id: str = "") -> Any:
     """
     Summary:
-        汎用設定値を文字列として取得します。
+        固定値マスタから個別値またはグループ辞書を取得します。
     Description:
-        指定されたキーに対応する設定値をそのまま返却します。未登録時は KeyError を送出します。
+        code_id が指定された場合は変換済みの単一値を返却します。
+        code_id が空文字の場合は対象グループの (display_order, code_id) 昇順を保持した
+        {変換済み値: 表示名} 辞書のコピーを返却します。未登録時は KeyError を送出します。
     Args:
-        value_key: str - 設定値キー。
+        code_group_id: str - 取得対象のコードグループID。
+        code_id: str - 個別取得時のコードID。空文字の場合はグループ全体を取得。
     Returns:
-        str - 設定値（文字列）。
+        Any - 個別取得時は変換済み値、グループ取得時は dict[Any, str]。
+    Raises:
+        KeyError: 指定された code_group_id または (code_group_id, code_id) が未登録の場合。
+    Example:
+        font_size = fws_common_master.get_code_value("APP_SETTINGS", "FONT_SIZE")
+        # -> 12
+        fmt_map = fws_common_master.get_code_value("EXPORT_FORMAT")
+        # -> {'csv': 'CSV形式', 'json': 'JSON形式'}
     """
-    return _COMMON_VALUES_DATA[value_key]
+    if code_id:
+        return _CODE_VALUES_BY_ID[(code_group_id, code_id)]
+    # 呼び出し側の変更による内部キャッシュ破壊を防ぐため浅いコピーを返却
+    return dict(_CODE_VALUE_GROUPS[code_group_id])
+#endregion
 
 
-def get_int(value_key: str) -> int:
+#region private functions
+def _convert_code_value(
+    value_type: str,
+    value_text: str,
+    code_group_id: str,
+    code_id: str,
+) -> Any:
     """
     Summary:
-        汎用設定値を整数として取得します。
+        value_type の指定に従って固定値文字列をPython型へ変換します。
     Description:
-        指定されたキーに対応する設定値を int に変換して返却します。
-        未登録時は KeyError、変換不可時は ValueError を送出します。
+        str は unescape_newlines() を適用し、int / float / bool はそれぞれの型へ変換します。
+        bool は前後空白除去・小文字化の上で "true"/"1" を True、"false"/"0" を False とします。
     Args:
-        value_key: str - 設定値キー。
+        value_type: str - 型種別文字列（str / int / float / bool）。
+        value_text: str - DBに格納されている生の値文字列。
+        code_group_id: str - エラーメッセージ出力用のコードグループID。
+        code_id: str - エラーメッセージ出力用のコードID。
     Returns:
-        int - 設定値（整数）。
+        Any - 指定された型へ変換済みの値。
+    Raises:
+        ValueError: 未知の value_type が指定された場合、または値変換に失敗した場合。
     """
-    return int(_COMMON_VALUES_DATA[value_key])
-
-
-def get_float(value_key: str) -> float:
-    """
-    Summary:
-        汎用設定値を浮動小数点数として取得します。
-    Description:
-        指定されたキーに対応する設定値を float に変換して返却します。
-        未登録時は KeyError、変換不可時は ValueError を送出します。
-    Args:
-        value_key: str - 設定値キー。
-    Returns:
-        float - 設定値（浮動小数点数）。
-    """
-    return float(_COMMON_VALUES_DATA[value_key])
-
-
-def get_bool(value_key: str) -> bool:
-    """
-    Summary:
-        汎用設定値を真偽値として取得します。
-    Description:
-        指定されたキーに対応する設定値を小文字化・前後空白除去した上で真偽値に変換します。
-        "true" / "1" は True、"false" / "0" は False とし、それ以外は ValueError を送出します。
-    Args:
-        value_key: str - 設定値キー。
-    Returns:
-        bool - 設定値（真偽値）。
-    """
-    # 前後空白・大文字小文字の表記揺れを吸収した上で明示的な真偽値のみ許可する
-    raw_value: str = _COMMON_VALUES_DATA[value_key].strip().lower()
-    if raw_value in ("true", "1"):
-        return True
-    if raw_value in ("false", "0"):
-        return False
-    raise ValueError(f"bool値に変換できません: {value_key}={_COMMON_VALUES_DATA[value_key]}")
+    if value_type == FwsMasterValueTypeEnum.STR:
+        return fws_string.unescape_newlines(value_text)
+    if value_type == FwsMasterValueTypeEnum.INT:
+        return int(value_text)
+    if value_type == FwsMasterValueTypeEnum.FLOAT:
+        return float(value_text)
+    if value_type == FwsMasterValueTypeEnum.BOOL:
+        # 前後空白・大文字小文字の表記揺れを吸収した上で明示的な真偽値のみ許可する
+        normalized_text: str = value_text.strip().lower()
+        if normalized_text in ("true", "1"):
+            return True
+        if normalized_text in ("false", "0"):
+            return False
+        raise ValueError(
+            f"bool値に変換できません: ({code_group_id}, {code_id})={value_text}"
+        )
+    raise ValueError(
+        f"未知のvalue_typeです: ({code_group_id}, {code_id})={value_type}"
+    )
 #endregion

@@ -2,12 +2,12 @@
 Summary:
     fws_json 単体動作確認デモモジュール。
 Description:
-    一時ディレクトリ配下のJSONファイルに対して load_json / save_json および
-    デフォルト値再帰補完の挙動を確認するデモUIを構築します。
+    一時ディレクトリ配下のJSONファイルに対して load_json / save_json、
+    デフォルト値再帰補完、およびアトミック保存後の .tmp 非残存を確認するデモUIを構築します。
 Attachment:
     fws_apps/tkinter/fws_dev_preview/docs_fws_dev_preview/implementation_plan.md
 Version:
-    2.3.0.0
+    2.6.0.0
 """
 
 from collections.abc import Callable
@@ -24,11 +24,13 @@ from fws_lib.general import fws_json
 _DEMO_JSON_PATH: Path = (
     Path(tempfile.gettempdir()) / "fws_lib_demos" / "fws_json_demo.json"
 )
+"""Path - デモ用一時JSONファイルパス"""
 _DEFAULT_CONFIG: dict[str, Any] = {
     "demo_note": "fws_json デフォルト補完サンプル",
     "auto_expand": True,
     "nested": {"retry_count": 3, "timeout_sec": 10},
 }
+"""dict[str, Any] - 読み込み補完用のデフォルト設定辞書"""
 
 
 def _apply_config_to_ui(
@@ -111,8 +113,14 @@ def _on_save_click(
     config["demo_note"] = ent_note.get()
     config["auto_expand"] = bool(var_auto_expand.get())
     fws_json.save_json(_DEMO_JSON_PATH, config)
+    remaining_tmps: list[Path] = list(
+        _DEMO_JSON_PATH.parent.glob(f".{_DEMO_JSON_PATH.stem}_*.tmp")
+    )
     _apply_config_to_ui(config, ent_note, var_auto_expand, txt_json)
-    log_callback("fws_json", f"save_json() 保存完了: {_DEMO_JSON_PATH}")
+    log_callback(
+        "fws_json",
+        f"save_json() 保存完了: {_DEMO_JSON_PATH} (.tmp 残存数={len(remaining_tmps)} 件)",
+    )
 
 
 def build_demo(
@@ -130,6 +138,9 @@ def build_demo(
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
+    Example:
+        build_demo(frm_stage, log_callback)
+        # -> None (デモUIを指定フレーム内へ構築)
     """
     parent.columnconfigure(0, weight=1)
     parent.rowconfigure(0, weight=1)

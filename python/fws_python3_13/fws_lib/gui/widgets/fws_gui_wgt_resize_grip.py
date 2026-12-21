@@ -6,7 +6,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.3.0.1
+    2.5.0.1
 """
 #region imports
 import tkinter as tk
@@ -22,6 +22,9 @@ class FwsResizeGrip(ttk.Frame):
     Description:
         ttk.Frame を継承し、水平セパレータとリサイズカーソルを表示して、
         ドラッグ操作に応じて対象ウィジェットの行数（height）を自律的に増減制御します。
+    Example:
+        fws_resize_grip_obj = FwsResizeGrip(parent_frame, target_widget=txt_editor, min_lines=3, max_lines=30)
+        # -> <FwsResizeGrip object>
     """
 
     #region Constructor
@@ -48,6 +51,9 @@ class FwsResizeGrip(ttk.Frame):
             **kwargs: Any - ttk.Frame に渡す追加オプション。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_resize_grip_obj = FwsResizeGrip(parent_frame, target_widget=txt_editor, min_lines=3, max_lines=30)
+            # -> <FwsResizeGrip object>
         """
         super().__init__(parent, height=7, cursor="sb_v_double_arrow", **kwargs)
         self.sep_grip: ttk.Separator

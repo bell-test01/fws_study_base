@@ -2,14 +2,14 @@
 Summary:
     手順書シート管理アプリケーションのメイン画面イベントハンドラモジュール。
 Description:
-    検索・フィルタ・一覧選択・新規原本作成・実行コピー作成・保存・削除・
+    検索・原本/実行記録一覧選択・新規原本作成・実行コピー作成・保存（Ctrl+S含む）・削除・
     セッション保存および例外ハンドリングを含む画面全体のイベント制御を提供します。
 ScreenName:
     手順書シート管理画面
 Attachment:
     なし
 Version:
-    0.2.0.0
+    0.8.2.0
 """
 #region imports
 from pathlib import Path
@@ -18,6 +18,7 @@ from typing import Any
 
 from fws_lib.general import fws_json
 from fws_lib.gui.utils import fws_gui_util_dialog
+from fws_lib.gui.utils import fws_gui_util_window
 
 from fws_apps.tkinter.fws_manual_sheet.businesses.business import fws_business_manual_sheet
 from fws_apps.tkinter.fws_manual_sheet.constant import fws_const_manual_sheet
@@ -33,6 +34,9 @@ class FwsEventManualSheet:
     Description:
         View 層からのユーザー操作イベントを受け付け、Business 層への処理委譲と
         画面状態・一覧表示の更新を行います。
+    Example:
+        fws_event_manual_sheet_obj = FwsEventManualSheet()
+        # -> <FwsEventManualSheet instance>
     """
 
     #region Constructor
@@ -47,6 +51,9 @@ class FwsEventManualSheet:
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_event_manual_sheet_obj = FwsEventManualSheet()
+            # -> <FwsEventManualSheet instance>
         """
         init_sql_path: Path = (
             fws_const_manual_sheet.APP_PATHS.dir_app_data
@@ -63,8 +70,10 @@ class FwsEventManualSheet:
             fws_view_manual_sheet.FwsViewManualSheet()
         )
         """fws_view_manual_sheet.FwsViewManualSheet - メイン画面ビューインスタンス"""
-        self._manual_list: list[dict[str, Any]] = []
-        """list[dict[str, Any]] - 一覧表示中の手順書サマリリスト"""
+        self._template_list: list[dict[str, Any]] = []
+        """list[dict[str, Any]] - 原本一覧表示中の手順書サマリリスト"""
+        self._execution_list: list[dict[str, Any]] = []
+        """list[dict[str, Any]] - 実行記録一覧表示中の手順書サマリリスト"""
         self._current_manual_id: str = ""
         """str - 現在編集中の手順書ID（新規作成時は空文字）"""
         self._current_sheet_type: str = fws_const_manual_sheet.SHEET_TYPE_TEMPLATE
@@ -80,22 +89,24 @@ class FwsEventManualSheet:
         Summary:
             画面ウィジェットおよびウィンドウイベントにハンドラを接続します。
         Description:
-            ウィンドウ閉じる操作、検索欄、種別選択、一覧選択、および各ボタンへ
-            イベントハンドラメソッドをバインドします。
+            ウィンドウ閉じる操作、保存ショートカット、検索欄、原本・実行記録一覧選択、
+            および各ボタンへイベントハンドラメソッドをバインドします。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
         self._fws_view_manual_sheet_obj.protocol("WM_DELETE_WINDOW", self.win_main_close)
+        self._fws_view_manual_sheet_obj.bind("<Control-s>", self.win_main_save_key_press)
+        self._fws_view_manual_sheet_obj.bind("<Control-S>", self.win_main_save_key_press)
         self._fws_view_manual_sheet_obj.ent_search.bind("<KeyRelease>", self.ent_search_change)
-        self._fws_view_manual_sheet_obj.cmb_sheet_type.bind(
-            "<<ComboboxSelected>>",
-            self.cmb_sheet_type_select,
-        )
-        self._fws_view_manual_sheet_obj.lst_manuals.bind(
+        self._fws_view_manual_sheet_obj.lst_templates.bind(
             "<<ListboxSelect>>",
-            self.lst_manuals_select,
+            self.lst_templates_select,
+        )
+        self._fws_view_manual_sheet_obj.lst_executions.bind(
+            "<<ListboxSelect>>",
+            self.lst_executions_select,
         )
         self._fws_view_manual_sheet_obj.btn_new_template.configure(
             command=self.btn_new_template_click,
@@ -119,6 +130,9 @@ class FwsEventManualSheet:
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_event_manual_sheet_obj.start()
+            # -> セッション復元後にメインループが開始される
         """
         session: dict[str, Any] = fws_json.load_json(
             fws_const_manual_sheet.APP_PATHS.path_app_session_file,
@@ -137,51 +151,56 @@ class FwsEventManualSheet:
         Summary:
             検索キーワード変更時に手順書一覧を再検索します。
         Description:
-            入力されたキーワードと現在の種別フィルタで一覧を更新します。
+            入力されたキーワードで原本・実行記録の両一覧を更新します。
         Args:
             _event: tk.Event - キー解放イベント。
         Returns:
             None - 戻り値なし。
         UserAction:
-            検索欄キー入力 - 入力文字列に一致する手順書へ一覧が絞り込まれる。
+            検索欄キー入力 - 入力文字列に一致する手順書へ両一覧が絞り込まれる。
         """
         self._refresh_manual_list()
 
     @fws_const_manual_sheet.APP_EVENT_EXCEPTION.catch_exception
-    def cmb_sheet_type_select(self, _event: tk.Event) -> None:
+    def lst_templates_select(self, _event: tk.Event) -> None:
         """
         Summary:
-            種別フィルタ変更時に手順書一覧を再検索します。
+            原本一覧で選択された手順書を読み込んで表示します。
         Description:
-            選択されたシート種別と現在のキーワードで一覧を更新します。
-        Args:
-            _event: tk.Event - コンボボックス選択イベント。
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            種別コンボボックス選択 - 選択した種別の手順書へ一覧が絞り込まれる。
-        """
-        self._refresh_manual_list()
-
-    @fws_const_manual_sheet.APP_EVENT_EXCEPTION.catch_exception
-    def lst_manuals_select(self, _event: tk.Event) -> None:
-        """
-        Summary:
-            一覧で選択された手順書を読み込んで表示します。
-        Description:
-            選択中インデックスに対応する手順書をデータベースから取得し、
-            右ペインのヘッダおよび方眼紙シートへ反映します。
+            実行記録一覧の選択を解除し、選択中インデックスに対応する原本手順書を取得して右ペインへ反映します。
         Args:
             _event: tk.Event - リストボックス選択イベント。
         Returns:
             None - 戻り値なし。
         UserAction:
-            一覧リスト項目選択 - 選択した手順書の最新リビジョンが右ペインに表示される。
+            原本リスト項目選択 - 選択した原本手順書が右ペインに表示される。
         """
-        selected_index: int | None = self._fws_view_manual_sheet_obj.get_selected_manual_index()
-        if selected_index is None or selected_index >= len(self._manual_list):
+        selected_index: int | None = self._fws_view_manual_sheet_obj.get_selected_template_index()
+        if selected_index is None or selected_index >= len(self._template_list):
             return
-        target_manual_id: str = str(self._manual_list[selected_index]["manual_id"])
+        self._fws_view_manual_sheet_obj.clear_execution_selection()
+        target_manual_id: str = str(self._template_list[selected_index]["manual_id"])
+        self._load_manual_by_id(target_manual_id)
+
+    @fws_const_manual_sheet.APP_EVENT_EXCEPTION.catch_exception
+    def lst_executions_select(self, _event: tk.Event) -> None:
+        """
+        Summary:
+            実行記録一覧で選択された手順書を読み込んで表示します。
+        Description:
+            原本一覧の選択を解除し、選択中インデックスに対応する実行記録を取得して右ペインへ反映します。
+        Args:
+            _event: tk.Event - リストボックス選択イベント。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            実行記録リスト項目選択 - 選択した実行記録が右ペインに表示される。
+        """
+        selected_index: int | None = self._fws_view_manual_sheet_obj.get_selected_execution_index()
+        if selected_index is None or selected_index >= len(self._execution_list):
+            return
+        self._fws_view_manual_sheet_obj.clear_template_selection()
+        target_manual_id: str = str(self._execution_list[selected_index]["manual_id"])
         self._load_manual_by_id(target_manual_id)
 
     @fws_const_manual_sheet.APP_EVENT_EXCEPTION.catch_exception
@@ -244,39 +263,34 @@ class FwsEventManualSheet:
     def btn_save_click(self) -> None:
         """
         Summary:
-            現在編集中の手順書を新しいリビジョンとして保存します。
+            現在編集中の手順書を保存します。
         Description:
-            タイトルおよびセルデータを取得して業務ロジックで保存し、
-            バリデーションエラー時は警告ダイアログを表示します。
+            共通保存処理を呼び出して登録・上書き更新を実行します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         UserAction:
-            保存ボタンクリック - 編集内容が新リビジョンとして保存され、一覧およびリビジョン表示が更新される。
+            保存ボタンクリック - 編集内容が保存され、一覧および表示内容が更新される。
         """
-        title: str = self._fws_view_manual_sheet_obj.get_title()
-        cells: dict[str, str] = self._fws_view_manual_sheet_obj.get_cells()
-        # 業務バリデーション違反（ValueError）は警告ダイアログとして扱い、想定外例外のみ上位ラッパーで捕捉する
-        try:
-            saved_manual_id: str = self._fws_business_manual_sheet_obj.save_manual(
-                self._current_manual_id,
-                title,
-                self._current_sheet_type,
-                self._current_source_manual_id,
-                cells,
-            )
-        except ValueError as err:
-            fws_gui_util_dialog.show_warning(
-                fws_const_manual_sheet.APP_NAME_JP,
-                str(err),
-                parent=self._fws_view_manual_sheet_obj,
-            )
-            return
+        self._save_current_manual()
 
-        # 同一シート保存後は Undo/Redo 履歴および選択セルを維持したまま最新リビジョン表示へ同期する
-        self._load_manual_by_id(saved_manual_id, clear_history=False)
-        self._refresh_manual_list()
+    @fws_const_manual_sheet.APP_EVENT_EXCEPTION.catch_exception
+    def win_main_save_key_press(self, _event: tk.Event) -> str:
+        """
+        Summary:
+            Ctrl+S キー押下時に現在編集中の手順書を保存します。
+        Description:
+            共通保存処理を呼び出して登録・上書き更新を実行し、標準イベント伝播を抑止します。
+        Args:
+            _event: tk.Event - Ctrl+S キーイベント。
+        Returns:
+            str - Tkinter 標準イベント伝播抑止用の "break"。
+        UserAction:
+            Ctrl+S キー押下 - 編集内容が保存され、一覧および表示内容が更新される。
+        """
+        self._save_current_manual()
+        return "break"
 
     @fws_const_manual_sheet.APP_EVENT_EXCEPTION.catch_exception
     def btn_delete_click(self) -> None:
@@ -315,13 +329,12 @@ class FwsEventManualSheet:
             self._reset_to_new_template()
         self._refresh_manual_list()
 
-    @fws_const_manual_sheet.APP_EVENT_EXCEPTION.catch_exception
     def win_main_close(self) -> None:
         """
         Summary:
             メインウィンドウ終了時のセッション保存およびリソース解放を行います。
         Description:
-            現在のウィンドウ幅・高さをセッションファイルへ保存し、
+            通常状態時のウィンドウ幅・高さをセッションファイルへ保存し、
             ロガーのファイルハンドラをクローズした上でウィンドウを破棄します。
         Args:
             なし
@@ -330,41 +343,104 @@ class FwsEventManualSheet:
         UserAction:
             ウィンドウ閉じるボタン押下 - ウィンドウサイズが保存され、アプリケーションが終了する。
         """
-        # 画面表示規約に従い表示位置（X/Y座標）は保存せず、幅・高さのみセッションへ記録する
-        window_width: int = self._fws_view_manual_sheet_obj.winfo_width()
-        window_height: int = self._fws_view_manual_sheet_obj.winfo_height()
-        fws_json.save_json(
-            fws_const_manual_sheet.APP_PATHS.path_app_session_file,
-            {
-                "window_width": window_width,
-                "window_height": window_height,
-            },
-        )
-        # destroy() によるメインループ終了前にファイルハンドラを確実に解放する
-        fws_const_manual_sheet.APP_LOGGER.close()
-        self._fws_view_manual_sheet_obj.destroy()
+        try:
+            self._save_session()
+        finally:
+            # 保存失敗時でもファイルハンドラ解放とウィンドウ破棄を確実に実行する
+            try:
+                fws_const_manual_sheet.APP_LOGGER.close()
+            finally:
+                self._fws_view_manual_sheet_obj.destroy()
     #endregion
 
     #region Private Methods
+    @fws_const_manual_sheet.APP_EVENT_EXCEPTION.catch_exception
+    def _save_session(self) -> None:
+        """
+        Summary:
+            通常表示時のウィンドウサイズをセッションファイルへ保存します。
+        Description:
+            最大化・最小化・未描画状態でない場合のみ幅・高さを取得して保存します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        # 画面表示規約に従い表示位置（X/Y座標）は保存せず、通常状態時の幅・高さのみ記録する
+        window_size: tuple[int, int] | None = fws_gui_util_window.get_normal_window_size(
+            self._fws_view_manual_sheet_obj
+        )
+        if window_size is not None:
+            window_width, window_height = window_size
+            fws_json.save_json(
+                fws_const_manual_sheet.APP_PATHS.path_app_session_file,
+                {
+                    "window_width": window_width,
+                    "window_height": window_height,
+                },
+            )
+    def _save_current_manual(self) -> None:
+        """
+        Summary:
+            現在編集中の手順書を検証・保存し、表示および一覧を最新化します。
+        Description:
+            タイトル・セルデータ・メモ・ワークフロー情報を取得して業務ロジックで保存し、
+            バリデーションエラー時は警告ダイアログを表示します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        title: str = self._fws_view_manual_sheet_obj.get_title()
+        cells: dict[str, str] = self._fws_view_manual_sheet_obj.get_cells()
+        memo: str = self._fws_view_manual_sheet_obj.get_memo()
+        workflow: dict[str, Any] | None = self._fws_view_manual_sheet_obj.get_workflow()
+        # 業務バリデーション違反（ValueError）は警告ダイアログとして扱い、想定外例外のみ上位ラッパーで捕捉する
+        try:
+            saved_manual_id: str = self._fws_business_manual_sheet_obj.save_manual(
+                self._current_manual_id,
+                title,
+                self._current_sheet_type,
+                self._current_source_manual_id,
+                cells,
+                memo,
+                workflow,
+            )
+        except ValueError as err:
+            fws_gui_util_dialog.show_warning(
+                fws_const_manual_sheet.APP_NAME_JP,
+                str(err),
+                parent=self._fws_view_manual_sheet_obj,
+            )
+            return
+
+        # 同一シート保存後は Undo/Redo 履歴および選択セルを維持したまま最新状態へ同期する
+        self._load_manual_by_id(saved_manual_id, clear_history=False)
+        self._refresh_manual_list()
+
     def _refresh_manual_list(self) -> None:
         """
         Summary:
-            現在の検索条件で手順書一覧を再取得し、画面リストを更新します。
+            現在の検索キーワードで原本・実行記録の両一覧を再取得し、画面リストを更新します。
         Description:
-            検索キーワードと種別フィルタを View から取得し、Business 層の結果を一覧へ反映します。
+            検索キーワードを View から取得し、種別ごとに Business 層から取得した結果を両リストへ反映します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
         keyword: str = self._fws_view_manual_sheet_obj.get_search_keyword()
-        sheet_type: str = self._fws_view_manual_sheet_obj.get_selected_sheet_type()
-        self._manual_list = self._fws_business_manual_sheet_obj.search_manuals(
+        self._template_list = self._fws_business_manual_sheet_obj.search_manuals(
             keyword,
-            sheet_type,
+            fws_const_manual_sheet.SHEET_TYPE_TEMPLATE,
         )
-        self._fws_view_manual_sheet_obj.set_manual_list(
-            self._manual_list,
+        self._execution_list = self._fws_business_manual_sheet_obj.search_manuals(
+            keyword,
+            fws_const_manual_sheet.SHEET_TYPE_EXECUTION,
+        )
+        self._fws_view_manual_sheet_obj.set_manual_lists(
+            self._template_list,
+            self._execution_list,
             self._current_manual_id,
         )
 
@@ -384,11 +460,12 @@ class FwsEventManualSheet:
         self._current_manual_id = str(record["manual_id"])
         self._current_sheet_type = str(record["sheet_type"])
         self._current_source_manual_id = str(record["source_manual_id"])
+        workflow: dict[str, Any] | None = record.get("workflow")
         self._fws_view_manual_sheet_obj.load_sheet(
             str(record["title"]),
-            self._current_sheet_type,
-            int(record["revision"]),
             dict(record["cells"]),
+            str(record["memo"]),
+            workflow,
             clear_history,
         )
 
@@ -406,23 +483,32 @@ class FwsEventManualSheet:
         self._current_manual_id = ""
         self._current_sheet_type = fws_const_manual_sheet.SHEET_TYPE_TEMPLATE
         self._current_source_manual_id = ""
-        self._fws_view_manual_sheet_obj.load_sheet("", self._current_sheet_type, 0, {}, True)
-        self._fws_view_manual_sheet_obj.set_manual_list(self._manual_list, "")
+        self._fws_view_manual_sheet_obj.load_sheet("", {}, "", None, True)
+        self._fws_view_manual_sheet_obj.set_manual_lists(
+            self._template_list,
+            self._execution_list,
+            "",
+        )
 
     def _resolve_target_manual_id(self) -> str:
         """
         Summary:
             一覧選択または表示状態から操作対象の手順書IDを特定します。
         Description:
-            リストボックスで項目が選択されている場合はそのIDを、未選択時は現在表示中IDを返却します。
+            原本リスト選択 -> 実行記録リスト選択 -> 現在表示中ID の優先順でIDを返却します。
         Args:
             なし
         Returns:
             str - 特定された手順書ID（未保存新規状態時は空文字）。
         """
-        selected_index: int | None = self._fws_view_manual_sheet_obj.get_selected_manual_index()
-        if selected_index is not None and selected_index < len(self._manual_list):
-            return str(self._manual_list[selected_index]["manual_id"])
+        template_index: int | None = self._fws_view_manual_sheet_obj.get_selected_template_index()
+        if template_index is not None and template_index < len(self._template_list):
+            return str(self._template_list[template_index]["manual_id"])
+        execution_index: int | None = (
+            self._fws_view_manual_sheet_obj.get_selected_execution_index()
+        )
+        if execution_index is not None and execution_index < len(self._execution_list):
+            return str(self._execution_list[execution_index]["manual_id"])
         return self._current_manual_id
     #endregion
 #endregion

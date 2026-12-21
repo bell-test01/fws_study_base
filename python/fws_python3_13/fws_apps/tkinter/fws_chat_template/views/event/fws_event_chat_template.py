@@ -9,7 +9,7 @@ ScreenName:
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 Version:
-    0.66.0.3
+    0.69.1.0
 """
 #region imports
 import tkinter as tk
@@ -759,13 +759,13 @@ class FwsEventChatTemplate:
             )
         )
 
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
     def win_main_close(self) -> None:
         """
         Summary:
             メインウィンドウ終了処理を行います。
         Description:
-            現在のウィンドウサイズをセッションファイルへ保存した上で、メインウィンドウを破棄してアプリケーションを安全に終了します。
+            通常状態時のウィンドウサイズおよび設定値をセッションファイルへ保存した上で、
+            メインウィンドウを破棄してアプリケーションを安全に終了します。
         Args:
             なし
         Returns:
@@ -773,8 +773,10 @@ class FwsEventChatTemplate:
         UserAction:
             ウィンドウ右上の閉じるボタン押下 - ウィンドウサイズ保存後にアプリ終了。
         """
-        self._save_session()
-        self._fws_view_chat_template_obj.destroy()
+        try:
+            self._save_session()
+        finally:
+            self._fws_view_chat_template_obj.destroy()
 
     @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
     def ent_winmerge_path_focus_out(self, event: Any = None) -> None:
@@ -1432,25 +1434,31 @@ class FwsEventChatTemplate:
         self._fws_view_chat_template_obj.blk_timeline.refresh_theme(sync_layout=True)
         self._set_status_msg(fws_const_chat_template.get_message(fws_const_chat_template.MSG_INFO_READY))
 
+    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
     def _save_session(self) -> None:
         """
         Summary:
             現在のウィンドウサイズおよび設定タブの値をセッションファイルに保存します。
         Description:
-            現在表示中のメインウィンドウのウィンドウサイズ（幅・高さ）、WinMergeパス、
+            通常状態時のメインウィンドウサイズ（幅・高さ）、WinMergeパス、
             有効な値が入力されている場合のフォントサイズ、およびダークモード設定を取得し、session.json へ保存します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        width: int = self._fws_view_chat_template_obj.winfo_width()
-        height: int = self._fws_view_chat_template_obj.winfo_height()
-        fws_const_chat_template.save_window_geometry(
-            fws_const_chat_template.VIEW_NAME_FWS_VIEW_CHAT_TEMPLATE,
-            width,
-            height,
+        window_size: tuple[int, int] | None = (
+            fws_gui_util_window.get_normal_window_size(
+                self._fws_view_chat_template_obj
+            )
         )
+        if window_size is not None:
+            window_width, window_height = window_size
+            fws_const_chat_template.save_window_geometry(
+                fws_const_chat_template.VIEW_NAME_FWS_VIEW_CHAT_TEMPLATE,
+                window_width,
+                window_height,
+            )
         winmerge_path: str = self._fws_view_chat_template_obj.ent_winmerge_path.get().strip()
         fws_const_chat_template.save_winmerge_path(winmerge_path)
 

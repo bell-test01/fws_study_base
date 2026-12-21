@@ -3,11 +3,12 @@ Summary:
     fws_gui_wgt_folder_file_list 単体動作確認デモモジュール。
 Description:
     FwsFolderFileList のフォルダ直下ファイル一覧表示、set_folder_path / refresh /
-    set_disabled 操作、選択およびダブルクリックコールバックを確認するデモUIを構築します。
+    set_disabled 操作、選択パス取得（get_selected_file_path）、
+    およびダブルクリックコールバックを確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    2.3.0.0
+    2.6.0.0
 """
 
 from collections.abc import Callable
@@ -141,6 +142,33 @@ def _on_log_items_click(
     )
 
 
+def _on_get_selected_path_click(
+    fws_folder_file_list_obj: fws_gui_wgt_folder_file_list.FwsFolderFileList,
+    lbl_selected: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        get_selected_file_path() の戻り値をラベルおよびログへ出力します。
+    Description:
+        現在選択中のファイルパスを get_selected_file_path() で取得し、
+        未選択時は None である旨、選択時は実ファイルパスを表示・記録します。
+    Args:
+        fws_folder_file_list_obj: fws_gui_wgt_folder_file_list.FwsFolderFileList - 対象リストウィジェット。
+        lbl_selected: ttk.Label - 選択結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    selected_path: str | None = fws_folder_file_list_obj.get_selected_file_path()
+    if selected_path is None:
+        lbl_selected.configure(text="選択パス取得結果: None（未選択）")
+        log_callback("FwsFolderFileList", "get_selected_file_path(): None（未選択）")
+        return
+    lbl_selected.configure(text=f"選択パス取得結果: {selected_path}")
+    log_callback("FwsFolderFileList", f"get_selected_file_path(): {selected_path}")
+
+
 def _on_list_select(
     fws_folder_file_list_obj: fws_gui_wgt_folder_file_list.FwsFolderFileList,
     lbl_selected: ttk.Label,
@@ -151,7 +179,7 @@ def _on_list_select(
     Summary:
         リスト項目選択時に選択ファイル名と実パスを表示・記録します。
     Description:
-        Listbox の選択インデックスに対応する実パスを取得し、ステータスラベルとログを更新します。
+        get_selected_file_path() から選択中ファイルの実パスを取得し、ステータスラベルとログを更新します。
     Args:
         fws_folder_file_list_obj: fws_gui_wgt_folder_file_list.FwsFolderFileList - 対象リストウィジェット。
         lbl_selected: ttk.Label - 選択結果表示ラベル。
@@ -160,14 +188,9 @@ def _on_list_select(
     Returns:
         None - 戻り値なし。
     """
-    selection: tuple[int, ...] = fws_folder_file_list_obj.lst_files.curselection()
-    if not selection:
+    selected_path: str | None = fws_folder_file_list_obj.get_selected_file_path()
+    if selected_path is None:
         return
-    index: int = int(selection[0])
-    file_paths: list[str] = fws_folder_file_list_obj.get_file_paths()
-    if index < 0 or index >= len(file_paths):
-        return
-    selected_path: str = file_paths[index]
     lbl_selected.configure(text=f"選択中: {selected_path}")
     log_callback("FwsFolderFileList", f"項目選択: {Path(selected_path).name}")
 
@@ -208,6 +231,9 @@ def build_demo(
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
+    Example:
+        build_demo(frm_stage, log_callback)
+        # -> None (デモUIを指定フレーム内へ構築)
     """
     parent.columnconfigure(0, weight=1)
     parent.rowconfigure(0, weight=1)
@@ -300,7 +326,19 @@ def build_demo(
         text="一覧情報取得",
         command=partial(_on_log_items_click, fws_folder_file_list_obj, log_callback),
     )
-    btn_log_items.pack(side=tk.LEFT, padx=(0, 10))
+    btn_log_items.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_selected_path: ttk.Button = ttk.Button(
+        frm_toolbar,
+        text="選択パス取得",
+        command=partial(
+            _on_get_selected_path_click,
+            fws_folder_file_list_obj,
+            lbl_selected,
+            log_callback,
+        ),
+    )
+    btn_selected_path.pack(side=tk.LEFT, padx=(0, 10))
 
     var_disabled: tk.BooleanVar = tk.BooleanVar(value=False)
     chk_disabled: ttk.Checkbutton = ttk.Checkbutton(

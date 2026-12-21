@@ -1,0 +1,5200 @@
+<<<FWS_BUNDLE_META app="fws_chat_template_v2" part="1/1" files="16" >>>
+<<<FWS_FILE_BEGIN path="README.md" sha256="4906ada69a1bd54b02b81e81398257f159738d7aea54c77bc775fab4db54766d" eof_nl="1" >>>
+# fws_chat_template_v2
+
+## 概要
+
+既存アプリケーション `fws_chat_template` と並存・比較しながら機能およびUIを段階的に再構築するためのデスクトップGUIアプリケーションです。
+`fws_master_common.db`（`APP_TOOL_ID = "T0004"`・`GC0001`）接続とベースディレクトリ一元解決を土台に、メインウィンドウ（`FwsWindowControlBar`、`FwsStatusBar`、左右2ペイン骨格、左ペインの `[Description取込]` ボタン・基本情報4項目 `ttk.Combobox` 相互絞り込み＆チケット番号選択時のみ確定/ロック、`Description:` アコーディオン内 `[解析・比較]` ＆ `FwsTextDiff` 切替表示、下段 `解析結果:` アコーディオン内読み取り専用 `FwsViewComponentChatTemplateParsedTree`、`[ロック解除]` / `[保存]` フッター）、ローカル SQLite DB（`fws_chat_template_v2.db` の `tickets` 単一テーブル）、および1ペイン化モーダル子画面 `FwsViewChatTemplateDescriptionImport`（生テキスト入力欄＋下部 `[取込]` ボタン、DB未書込のまま解析結果をメイン画面へ連携）を組み込んでいます。
+
+## 前提環境
+
+1. Python 3.13 以上
+1. 外部ライブラリの `pip install` は不要（Python 標準ライブラリおよび同リポジトリ内の共通ライブラリ `fws_lib` のみで動作）
+
+## 起動方法
+
+`fws_python3_13/fws_apps/tkinter/fws_chat_template_v2` 配下の `fws_chat_template_v2.pyw` をダブルクリックで起動するか、以下のコマンドを実行します。
+
+```powershell
+pythonw fws_chat_template_v2.pyw
+```
+
+## `_v2` リネーム手順要点
+
+比較再構築の完了後に `_v2` を除去する際は、内部ファイル名・クラス名・変数名への変更を不要とし、`initialize_application` 内の `APP_NAME_ENGLISH = app_dir.name` 動的解決により以下の3箇所のみを置換します。
+
+1. アプリルートフォルダ名（`fws_chat_template_v2`）の改名
+1. エントリーポイントファイル名（`fws_chat_template_v2.pyw`）の改名
+1. 絶対インポート接頭辞（`fws_apps.tkinter.fws_chat_template_v2`）の置換（`fws_chat_template_v2.pyw`, `views/event/*.py`, `views/view/*.py`, `views/logic/*.py`, `businesses/business/*.py`）
+
+## 関連ドキュメント
+
+1. `docs_fws_chat_template_v2/01_architecture_and_spec.md`
+1. `docs_fws_chat_template_v2/02_active_tasks_and_handover.md`
+1. `docs_fws_chat_template_v2/03_resolved_archive.md`
+
+## バージョン別更新ファイル履歴
+
+バージョンごとに新規作成・更新したファイル一覧を記録します（今後のバージョンアップ時は新しいバージョン見出しを追記してください）。
+
+### 0.9.0.0
+
+- `README.md`
+- `businesses/business/fws_business_chat_template_ticket.py`
+- `businesses/database_access/fws_database_access_chat_template_ticket.py`
+- `constant/fws_const_chat_template.py`
+- `constant/fws_types_chat_template.py`
+- `docs_fws_chat_template_v2/01_architecture_and_spec.md`
+- `docs_fws_chat_template_v2/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template_v2/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
+- `views/event/fws_event_chat_template.py`
+- `views/event/fws_event_chat_template_description_import.py`
+- `views/event/fws_event_chat_template_ticket_diff.py` (削除)
+- `views/logic/fws_logic_chat_template.py`
+- `views/logic/fws_logic_chat_template_description_import.py`
+- `views/view/component/fws_view_component_chat_template_parsed_tree.py` (新規)
+- `views/view/fws_view_chat_template.py`
+- `views/view/fws_view_chat_template_description_import.py`
+- `views/view/fws_view_chat_template_ticket_diff.py` (削除)
+
+### 0.8.0.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `constant/fws_types_chat_template.py`
+- `docs_fws_chat_template_v2/01_architecture_and_spec.md`
+- `docs_fws_chat_template_v2/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template_v2/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
+- `views/event/fws_event_chat_template_description_import.py`
+- `views/logic/fws_logic_chat_template.py`
+- `views/logic/fws_logic_chat_template_description_import.py`
+- `views/view/fws_view_chat_template.py`
+- `views/view/fws_view_chat_template_description_import.py`
+
+### 0.7.0.0
+
+- `README.md`
+- `businesses/business/fws_business_chat_template_ticket.py`
+- `businesses/database_access/fws_database_access_chat_template_ticket.py`
+- `constant/fws_const_chat_template.py`
+- `constant/fws_types_chat_template.py`
+- `data/init_db.sql`
+- `docs_fws_chat_template_v2/01_architecture_and_spec.md`
+- `docs_fws_chat_template_v2/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template_v2/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
+- `views/event/fws_event_chat_template.py`
+- `views/event/fws_event_chat_template_description_import.py`
+- `views/event/fws_event_chat_template_ticket_diff.py`
+- `views/logic/fws_logic_chat_template.py`
+- `views/view/fws_view_chat_template.py`
+- `views/view/fws_view_chat_template_ticket_diff.py`
+
+### 0.6.0.0
+
+- `README.md`
+- `businesses/business/fws_business_chat_template_description_import.py`
+- `constant/fws_const_chat_template.py`
+- `constant/fws_types_chat_template.py`
+- `data/init_db_data.sql`
+- `docs_fws_chat_template_v2/01_architecture_and_spec.md`
+- `docs_fws_chat_template_v2/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template_v2/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
+- `views/event/fws_event_chat_template_description_import.py`
+- `views/logic/fws_logic_chat_template_description_import.py`
+- `views/view/fws_view_chat_template_description_import.py`
+
+### 0.5.0.0
+
+- `constant/fws_const_chat_template.py`
+- `views/event/fws_event_chat_template.py`
+- `views/event/fws_event_chat_template_description_import.py`
+- `views/view/fws_view_chat_template.py`
+- `views/view/fws_view_chat_template_description_import.py`
+
+### 0.4.0.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `docs_fws_chat_template_v2/01_architecture_and_spec.md`
+- `docs_fws_chat_template_v2/02_active_tasks_and_handover.md`
+- `fws_chat_template_v2.pyw`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
+- `views/event/fws_event_chat_template.py`
+- `views/view/fws_view_chat_template.py`
+
+### 0.2.0.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `docs_fws_chat_template_v2/01_architecture_and_spec.md`
+- `docs_fws_chat_template_v2/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template_v2/03_resolved_archive.md`
+- `fws_chat_template_v2.pyw`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
+- `views/event/fws_event_chat_template.py`
+- `views/view/fws_view_chat_template.py`
+<<<FWS_FILE_END path="README.md" >>>
+<<<FWS_FILE_BEGIN path="businesses/business/fws_business_chat_template_description_import.py" sha256="c7a64f4b20f2b47a89d6c5b7d20f157ade736de6caaa8338f097a40e06c8936b" eof_nl="1" >>>
+"""
+Summary:
+    Descriptionテキストの抽出・項目分割を行うBusinessモジュール。
+Description:
+    共通マスタ（master_code_value）の設定値を用いて正規表現を使わずに先頭ブロックを抽出し、
+    チケット番号・緊急度・基本項目・丸数字紐づけの機器一覧・複数行予備品・
+    対応内容の親子工程構造へ分割します。
+Attachment:
+    なし
+Version:
+    0.6.0.0
+"""
+
+#region imports
+from fws_lib.general import fws_common_master
+from fws_lib.general import fws_exception
+
+from fws_apps.tkinter.fws_chat_template_v2.constant import fws_const_chat_template
+from fws_apps.tkinter.fws_chat_template_v2.constant import fws_types_chat_template
+#endregion
+
+#region constants
+_CIRCLED_NUMBERS: str = "⓪①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
+"""str - 親工程・子工程判定に用いる丸数字文字集合"""
+
+_DEVICE_CIRCLED_NUMBERS: str = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
+"""str - 機器番号紐づけに用いる丸数字文字集合（⓪は工程用のため除外）"""
+
+_ASCII_AND_FULLWIDTH_DIGITS: str = "0123456789０１２３４５６７８９"
+"""str - 工程番号判定に用いる半角・全角数字文字集合"""
+
+_HYPHEN_CHARS: str = "-－"
+"""str - 子工程番号区切りに用いる半角・全角ハイフン文字集合"""
+
+_DOT_CHARS: str = ".．"
+"""str - 親工程番号区切りに用いる半角・全角ドット文字集合"""
+
+_COLON_CHARS: str = ":："
+"""str - ラベル項目区切りに用いる半角・全角コロン文字集合"""
+
+# 【保守ポイント】新しい「■項目」を追加する際は以下を同期更新する:
+#   1. この _KNOWN_FIELD_LABELS（＋必要なら _parse_body_and_steps の表記揺れ正規化）
+#   2. fws_types_chat_template.py の FwsDescriptionImportData / FwsDescriptionDevice
+#   3. このクラスの parse_description（返却辞書）または _build_devices（機器項目の場合）
+#   4. fws_view_chat_template_description_import.py の field_specs / set_parsed_result / clear_parsed_result
+_KNOWN_FIELD_LABELS: tuple[str, ...] = (
+    "県域",
+    "ビル名",
+    "ラック番号",
+    "ホスト名",
+    "機器種別",
+    "機器名",
+    "S/N",
+    "予備品",
+)
+"""tuple[str, ...] - 複数行収集対象の既知 ■ラベル名一覧（対応内容を除く）"""
+#endregion
+
+#region classes
+class FwsBusinessChatTemplateDescriptionImport:
+    """
+    Summary:
+        Description取込・分割処理を担うBusinessクラス。
+    Description:
+        正規表現を使用せず、固定文字列検索と先頭文字走査でチケット番号・緊急度・基本項目・
+        丸数字紐づけの機器情報リスト・複数行予備品・対応内容の親子工程ツリーを抽出します。
+    Example:
+        fws_business_chat_template_description_import_obj = FwsBusinessChatTemplateDescriptionImport()
+        # -> <FwsBusinessChatTemplateDescriptionImport object>
+    """
+
+    #region Constructor
+    def __init__(self) -> None:
+        """
+        Summary:
+            Description取込Businessクラスを初期化します。
+        Description:
+            保持する内部状態はないため、初期化のみ行います。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_business_chat_template_description_import_obj = FwsBusinessChatTemplateDescriptionImport()
+            # -> <FwsBusinessChatTemplateDescriptionImport object>
+        """
+        pass
+    #endregion
+
+    #region Public Methods
+    def parse_description(
+        self,
+        raw_text: str,
+    ) -> fws_types_chat_template.FwsDescriptionImportData:
+        """
+        Summary:
+            生のDescriptionテキストから先頭ブロックを抽出し、構造化データへ分割します。
+        Description:
+            共通マスタの GC0001（Description取込設定）を取得し、
+            ブロック切り出し・本文解析・機器紐づけの順に処理して返却します。
+        Args:
+            raw_text: str - 取込画面から渡された生の複数行テキスト。
+        Returns:
+            fws_types_chat_template.FwsDescriptionImportData - 解析済みの取込結果データ。
+        Raises:
+            fws_exception.FwsValidationError: 開始文字列または終了文字列が見つからない場合。
+        Example:
+            parsed_data = fws_business_chat_template_description_import_obj.parse_description(raw_text)
+            print(parsed_data["ticket_number"])
+            # -> TKT-20260101-00001
+        """
+        # [STEP 1] 共通マスタ（GC0001 / C0001〜C0004）から抽出マーカー設定を取得
+        ticket_prefix: str = fws_common_master.get_code_value(
+            fws_const_chat_template.CODE_GROUP_DESCRIPTION_IMPORT,
+            fws_const_chat_template.CODE_ID_TICKET_PREFIX,
+        )
+        ticket_length: int = fws_common_master.get_code_value(
+            fws_const_chat_template.CODE_GROUP_DESCRIPTION_IMPORT,
+            fws_const_chat_template.CODE_ID_TICKET_LENGTH,
+        )
+        start_marker: str = fws_common_master.get_code_value(
+            fws_const_chat_template.CODE_GROUP_DESCRIPTION_IMPORT,
+            fws_const_chat_template.CODE_ID_START_MARKER,
+        )
+        eof_marker: str = fws_common_master.get_code_value(
+            fws_const_chat_template.CODE_GROUP_DESCRIPTION_IMPORT,
+            fws_const_chat_template.CODE_ID_EOF_MARKER,
+        )
+
+        # [STEP 2] 先頭ブロック・チケット番号・緊急度の抽出
+        ticket_number, urgency, description = self._extract_header_and_block(
+            raw_text,
+            ticket_prefix,
+            ticket_length,
+            start_marker,
+            eof_marker,
+        )
+
+        # [STEP 3] 本文の ■ラベル別収集・対応内容タイトル・親子工程の解析
+        field_lines, work_title, steps = self._parse_body_and_steps(description)
+
+        # [STEP 4] 機器関連6項目の丸数字紐づけ・S/N分離
+        devices: list[fws_types_chat_template.FwsDescriptionDevice] = self._build_devices(
+            field_lines,
+        )
+
+        # [STEP 5] 取込結果データの組み立て・返却
+        return {
+            "ticket_number": ticket_number,
+            "urgency": urgency,
+            "description": description,
+            "prefecture": " ".join(field_lines["県域"]),
+            "building_name": " ".join(field_lines["ビル名"]),
+            "devices": devices,
+            "spare": "\n".join(field_lines["予備品"]),
+            "work_title": work_title,
+            "steps": steps,
+        }
+    #endregion
+
+    #region Private Methods
+    def _extract_header_and_block(
+        self,
+        raw_text: str,
+        ticket_prefix: str,
+        ticket_length: int,
+        start_marker: str,
+        eof_marker: str,
+    ) -> tuple[str, str, str]:
+        """
+        Summary:
+            先頭1ブロックの切り出し、チケット番号抽出、緊急度検出を一括で行います。
+        Description:
+            ①改行正規化と開始〜EOF切り出し、②チケット番号抽出、
+            ③Description本文外からの緊急度抽出（大文字小文字無視・単語境界判定）を実行します。
+        Args:
+            raw_text: str - 生の入力テキスト。
+            ticket_prefix: str - チケット番号開始文字列。
+            ticket_length: int - チケット番号抽出文字数。
+            start_marker: str - 取込開始文字列。
+            eof_marker: str - 取込終了文字列（EOF）。
+        Returns:
+            tuple[str, str, str] - (チケット番号, 緊急度, 抽出Description原文ブロック)。
+        Raises:
+            fws_exception.FwsValidationError: 開始文字列または終了文字列が見つからない場合。
+        """
+        # ① 改行正規化と開始〜EOF切り出し（複数ブロック貼付時も最初のEOF行で打ち切る）
+        lines: list[str] = raw_text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+        start_idx: int = -1
+        for idx, line in enumerate(lines):
+            if start_marker in line:
+                start_idx = idx
+                break
+        if start_idx < 0:
+            raise fws_exception.FwsValidationError(f"取込開始文字列 '{start_marker}' が見つかりません。")
+
+        eof_idx: int = -1
+        for idx in range(start_idx, len(lines)):
+            if eof_marker in lines[idx]:
+                eof_idx = idx
+                break
+        if eof_idx < 0:
+            raise fws_exception.FwsValidationError(f"取込終了文字列 '{eof_marker}' が見つかりません。")
+
+        description: str = "\n".join(lines[start_idx : eof_idx + 1])
+
+        # ② チケット番号抽出（EOF行以前の最初の一致箇所から固定長で切り出す）
+        ticket_number: str = ""
+        for line in lines[: eof_idx + 1]:
+            if ticket_prefix in line:
+                pos: int = line.find(ticket_prefix)
+                ticket_number = line[pos : pos + ticket_length]
+                break
+
+        # ③ 緊急度抽出（Description本文除外・開始前→EOF後・大文字小文字無視・ASCII英数字の単語境界判定）
+        # 例: "workflow" の "low" や "high10" の "high1" は除外し、"緊急度Low" / "[CRITICAL]" は一致させる
+        urgency: str = ""
+        for candidate_lines in (lines[:start_idx], lines[eof_idx + 1 :]):
+            for line in candidate_lines:
+                lowered_line: str = line.lower()
+                best_pos: int = len(lowered_line)
+                best_urgency: str = ""
+                for urgency_level in fws_const_chat_template.URGENCY_LEVELS:
+                    target: str = urgency_level.lower()
+                    search_start: int = 0
+                    while True:
+                        pos = lowered_line.find(target, search_start)
+                        if pos < 0:
+                            break
+                        end_pos: int = pos + len(target)
+                        is_left_boundary: bool = pos == 0 or not (
+                            lowered_line[pos - 1].isascii() and lowered_line[pos - 1].isalnum()
+                        )
+                        is_right_boundary: bool = end_pos == len(lowered_line) or not (
+                            lowered_line[end_pos].isascii() and lowered_line[end_pos].isalnum()
+                        )
+                        if is_left_boundary and is_right_boundary:
+                            if pos < best_pos:
+                                best_pos = pos
+                                best_urgency = urgency_level
+                            break
+                        search_start = pos + 1
+                if best_urgency:
+                    urgency = best_urgency
+                    break
+            if urgency:
+                break
+
+        return (ticket_number, urgency, description)
+
+    def _parse_body_and_steps(
+        self,
+        description: str,
+    ) -> tuple[dict[str, list[str]], str, list[fws_types_chat_template.FwsDescriptionStep]]:
+        """
+        Summary:
+            抽出済み本文から ■ラベル別の複数行、対応内容タイトル、親子工程リストを解析します。
+        Description:
+            先頭開始行と末尾EOF行を除いた本文を走査し、既知 ■ラベル行の複数行収集と
+            ■対応内容（コロン有無両対応）配下のタイトル・親子工程分割を行います。
+        Args:
+            description: str - 抽出済みDescription原文ブロック。
+        Returns:
+            tuple - (ラベル別行リスト辞書, 対応内容タイトル, 親子工程リスト)。
+        """
+        field_lines: dict[str, list[str]] = {label: [] for label in _KNOWN_FIELD_LABELS}
+        work_title_lines: list[str] = []
+        steps: list[fws_types_chat_template.FwsDescriptionStep] = []
+        current_field: str = ""
+        in_work_content: bool = False
+
+        for line in description.split("\n")[1:-1]:
+            stripped: str = line.strip()
+
+            # ① ■ラベル:値 行の判定と表記揺れ正規化（Ｓ／Ｎ → S/N）
+            if stripped.startswith("■"):
+                body: str = stripped[1:]
+                colon_idx: int = -1
+                for idx, ch in enumerate(body):
+                    if ch in _COLON_CHARS:
+                        colon_idx = idx
+                        break
+                if colon_idx >= 0:
+                    raw_label: str = body[:colon_idx].strip()
+                    value: str = body[colon_idx + 1 :].strip()
+                    normalized_label: str = (
+                        raw_label.replace("Ｓ", "S")
+                        .replace("ｓ", "s")
+                        .replace("Ｎ", "N")
+                        .replace("ｎ", "n")
+                        .replace("／", "/")
+                        .upper()
+                    )
+                    canonical_label: str = "S/N" if normalized_label == "S/N" else raw_label
+                    if canonical_label == "対応内容":
+                        work_title_lines = [value] if value else []
+                        current_field = ""
+                        in_work_content = True
+                    elif canonical_label in field_lines:
+                        current_field = canonical_label
+                        in_work_content = False
+                        if value:
+                            field_lines[canonical_label].append(value)
+                    else:
+                        # 未知の ■ラベル出現時は直前項目の収集を終了する
+                        current_field = ""
+                        in_work_content = False
+                    continue
+
+            # ② コロン無し ■対応内容 見出し・空行スキップ・通常ラベル行の収集
+            if stripped == "■対応内容":
+                work_title_lines = []
+                current_field = ""
+                in_work_content = True
+                continue
+
+            if stripped == "":
+                continue
+
+            if not in_work_content:
+                if current_field:
+                    field_lines[current_field].append(stripped)
+                continue
+
+            # ③ 対応内容ブロック内の子工程（①-1/2-1 先行判定）・親工程（⓪〜⑳/1.）・対応内容タイトル複数行収集
+            # "①-1 疎通確認" が親工程 "①" と誤判定されるのを防ぐため子工程を先に判定する
+            idx = 0
+            if stripped[0] in _CIRCLED_NUMBERS:
+                idx = 1
+            else:
+                while idx < len(stripped) and stripped[idx] in _ASCII_AND_FULLWIDTH_DIGITS:
+                    idx += 1
+            if idx > 0 and idx < len(stripped) and stripped[idx] in _HYPHEN_CHARS:
+                sub_digit_start: int = idx + 1
+                sub_end: int = sub_digit_start
+                while sub_end < len(stripped) and stripped[sub_end] in _ASCII_AND_FULLWIDTH_DIGITS:
+                    sub_end += 1
+                if sub_end > sub_digit_start:
+                    if not steps:
+                        steps.append({"step_no": "", "title": "", "sub_steps": []})
+                    steps[-1]["sub_steps"].append(
+                        {"sub_no": stripped[:sub_end], "title": stripped[sub_end:].strip()}
+                    )
+                    continue
+
+            if stripped[0] in _CIRCLED_NUMBERS:
+                steps.append({"step_no": stripped[0], "title": stripped[1:].strip(), "sub_steps": []})
+                continue
+            parent_idx: int = 0
+            while parent_idx < len(stripped) and stripped[parent_idx] in _ASCII_AND_FULLWIDTH_DIGITS:
+                parent_idx += 1
+            if parent_idx > 0 and parent_idx < len(stripped) and stripped[parent_idx] in _DOT_CHARS:
+                parent_end: int = parent_idx + 1
+                steps.append(
+                    {
+                        "step_no": stripped[:parent_end],
+                        "title": stripped[parent_end:].strip(),
+                        "sub_steps": [],
+                    }
+                )
+                continue
+
+            # 最初の工程行が現れる直前までの非空行はすべて対応内容タイトルとして半角スペース連結する
+            if not steps:
+                work_title_lines.append(stripped)
+
+        return (field_lines, " ".join(work_title_lines), steps)
+
+    def _split_circled_entries(
+        self,
+        text: str,
+    ) -> tuple[str, list[tuple[list[str], str]]]:
+        """
+        Summary:
+            文字列内の機器用丸数字を境界として、前置き文字列と (丸数字群, 値) リストへ分割します。
+        Description:
+            機器4項目（ラック番号・ホスト名・機器種別・機器名）と S/N 解析の両方で使う共通ヘルパーです。
+            丸数字が無い場合は (text.strip(), []) を返却します。
+        Args:
+            text: str - 分割対象の文字列。
+        Returns:
+            tuple[str, list[tuple[list[str], str]]] - (先頭丸数字前の文字列, [(丸数字リスト, 値), ...])。
+        """
+        positions: list[int] = [
+            idx for idx, ch in enumerate(text) if ch in _DEVICE_CIRCLED_NUMBERS
+        ]
+        if not positions:
+            return (text.strip(), [])
+
+        prefix: str = text[: positions[0]].strip()
+        entries: list[tuple[list[str], str]] = []
+        pending_nums: list[str] = []
+
+        # 連続丸数字は直後の非空値へまとめて共有する
+        # 例: "①②PP" → [(['①', '②'], 'PP')] / "②③saface pro" → [(['②', '③'], 'saface pro')]
+        for pos_idx, pos in enumerate(positions):
+            next_pos: int = positions[pos_idx + 1] if pos_idx + 1 < len(positions) else len(text)
+            value: str = text[pos + 1 : next_pos].strip()
+            pending_nums.append(text[pos])
+            if value:
+                entries.append((pending_nums, value))
+                pending_nums = []
+
+        # 末尾に値のない丸数字が残った場合も番号欠落を防ぐため空値で保持する
+        if pending_nums:
+            entries.append((pending_nums, ""))
+
+        return (prefix, entries)
+
+    def _parse_serial_lines(
+        self,
+        lines: list[str],
+    ) -> tuple[
+        dict[str, str],
+        str,
+        dict[str, list[fws_types_chat_template.FwsDescriptionPartSerial]],
+        list[fws_types_chat_template.FwsDescriptionPartSerial],
+    ]:
+        """
+        Summary:
+            ■S/N 配下の複数行を本体S/N と種別付きパーツS/N 一覧へ分離して解析します。
+        Description:
+            current_label が空文字または「本体」を含む場合は本体S/N、それ以外はパーツS/N として振り分けます。
+            丸数字あり行（1行複数種別混在含む）と丸数字なし行（複数ペア・単一ペア・見出し・値継承）に対応します。
+        Args:
+            lines: list[str] - ■S/N 配下で収集した非空行リスト。
+        Returns:
+            tuple - (本体マップ, 本体共通値, パーツマップ, パーツ共通リスト)。
+        """
+        current_label: str = ""
+        body_map: dict[str, str] = {}
+        part_map: dict[str, list[fws_types_chat_template.FwsDescriptionPartSerial]] = {}
+        body_common: list[str] = []
+        part_common: list[fws_types_chat_template.FwsDescriptionPartSerial] = []
+
+        for line in lines:
+            prefix, entries = self._split_circled_entries(line)
+
+            # ① 丸数字あり行（1行複数種別混在：単独コロン・コロン終端・1トークン・/や,連結・コロン無し次ラベル）
+            # 例: "本体シリアル①JAE01 ②JN02 スレッドシリアル:②bbb01 SFP:①ccc01 / ccc02"
+            if entries:
+                if prefix:
+                    current_label = prefix.strip().rstrip(":：").strip()
+                last_idx: int = len(entries) - 1
+                for entry_idx, (nums, raw_segment) in enumerate(entries):
+                    if entry_idx == last_idx:
+                        value: str = raw_segment
+                        next_label: str = ""
+                    else:
+                        tokens: list[str] = raw_segment.split()
+                        if not tokens:
+                            value, next_label = ("", "")
+                        elif tokens[-1] in _COLON_CHARS and len(tokens) >= 2:
+                            # 単独コロン形式: "bbb0001 SFP :" → ("bbb0001", "SFP")
+                            value = " ".join(tokens[:-2])
+                            next_label = tokens[-2].strip().rstrip(":：").strip()
+                        elif tokens[-1][-1] in _COLON_CHARS:
+                            # コロン終端形式: "JN02 スレッドシリアル:" → ("JN02", "スレッドシリアル")
+                            value = " ".join(tokens[:-1])
+                            next_label = tokens[-1].strip().rstrip(":：").strip()
+                        elif len(tokens) == 1:
+                            # 1トークン形式: "JAE01" → ("JAE01", "")
+                            value, next_label = (tokens[0], "")
+                        elif (
+                            tokens[-2] in ("/", "／", ",")
+                            or tokens[-2].endswith(("/", "／", ","))
+                            or tokens[-1].startswith(("/", "／", ","))
+                        ):
+                            # 連結値保護: "ccc0001 / ccc0002" → ("ccc0001 / ccc0002", "")
+                            value, next_label = (" ".join(tokens), "")
+                        else:
+                            # コロン無し次ラベル: "JN02 スレッドシリアル" → ("JN02", "スレッドシリアル")
+                            value = " ".join(tokens[:-1])
+                            next_label = tokens[-1].strip().rstrip(":：").strip()
+
+                    is_body: bool = current_label == "" or "本体" in current_label
+                    for num in nums:
+                        if is_body:
+                            if num not in body_map:
+                                body_map[num] = value
+                            elif value:
+                                body_map[num] = f"{body_map[num]}, {value}" if body_map[num] else value
+                        else:
+                            # 空値でも番号を part_map に登録し、機器一覧の番号和集合から漏れないようにする
+                            part_list: list[fws_types_chat_template.FwsDescriptionPartSerial] = (
+                                part_map.setdefault(num, [])
+                            )
+                            if value:
+                                part_list.append(
+                                    {"label": current_label, "serial_number": value}
+                                )
+
+                    if next_label:
+                        current_label = next_label
+                continue
+
+            # ② 丸数字なし行（1行複数 ラベル:値 ペア／単一 ラベル:値／見出しのみ／値のみ）
+            tokens = line.split()
+            colon_positions: list[int] = [
+                idx for idx, tok in enumerate(tokens) if any(ch in _COLON_CHARS for ch in tok)
+            ]
+            # 1行複数ペア例: "本体シリアル:JAE01 スレッドシリアル:bbb01 SFP:ccc01"
+            if len(colon_positions) >= 2:
+                for pos_idx, col_pos in enumerate(colon_positions):
+                    tok: str = tokens[col_pos]
+                    next_col_pos: int = (
+                        colon_positions[pos_idx + 1]
+                        if pos_idx + 1 < len(colon_positions)
+                        else len(tokens)
+                    )
+                    if tok in _COLON_CHARS:
+                        raw_label: str = tokens[col_pos - 1] if col_pos > 0 else ""
+                        value_tokens: list[str] = tokens[col_pos + 1 : next_col_pos]
+                    else:
+                        tok_colon_idx: int = -1
+                        for idx, ch in enumerate(tok):
+                            if ch in _COLON_CHARS:
+                                tok_colon_idx = idx
+                                break
+                        raw_label = tok[:tok_colon_idx]
+                        first_val: str = tok[tok_colon_idx + 1 :]
+                        value_tokens = (
+                            ([first_val] if first_val else [])
+                            + tokens[col_pos + 1 : next_col_pos]
+                        )
+
+                    # 次ペアが単独コロン（"ラベル :"）の場合、その直前トークンは次ラベルなので値から除外
+                    if (
+                        pos_idx + 1 < len(colon_positions)
+                        and tokens[next_col_pos] in _COLON_CHARS
+                        and value_tokens
+                    ):
+                        value_tokens = value_tokens[:-1]
+
+                    if raw_label:
+                        current_label = raw_label.strip().rstrip(":：").strip()
+                    pair_value: str = " ".join(value_tokens).strip()
+                    if pair_value:
+                        if current_label == "" or "本体" in current_label:
+                            body_common.append(pair_value)
+                        else:
+                            part_common.append(
+                                {"label": current_label, "serial_number": pair_value}
+                            )
+                continue
+
+            if len(colon_positions) == 1:
+                colon_idx: int = -1
+                for idx, ch in enumerate(line):
+                    if ch in _COLON_CHARS:
+                        colon_idx = idx
+                        break
+                current_label = line[:colon_idx].strip().rstrip(":：").strip()
+                right: str = line[colon_idx + 1 :].strip()
+                if right:
+                    if current_label == "" or "本体" in current_label:
+                        body_common.append(right)
+                    else:
+                        part_common.append({"label": current_label, "serial_number": right})
+                continue
+
+            if "シリアル" in line or "s/n" in line.lower():
+                current_label = line.strip().rstrip(":：").strip()
+                continue
+
+            if prefix:
+                if current_label == "" or "本体" in current_label:
+                    body_common.append(prefix)
+                else:
+                    part_common.append({"label": current_label, "serial_number": prefix})
+
+        return (body_map, ", ".join(body_common), part_map, part_common)
+
+    def _build_devices(
+        self,
+        field_lines: dict[str, list[str]],
+    ) -> list[fws_types_chat_template.FwsDescriptionDevice]:
+        """
+        Summary:
+            収集済み機器関連6項目から丸数字紐づけ済みの機器情報リストを構築します。
+        Description:
+            機器4項目（ラック番号・ホスト名・機器種別・機器名）を番号別マップ／共通値へ変換し、
+            S/N 解析結果と合わせて _DEVICE_CIRCLED_NUMBERS 順に機器リストへ組み立てます。
+        Args:
+            field_lines: dict[str, list[str]] - ラベル別に収集した非空行リスト辞書。
+        Returns:
+            list[fws_types_chat_template.FwsDescriptionDevice] - 機器情報リスト。
+        """
+        parsed_fields: dict[str, tuple[dict[str, str], str]] = {}
+        for label in ("ラック番号", "ホスト名", "機器種別", "機器名"):
+            prefix, entries = self._split_circled_entries(" ".join(field_lines[label]))
+            if not entries:
+                parsed_fields[label] = ({}, prefix)
+                continue
+            field_map: dict[str, str] = {}
+            for nums, value in entries:
+                for num in nums:
+                    if num not in field_map:
+                        field_map[num] = value
+                    elif value:
+                        field_map[num] = f"{field_map[num]} {value}" if field_map[num] else value
+            parsed_fields[label] = (field_map, "")
+
+        rack_map, rack_common = parsed_fields["ラック番号"]
+        host_map, host_common = parsed_fields["ホスト名"]
+        type_map, type_common = parsed_fields["機器種別"]
+        model_map, model_common = parsed_fields["機器名"]
+        body_map, body_common, part_map, part_common = self._parse_serial_lines(field_lines["S/N"])
+
+        all_nums: set[str] = (
+            set(rack_map)
+            | set(host_map)
+            | set(type_map)
+            | set(model_map)
+            | set(body_map)
+            | set(part_map)
+        )
+        # 丸数字が一切無い場合は、いずれかの共通値が非空なら単一機器（device_no=""）として返す
+        if not all_nums:
+            if any(
+                (
+                    rack_common,
+                    host_common,
+                    type_common,
+                    model_common,
+                    body_common,
+                    bool(part_common),
+                )
+            ):
+                return [
+                    {
+                        "device_no": "",
+                        "rack_name": rack_common,
+                        "host_name": host_common,
+                        "device_type": type_common,
+                        "model_name": model_common,
+                        "serial_number": body_common,
+                        "part_serials": list(part_common),
+                    }
+                ]
+            return []
+
+        devices: list[fws_types_chat_template.FwsDescriptionDevice] = []
+        for num in _DEVICE_CIRCLED_NUMBERS:
+            if num not in all_nums:
+                continue
+            # 個別指定が無い項目は、その項目全体で丸数字指定が無い（マップが空）場合のみ共通値へフォールバック
+            devices.append(
+                {
+                    "device_no": num,
+                    "rack_name": rack_map.get(num, "") if rack_map else rack_common,
+                    "host_name": host_map.get(num, "") if host_map else host_common,
+                    "device_type": type_map.get(num, "") if type_map else type_common,
+                    "model_name": model_map.get(num, "") if model_map else model_common,
+                    "serial_number": body_map.get(num, "") if body_map else body_common,
+                    "part_serials": list(part_map.get(num, [])) if part_map else list(part_common),
+                }
+            )
+        return devices
+    #endregion
+#endregion
+<<<FWS_FILE_END path="businesses/business/fws_business_chat_template_description_import.py" >>>
+<<<FWS_FILE_BEGIN path="businesses/business/fws_business_chat_template_ticket.py" sha256="2675dbf64427df49d6c9661aed6d2993149375521d1112155b309143bbe1cbb6" eof_nl="1" >>>
+"""
+Summary:
+    チャットテンプレートアプリのチケット業務ロジックモジュール。
+Description:
+    チケット情報の入力検証、単一行項目のトリム、DB入出力境界での改行可逆エスケープ／復元、
+    およびDAOを介した保存・読込・候補絞り込み処理を提供します。
+Attachment:
+    なし
+Version:
+    0.9.0.0
+"""
+
+#region imports
+from fws_lib.general import fws_exception
+from fws_lib.general import fws_string
+
+from fws_apps.tkinter.fws_chat_template_v2.businesses.database_access import (
+    fws_database_access_chat_template_ticket,
+)
+from fws_apps.tkinter.fws_chat_template_v2.constant import fws_types_chat_template
+#endregion
+
+#region classes
+class FwsBusinessChatTemplateTicket:
+    """
+    Summary:
+        チケットの保存・読込業務ロジックを提供するクラス。
+    Description:
+        1行入力のトリムと必須検証、複数行Descriptionの非トリム保持および
+        DB保存時の可逆改行エスケープ／読込時復元を担い、DAOへデータアクセスを委譲します。
+    Example:
+        fws_business_chat_template_ticket_obj = FwsBusinessChatTemplateTicket()
+        # -> <FwsBusinessChatTemplateTicket object>
+    """
+
+    #region Constructor
+    def __init__(self) -> None:
+        """
+        Summary:
+            チケット業務ロジッククラスを初期化します。
+        Description:
+            内部で利用するチケットテーブルDAOインスタンスを生成して保持します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_business_chat_template_ticket_obj = FwsBusinessChatTemplateTicket()
+            # -> <FwsBusinessChatTemplateTicket object>
+        """
+        self._fws_database_access_chat_template_ticket_obj: (
+            fws_database_access_chat_template_ticket.FwsDatabaseAccessChatTemplateTicket
+        ) = fws_database_access_chat_template_ticket.FwsDatabaseAccessChatTemplateTicket()
+        """fws_database_access_chat_template_ticket.FwsDatabaseAccessChatTemplateTicket - チケットテーブルDAO"""
+    #endregion
+
+    #region Public Methods
+    def save_ticket(
+        self,
+        form_data: fws_types_chat_template.FwsTicketFormData,
+    ) -> fws_types_chat_template.FwsTicketRecord:
+        """
+        Summary:
+            チケット入力データを検証し、データベースへ保存（UPSERT）します。
+        Description:
+            1行項目のみトリムし、チケット番号が空の場合は FwsValidationError を送出します。
+            複数行 description は非トリムのまま DB 格納用レコードのみ escape_newlines で変換し、
+            返却レコードには実改行のままの description を格納して返します。
+        Args:
+            form_data: fws_types_chat_template.FwsTicketFormData - 画面から取得した5項目の入力データ。
+        Returns:
+            fws_types_chat_template.FwsTicketRecord - 保存後のチケットレコード（description は実改行）。
+        Raises:
+            fws_exception.FwsValidationError - チケット番号が空文字の場合。
+        Example:
+            saved_record = fws_business_chat_template_ticket_obj.save_ticket(form_data)
+            # -> <FwsTicketRecord dict>
+        """
+        ticket_number: str = form_data["ticket_number"].strip()
+        urgency: str = form_data["urgency"].strip()
+        prefecture: str = form_data["prefecture"].strip()
+        building_name: str = form_data["building_name"].strip()
+        # 複数行テキスト（description）は先頭末尾の空白・改行を削らず保持する
+        raw_description: str = form_data["description"]
+
+        if not ticket_number:
+            raise fws_exception.FwsValidationError("チケット番号を入力してください。")
+
+        now_str: str = fws_string.get_datetime_to_format_string("%Y-%m-%d %H:%M:%S")
+        # DB入出力境界でのみ可逆改行エスケープを適用し、View層への二重変換を防止する
+        db_record: fws_types_chat_template.FwsTicketRecord = {
+            "ticket_number": ticket_number,
+            "urgency": urgency,
+            "prefecture": prefecture,
+            "building_name": building_name,
+            "description": fws_string.escape_newlines(raw_description),
+            "created_at": now_str,
+            "updated_at": now_str,
+        }
+        persisted_created_at: str = self._fws_database_access_chat_template_ticket_obj.upsert_ticket(
+            db_record,
+        )
+
+        return {
+            "ticket_number": ticket_number,
+            "urgency": urgency,
+            "prefecture": prefecture,
+            "building_name": building_name,
+            "description": raw_description,
+            "created_at": persisted_created_at,
+            "updated_at": now_str,
+        }
+
+    def load_ticket(
+        self,
+        ticket_number: str,
+    ) -> fws_types_chat_template.FwsTicketRecord | None:
+        """
+        Summary:
+            指定されたチケット番号のレコードをデータベースから読み込みます。
+        Description:
+            チケット番号をトリムし、空の場合は FwsValidationError を送出します。
+            該当データが存在する場合は description を unescape_newlines で実改行へ復元して返却します。
+        Args:
+            ticket_number: str - 読込対象のチケット番号。
+        Returns:
+            fws_types_chat_template.FwsTicketRecord | None - 復元済みチケットレコード。未登録時は None。
+        Raises:
+            fws_exception.FwsValidationError - チケット番号が空文字の場合。
+        Example:
+            loaded_record = fws_business_chat_template_ticket_obj.load_ticket("TKT-20260101-00001")
+            # -> <FwsTicketRecord dict or None>
+        """
+        normalized_ticket_number: str = ticket_number.strip()
+        if not normalized_ticket_number:
+            raise fws_exception.FwsValidationError("読み込むチケット番号を入力してください。")
+
+        record: fws_types_chat_template.FwsTicketRecord | None = (
+            self._fws_database_access_chat_template_ticket_obj.select_ticket_by_number(
+                normalized_ticket_number,
+            )
+        )
+        if record is None:
+            return None
+
+        return {
+            "ticket_number": record["ticket_number"],
+            "urgency": record["urgency"],
+            "prefecture": record["prefecture"],
+            "building_name": record["building_name"],
+            "description": fws_string.unescape_newlines(record["description"]),
+            "created_at": record["created_at"],
+            "updated_at": record["updated_at"],
+        }
+
+    def get_ticket_candidates(
+        self,
+        ticket_number: str = "",
+        urgency: str = "",
+        prefecture: str = "",
+        building_name: str = "",
+    ) -> fws_types_chat_template.FwsTicketCandidates:
+        """
+        Summary:
+            基本情報4項目の指定値でチケット候補一覧を取得します。
+        Description:
+            各引数の前後空白をトリムしてDAOの select_ticket_candidates へ委譲します。
+        Args:
+            ticket_number: str - 絞り込み対象のチケット番号。既定値は空文字。
+            urgency: str - 絞り込み対象の緊急度。既定値は空文字。
+            prefecture: str - 絞り込み対象の県域。既定値は空文字。
+            building_name: str - 絞り込み対象のビル名。既定値は空文字。
+        Returns:
+            fws_types_chat_template.FwsTicketCandidates - 4項目の候補一覧辞書。
+        Example:
+            candidates = fws_business_chat_template_ticket_obj.get_ticket_candidates(
+                urgency="high1",
+            )
+            # -> <FwsTicketCandidates dict>
+        """
+        return self._fws_database_access_chat_template_ticket_obj.select_ticket_candidates(
+            ticket_number=ticket_number.strip(),
+            urgency=urgency.strip(),
+            prefecture=prefecture.strip(),
+            building_name=building_name.strip(),
+        )
+    #endregion
+#endregion
+<<<FWS_FILE_END path="businesses/business/fws_business_chat_template_ticket.py" >>>
+<<<FWS_FILE_BEGIN path="businesses/database_access/fws_database_access_chat_template_ticket.py" sha256="c70a6612c26022f8c0e332c282b8174c54f3fe11beae1560f14fbdbd1dfb6292" eof_nl="1" >>>
+"""
+Summary:
+    チャットテンプレートアプリのチケットテーブルDAOモジュール。
+Description:
+    tickets テーブルに対するUPSERT、主キー1件取得、および候補絞り込み検索などの純粋なDBアクセスを提供します。
+    業務ロジックや文字列エスケープは含めません。
+Attachment:
+    なし
+Version:
+    0.9.0.0
+"""
+
+#region imports
+from pathlib import Path
+import sqlite3
+
+from fws_lib.general import fws_sqlite
+
+from fws_apps.tkinter.fws_chat_template_v2.constant import fws_const_chat_template
+from fws_apps.tkinter.fws_chat_template_v2.constant import fws_types_chat_template
+#endregion
+
+#region classes
+class FwsDatabaseAccessChatTemplateTicket:
+    """
+    Summary:
+        tickets テーブルのCRUD操作を担当するDAOクラス。
+    Description:
+        自アプリ専用SQLite DBの tickets テーブルに対して、
+        UPSERT保存およびチケット番号による1件検索を実行します。
+    Example:
+        fws_database_access_chat_template_ticket_obj = FwsDatabaseAccessChatTemplateTicket()
+        # -> <FwsDatabaseAccessChatTemplateTicket object>
+    """
+
+    #region Constructor
+    def __init__(self) -> None:
+        """
+        Summary:
+            チケットテーブルDAOを初期化します。
+        Description:
+            アプリケーション定数から自アプリ用SQLite DBファイルパスを保持します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_database_access_chat_template_ticket_obj = FwsDatabaseAccessChatTemplateTicket()
+            # -> <FwsDatabaseAccessChatTemplateTicket object>
+        """
+        self._db_path: Path = fws_const_chat_template.FWS_APP_PATHS.path_app_db_file
+        """Path - 自アプリ用SQLiteデータベースファイルパス"""
+    #endregion
+
+    #region Public Methods
+    def upsert_ticket(self, ticket_record: fws_types_chat_template.FwsTicketRecord) -> str:
+        """
+        Summary:
+            チケットレコードを tickets テーブルへ登録または更新（UPSERT）します。
+        Description:
+            ticket_number が未登録の場合は新規INSERTし、既存の場合は
+            created_at を保持したまま各項目および updated_at を更新します。
+            RETURNING 句により DB に実際に保存された created_at を返却します。
+        Args:
+            ticket_record: fws_types_chat_template.FwsTicketRecord - 保存対象のチケットレコード辞書。
+        Returns:
+            str - DBに保存された created_at 文字列。
+        Example:
+            persisted_created_at = fws_database_access_chat_template_ticket_obj.upsert_ticket(ticket_record)
+            # -> "2026-01-01 12:00:00"
+        """
+        sql_text: str = """
+            INSERT INTO tickets (
+                ticket_number,
+                urgency,
+                prefecture,
+                building_name,
+                description,
+                created_at,
+                updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(ticket_number) DO UPDATE SET
+                urgency = excluded.urgency,
+                prefecture = excluded.prefecture,
+                building_name = excluded.building_name,
+                description = excluded.description,
+                -- created_at は初回登録日時を保持するため更新対象から除外
+                updated_at = excluded.updated_at
+            RETURNING created_at
+        """
+        params: tuple[str, str, str, str, str, str, str] = (
+            ticket_record["ticket_number"],
+            ticket_record["urgency"],
+            ticket_record["prefecture"],
+            ticket_record["building_name"],
+            ticket_record["description"],
+            ticket_record["created_at"],
+            ticket_record["updated_at"],
+        )
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            row: sqlite3.Row | None = fws_sqlite_obj.execute_fetch_one(sql_text, params)
+        if row is None:
+            raise RuntimeError("チケット保存結果の取得に失敗しました。")
+        return str(row["created_at"])
+
+    def select_ticket_by_number(
+        self,
+        ticket_number: str,
+    ) -> fws_types_chat_template.FwsTicketRecord | None:
+        """
+        Summary:
+            チケット番号をキーに tickets テーブルから1件取得します。
+        Description:
+            該当レコードが存在する場合は FwsTicketRecord 辞書へマッピングして返却し、
+            存在しない場合は None を返却します。
+        Args:
+            ticket_number: str - 検索対象のチケット番号。
+        Returns:
+            fws_types_chat_template.FwsTicketRecord | None - 取得したチケットレコード。未存在時は None。
+        Example:
+            record = fws_database_access_chat_template_ticket_obj.select_ticket_by_number("TKT-20260101-00001")
+            # -> <FwsTicketRecord dict or None>
+        """
+        sql_text: str = """
+            SELECT
+                ticket_number,
+                urgency,
+                prefecture,
+                building_name,
+                description,
+                created_at,
+                updated_at
+            FROM tickets
+            WHERE ticket_number = ?
+        """
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            row: sqlite3.Row | None = fws_sqlite_obj.execute_fetch_one(sql_text, (ticket_number,))
+        if row is None:
+            return None
+        return {
+            "ticket_number": str(row["ticket_number"]),
+            "urgency": str(row["urgency"]),
+            "prefecture": str(row["prefecture"]),
+            "building_name": str(row["building_name"]),
+            "description": str(row["description"]),
+            "created_at": str(row["created_at"]),
+            "updated_at": str(row["updated_at"]),
+        }
+
+    def select_ticket_candidates(
+        self,
+        ticket_number: str = "",
+        urgency: str = "",
+        prefecture: str = "",
+        building_name: str = "",
+    ) -> fws_types_chat_template.FwsTicketCandidates:
+        """
+        Summary:
+            指定された基本情報条件で tickets テーブルを絞り込み、4項目の候補一覧を取得します。
+        Description:
+            非空の指定項目について完全一致で絞り込む単一SQLを発行し、
+            緊急度・チケット番号・県域・ビル名の重複排除済み・空文字除外・ソート済みリストを返却します。
+        Args:
+            ticket_number: str - 絞り込み対象のチケット番号。空文字の場合は条件から除外。
+            urgency: str - 絞り込み対象の緊急度。空文字の場合は条件から除外。
+            prefecture: str - 絞り込み対象の県域。空文字の場合は条件から除外。
+            building_name: str - 絞り込み対象のビル名。空文字の場合は条件から除外。
+        Returns:
+            fws_types_chat_template.FwsTicketCandidates - 4項目の候補一覧辞書。
+        Example:
+            candidates = fws_database_access_chat_template_ticket_obj.select_ticket_candidates(
+                prefecture="東京",
+            )
+            # -> <FwsTicketCandidates dict>
+        """
+        # 空文字パラメータは絞り込み条件から除外し、非空項目のみ完全一致でAND結合する
+        sql_text: str = """
+            SELECT
+                urgency,
+                ticket_number,
+                prefecture,
+                building_name
+            FROM tickets
+            WHERE (? = '' OR ticket_number = ?)
+              AND (? = '' OR urgency = ?)
+              AND (? = '' OR prefecture = ?)
+              AND (? = '' OR building_name = ?)
+            ORDER BY ticket_number ASC
+        """
+        params: tuple[str, str, str, str, str, str, str, str] = (
+            ticket_number,
+            ticket_number,
+            urgency,
+            urgency,
+            prefecture,
+            prefecture,
+            building_name,
+            building_name,
+        )
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            rows: list[sqlite3.Row] = fws_sqlite_obj.execute_fetch_all(sql_text, params)
+
+        urgencies: set[str] = set()
+        ticket_numbers: set[str] = set()
+        prefectures: set[str] = set()
+        building_names: set[str] = set()
+        for row in rows:
+            row_urgency: str = str(row["urgency"])
+            row_ticket_number: str = str(row["ticket_number"])
+            row_prefecture: str = str(row["prefecture"])
+            row_building_name: str = str(row["building_name"])
+            if row_urgency:
+                urgencies.add(row_urgency)
+            if row_ticket_number:
+                ticket_numbers.add(row_ticket_number)
+            if row_prefecture:
+                prefectures.add(row_prefecture)
+            if row_building_name:
+                building_names.add(row_building_name)
+
+        return {
+            "urgencies": sorted(urgencies),
+            "ticket_numbers": sorted(ticket_numbers),
+            "prefectures": sorted(prefectures),
+            "building_names": sorted(building_names),
+        }
+    #endregion
+#endregion
+<<<FWS_FILE_END path="businesses/database_access/fws_database_access_chat_template_ticket.py" >>>
+<<<FWS_FILE_BEGIN path="constant/fws_const_chat_template.py" sha256="9169d715adb9ce0de109aa6a1fe9b6dd1e597ed037dc702ef985f1cedee7aa20" eof_nl="1" >>>
+"""
+Summary:
+    チャットテンプレートアプリの定数定義モジュール。
+Description:
+    アプリケーションバージョン、ツールID、パス解決、アプリ表示名、
+    メインウィンドウの初期サイズ・最小サイズ、メッセージID、および
+    共通マスタ・自アプリローカルDB初期化関数を定義します。
+Attachment:
+    なし
+Version:
+    0.9.0.0
+"""
+
+#region imports
+from pathlib import Path
+
+from fws_lib.constant import fws_const_lib
+from fws_lib.general import fws_app_paths
+from fws_lib.general import fws_common_master
+from fws_lib.general import fws_file
+from fws_lib.general import fws_sqlite
+#endregion
+
+#region constants
+APP_VERSION: str = "0.9.0.0"
+"""str - アプリケーションバージョン"""
+
+APP_TOOL_ID: str = "T0004"
+"""str - 共通マスタ上の自アプリツールID"""
+
+APP_NAME_ENGLISH: str = ""
+"""str - アプリケーション英語名（initialize_application でアプリフォルダ名から設定）"""
+
+FWS_APP_PATHS: fws_app_paths.FwsAppPaths
+"""fws_app_paths.FwsAppPaths - アプリケーション共通パス解決オブジェクト"""
+
+DEFAULT_WINDOW_WIDTH: int = 800
+"""int - メインウィンドウの初期幅（px）"""
+
+DEFAULT_WINDOW_HEIGHT: int = 600
+"""int - メインウィンドウの初期高さ（px）"""
+
+MIN_WINDOW_WIDTH: int = 400
+"""int - メインウィンドウの最小幅（px）"""
+
+MIN_WINDOW_HEIGHT: int = 300
+"""int - メインウィンドウの最小高さ（px）"""
+
+DEFAULT_DESC_IMPORT_WIDTH: int = 640
+"""int - Description取込子画面の初期幅（px）"""
+
+DEFAULT_DESC_IMPORT_HEIGHT: int = 560
+"""int - Description取込子画面の初期高さ（px）"""
+
+MIN_DESC_IMPORT_WIDTH: int = 420
+"""int - Description取込子画面の最小幅（px）"""
+
+MIN_DESC_IMPORT_HEIGHT: int = 320
+"""int - Description取込子画面の最小高さ（px）"""
+
+MSG_INFO_READY: str = "I001"
+"""str - 待機中ステータスメッセージID"""
+
+CODE_GROUP_DESCRIPTION_IMPORT: str = "GC0001"
+"""str - Description取込設定の固定値グループID"""
+
+CODE_ID_TICKET_PREFIX: str = "C0001"
+"""str - チケット番号プレフィックスの固定値コードID"""
+
+CODE_ID_TICKET_LENGTH: str = "C0002"
+"""str - チケット番号文字数の固定値コードID"""
+
+CODE_ID_START_MARKER: str = "C0003"
+"""str - 取込開始文字列の固定値コードID"""
+
+CODE_ID_EOF_MARKER: str = "C0004"
+"""str - 取込終了文字列の固定値コードID"""
+
+URGENCY_LEVELS: tuple[str, ...] = ("Low", "high1", "high2", "critical")
+"""tuple[str, ...] - 緊急度判定対象の正規表記一覧"""
+#endregion
+
+#region Public Functions
+def initialize_application(project_dir: Path, app_dir: Path) -> None:
+    """
+    Summary:
+        アプリケーションのパス情報、共通マスタキャッシュ、および自アプリ用ローカルDBを初期化します。
+    Description:
+        エントリポイントから受け取ったプロジェクトルート・アプリルートを基に
+        アプリ英語名と共通パス解決オブジェクトを構築し、共通マスタDBのスキーマ・
+        自アプリ初期データを冪等投入して fws_common_master キャッシュを初期化した後、
+        自アプリ用ローカルDBスキーマ（data/init_db.sql）を初期化します。
+    Args:
+        project_dir: Path - プロジェクトルートディレクトリパス（fws_python3_13）。
+        app_dir: Path - アプリケーションルートディレクトリパス。
+    Returns:
+        None - 戻り値なし。
+    Example:
+        initialize_application(Path("fws_python3_13"), Path("fws_python3_13/fws_apps/tkinter/fws_chat_template_v2"))
+        # -> None（アプリ英語名・パス情報・共通マスタDB初期投入・キャッシュを初期化）
+    """
+    global APP_NAME_ENGLISH, FWS_APP_PATHS
+    # _v2 などのディレクトリ名リネーム時にアプリ表示名・各パスへ自動追従させる
+    APP_NAME_ENGLISH = app_dir.name
+    FWS_APP_PATHS = fws_app_paths.create_app_paths(
+        project_dir,
+        app_dir,
+        APP_NAME_ENGLISH,
+    )
+    fws_file.create_dir(FWS_APP_PATHS.dir_db)
+    init_schema_sql: str = fws_file.read_text_all(
+        project_dir / "fws_lib" / "general" / "sql" / "init_master_common.sql",
+        fws_const_lib.ENCODING_TYPE_UTF_8,
+    )
+    init_data_sql: str = fws_file.read_text_all(
+        FWS_APP_PATHS.dir_app_data / "init_db_data.sql",
+        fws_const_lib.ENCODING_TYPE_UTF_8,
+    )
+    # 初期投入SQLは INSERT OR IGNORE のため、既存ユーザーが変更したマスタ値を上書きしない
+    with fws_sqlite.FwsSqlite(FWS_APP_PATHS.path_master_common_db) as fws_sqlite_obj:
+        fws_sqlite_obj.execute_script(init_schema_sql)
+        fws_sqlite_obj.execute_script(init_data_sql)
+    fws_common_master.initialize(FWS_APP_PATHS.path_master_common_db, APP_TOOL_ID)
+    init_app_schema_sql: str = fws_file.read_text_all(
+        FWS_APP_PATHS.dir_app_data / "init_db.sql",
+        fws_const_lib.ENCODING_TYPE_UTF_8,
+    )
+    with fws_sqlite.FwsSqlite(FWS_APP_PATHS.path_app_db_file) as fws_sqlite_obj:
+        fws_sqlite_obj.execute_script(init_app_schema_sql)
+#endregion
+<<<FWS_FILE_END path="constant/fws_const_chat_template.py" >>>
+<<<FWS_FILE_BEGIN path="constant/fws_types_chat_template.py" sha256="a932ccad9e9ffc58c8b50fa67ee66214aa3d2a68ab6b2f937bd4165f7584f6d7" eof_nl="1" >>>
+"""
+Summary:
+    チャットテンプレートアプリの型定義モジュール。
+Description:
+    Description取込・分割結果およびチケット保存・読込データを受け渡すための
+    TypedDict 構造体を定義します。
+Attachment:
+    なし
+Version:
+    0.9.0.0
+"""
+
+#region imports
+from typing import TypedDict
+#endregion
+
+#region classes
+class FwsDescriptionSubStep(TypedDict):
+    """
+    Summary:
+        対応内容の子工程を表す型定義。
+    Description:
+        子工程番号（例: ①-1）と工程タイトルを保持します。
+    Example:
+        sub_step: FwsDescriptionSubStep = {"sub_no": "①-1", "title": "疎通確認"}
+        # -> {'sub_no': '①-1', 'title': '疎通確認'}
+    """
+
+    sub_no: str
+    """str - 子工程番号"""
+    title: str
+    """str - 子工程タイトル"""
+
+
+class FwsDescriptionStep(TypedDict):
+    """
+    Summary:
+        対応内容の親工程を表す型定義。
+    Description:
+        親工程番号（例: ①, 1.）、工程タイトル、および配下の子工程リストを保持します。
+    Example:
+        step: FwsDescriptionStep = {"step_no": "①", "title": "事前確認", "sub_steps": []}
+        # -> {'step_no': '①', 'title': '事前確認', 'sub_steps': []}
+    """
+
+    step_no: str
+    """str - 親工程番号"""
+    title: str
+    """str - 親工程タイトル"""
+    sub_steps: list[FwsDescriptionSubStep]
+    """list[FwsDescriptionSubStep] - 配下の子工程リスト"""
+
+
+class FwsDescriptionPartSerial(TypedDict):
+    """
+    Summary:
+        種別付きのパーツシリアル情報を表す型定義。
+    Description:
+        パーツシリアルの種別ラベル（例: スレッドシリアル, SFP）と
+        シリアル番号文字列を保持します。
+    Example:
+        part_serial: FwsDescriptionPartSerial = {"label": "SFP", "serial_number": "ccc0001"}
+        # -> {'label': 'SFP', 'serial_number': 'ccc0001'}
+    """
+
+    label: str
+    """str - パーツシリアル種別"""
+    serial_number: str
+    """str - パーツシリアル番号"""
+
+
+class FwsDescriptionDevice(TypedDict):
+    """
+    Summary:
+        Descriptionから抽出した1台分の機器情報を表す型定義。
+    Description:
+        丸数字による機器番号と、ラック番号・ホスト名・機器種別・機器名・
+        本体S/N・種別付きパーツシリアル一覧を保持します。
+    Example:
+        device: FwsDescriptionDevice = {
+            "device_no": "①",
+            "rack_name": "R01",
+            "host_name": "srv-01",
+            "device_type": "Router",
+            "model_name": "Model-X",
+            "serial_number": "SN-001",
+            "part_serials": [{"label": "SFP", "serial_number": "ccc0001"}],
+        }
+        # -> <FwsDescriptionDevice dict>
+    """
+
+    device_no: str
+    """str - 機器番号（例: ①、丸数字なしの単一機器は空文字）"""
+    rack_name: str
+    """str - ラック番号"""
+    host_name: str
+    """str - ホスト名"""
+    device_type: str
+    """str - 機器種別"""
+    model_name: str
+    """str - 機器名"""
+    serial_number: str
+    """str - 本体S/N"""
+    part_serials: list[FwsDescriptionPartSerial]
+    """list[FwsDescriptionPartSerial] - 種別付きパーツシリアル一覧"""
+
+
+class FwsDescriptionImportData(TypedDict):
+    """
+    Summary:
+        Description取込・分割処理の結果全体を表す型定義。
+    Description:
+        抽出したチケット番号、緊急度、Description原文ブロック、基本項目、
+        機器情報リスト、予備品、対応内容タイトル、および親子工程リストを保持します。
+    Example:
+        data: FwsDescriptionImportData = {
+            "ticket_number": "TKT-20260101-00001",
+            "urgency": "high1",
+            "description": "[メンテナンス詳細]\n080-5070-xxxx",
+            "prefecture": "東京",
+            "building_name": "本社ビル",
+            "devices": [],
+            "spare": "なし",
+            "work_title": "定期メンテナンス",
+            "steps": [],
+        }
+        # -> <FwsDescriptionImportData dict>
+    """
+
+    ticket_number: str
+    """str - 抽出したチケット番号（未検出時は空文字）"""
+    urgency: str
+    """str - 緊急度（未検出時は空文字）"""
+    description: str
+    """str - 開始文字列から終了文字列までの抽出ブロック原文"""
+    prefecture: str
+    """str - 県域"""
+    building_name: str
+    """str - ビル名"""
+    devices: list[FwsDescriptionDevice]
+    """list[FwsDescriptionDevice] - 機器情報リスト"""
+    spare: str
+    """str - 予備品（複数行保持）"""
+    work_title: str
+    """str - 対応内容タイトル"""
+    steps: list[FwsDescriptionStep]
+    """list[FwsDescriptionStep] - 対応内容の親子工程リスト"""
+
+
+class FwsTicketFormData(TypedDict):
+    """
+    Summary:
+        メイン画面のチケット基本情報・Description入力データを表す型定義。
+    Description:
+        画面入出力およびDescription取込転記・保存入力で使用する5項目を保持します。
+    Example:
+        form_data: FwsTicketFormData = {
+            "ticket_number": "TKT-20260101-00001",
+            "urgency": "high1",
+            "prefecture": "東京",
+            "building_name": "本社ビル",
+            "description": "line1\nline2",
+        }
+        # -> <FwsTicketFormData dict>
+    """
+
+    ticket_number: str
+    """str - チケット番号"""
+    urgency: str
+    """str - 緊急度"""
+    prefecture: str
+    """str - 県域"""
+    building_name: str
+    """str - ビル名"""
+    description: str
+    """str - Description原文（View層では実改行）"""
+
+
+class FwsTicketRecord(TypedDict):
+    """
+    Summary:
+        tickets テーブルの1レコードを表す型定義。
+    Description:
+        チケット基本情報・Descriptionおよび作成日時・更新日時を保持します。
+        description はDAO/DB境界ではエスケープ文字列、Business層より上位では実改行文字列を扱います。
+    Example:
+        record: FwsTicketRecord = {
+            "ticket_number": "TKT-20260101-00001",
+            "urgency": "high1",
+            "prefecture": "東京",
+            "building_name": "本社ビル",
+            "description": "line1\nline2",
+            "created_at": "2026-01-01 09:00:00",
+            "updated_at": "2026-01-01 09:00:00",
+        }
+        # -> <FwsTicketRecord dict>
+    """
+
+    ticket_number: str
+    """str - チケット番号（主キー）"""
+    urgency: str
+    """str - 緊急度"""
+    prefecture: str
+    """str - 県域"""
+    building_name: str
+    """str - ビル名"""
+    description: str
+    """str - Description本文"""
+    created_at: str
+    """str - 作成日時（YYYY-MM-DD HH:MM:SS）"""
+    updated_at: str
+    """str - 更新日時（YYYY-MM-DD HH:MM:SS）"""
+
+
+class FwsTicketCandidates(TypedDict):
+    """
+    Summary:
+        チケット基本情報4項目の相互絞り込み候補一覧を表す型定義。
+    Description:
+        tickets テーブルの検索条件に一致するレコードから抽出した、
+        重複排除・空文字除外・ソート済みの各項目候補リストを保持します。
+    Example:
+        candidates: FwsTicketCandidates = {
+            "urgencies": ["high1"],
+            "ticket_numbers": ["TKT-20260101-00001"],
+            "prefectures": ["東京"],
+            "building_names": ["本社ビル"],
+        }
+        # -> <FwsTicketCandidates dict>
+    """
+
+    urgencies: list[str]
+    """list[str] - 緊急度候補リスト"""
+    ticket_numbers: list[str]
+    """list[str] - チケット番号候補リスト"""
+    prefectures: list[str]
+    """list[str] - 県域候補リスト"""
+    building_names: list[str]
+    """list[str] - ビル名候補リスト"""
+
+
+class FwsDescriptionDiffItem(TypedDict):
+    """
+    Summary:
+        解析項目差分比較ツリーの1行分データを表す型定義。
+    Description:
+        DB保存内容と今回解析内容の比較結果および判定ステータスを保持します。
+    Example:
+        item: FwsDescriptionDiffItem = {
+            "field_key": "building_name",
+            "label": "ビル名",
+            "db_value": "旧ビル",
+            "new_value": "新ビル",
+            "status": "変更",
+        }
+        # -> <FwsDescriptionDiffItem dict>
+    """
+
+    field_key: str
+    """str - 基本項目強調対象キー（不要項目は空文字）"""
+    label: str
+    """str - ツリー表示用の項目ラベル"""
+    db_value: str
+    """str - DB保存内容側の値"""
+    new_value: str
+    """str - 今回解析内容側の値"""
+    status: str
+    """str - 判定ステータス（一致 / 変更 / 追加 / 削除）"""
+
+
+class FwsDescriptionDiffDevice(TypedDict):
+    """
+    Summary:
+        解析項目差分比較ツリーにおける機器1台分の比較結果を表す型定義。
+    Description:
+        機器見出し・全体ステータス・基本5属性の差分一覧・パーツS/N全体ステータスおよび差分一覧を保持します。
+    Example:
+        diff_device: FwsDescriptionDiffDevice = {
+            "device_no": "①",
+            "header_label": "① srv-01",
+            "status": "一致",
+            "attributes": [],
+            "parts_status": "一致",
+            "part_serials": [],
+        }
+        # -> <FwsDescriptionDiffDevice dict>
+    """
+
+    device_no: str
+    """str - 機器番号（例: ①、単一機器は空文字）"""
+    header_label: str
+    """str - 機器親ノードの表示見出し"""
+    status: str
+    """str - 機器全体の判定ステータス（一致 / 相違あり / 追加 / 削除）"""
+    attributes: list[FwsDescriptionDiffItem]
+    """list[FwsDescriptionDiffItem] - 機器基本5属性の差分項目リスト"""
+    parts_status: str
+    """str - パーツS/N親ノードの判定ステータス（一致 / 相違あり）"""
+    part_serials: list[FwsDescriptionDiffItem]
+    """list[FwsDescriptionDiffItem] - パーツS/Nの差分項目リスト"""
+
+
+class FwsDescriptionDiffStep(TypedDict):
+    """
+    Summary:
+        解析項目差分比較ツリーにおける親工程1件分の比較結果を表す型定義。
+    Description:
+        親工程番号・タイトルの比較結果・行全体ステータスおよび配下の子工程差分リストを保持します。
+    Example:
+        diff_step: FwsDescriptionDiffStep = {
+            "step_no": "①",
+            "db_title": "事前確認",
+            "new_title": "事前確認",
+            "row_status": "一致",
+            "sub_steps": [],
+        }
+        # -> <FwsDescriptionDiffStep dict>
+    """
+
+    step_no: str
+    """str - 親工程番号"""
+    db_title: str
+    """str - DB保存内容側の親工程タイトル"""
+    new_title: str
+    """str - 今回解析内容側の親工程タイトル"""
+    row_status: str
+    """str - 子工程を含む親工程行の判定ステータス（一致 / 変更 / 相違あり / 追加 / 削除）"""
+    sub_steps: list[FwsDescriptionDiffItem]
+    """list[FwsDescriptionDiffItem] - 配下の子工程差分項目リスト"""
+
+
+class FwsDescriptionDiffResult(TypedDict):
+    """
+    Summary:
+        Description取込の4カテゴリ全体に対する差分比較結果を表す型定義。
+    Description:
+        基本情報・機器一覧・予備品・工程一覧それぞれの比較結果とステータス、
+        および全体の差分有無フラグを非再帰構造で保持します。
+    Example:
+        diff_result: FwsDescriptionDiffResult = {
+            "has_differences": False,
+            "basic_status": "一致",
+            "basic_items": [],
+            "devices_status": "一致",
+            "devices": [],
+            "spare_status": "一致",
+            "spare_items": [],
+            "steps_status": "一致",
+            "steps": [],
+        }
+        # -> <FwsDescriptionDiffResult dict>
+    """
+
+    has_differences: bool
+    """bool - 4カテゴリのいずれかに差分がある場合は True"""
+    basic_status: str
+    """str - 基本情報カテゴリの判定ステータス（一致 / 相違あり）"""
+    basic_items: list[FwsDescriptionDiffItem]
+    """list[FwsDescriptionDiffItem] - 基本情報4項目の差分リスト"""
+    devices_status: str
+    """str - 機器一覧カテゴリの判定ステータス（一致 / 相違あり）"""
+    devices: list[FwsDescriptionDiffDevice]
+    """list[FwsDescriptionDiffDevice] - 機器一覧の差分リスト"""
+    spare_status: str
+    """str - 予備品カテゴリの判定ステータス（一致 / 相違あり）"""
+    spare_items: list[FwsDescriptionDiffItem]
+    """list[FwsDescriptionDiffItem] - 予備品行の差分リスト"""
+    steps_status: str
+    """str - 工程一覧カテゴリの判定ステータス（一致 / 相違あり）"""
+    steps: list[FwsDescriptionDiffStep]
+    """list[FwsDescriptionDiffStep] - 工程一覧の差分リスト"""
+#endregion
+<<<FWS_FILE_END path="constant/fws_types_chat_template.py" >>>
+<<<FWS_FILE_BEGIN path="data/init_db.sql" sha256="e6d292dc69f0bc2835c1158e7f4080aa61576ba0c071fb2073c1e76074f613b6" eof_nl="1" >>>
+CREATE TABLE IF NOT EXISTS tickets (
+    ticket_number TEXT NOT NULL,
+    urgency TEXT NOT NULL DEFAULT '',
+    prefecture TEXT NOT NULL DEFAULT '',
+    building_name TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (ticket_number)
+);
+<<<FWS_FILE_END path="data/init_db.sql" >>>
+<<<FWS_FILE_BEGIN path="data/init_db_data.sql" sha256="b9fc2f223fbb9d85d600252380140f002a8af3aa02fa56925682a503a74ab539" eof_nl="1" >>>
+-- fws_chat_template_v2 初期共通マスタ（fws_master_common.db 直接実行用）
+-- 既存のユーザー変更値を保持するため INSERT OR IGNORE を使用する
+INSERT OR IGNORE INTO master_tools (
+    tool_id,
+    start_date,
+    end_date,
+    tool_code,
+    tool_name,
+    description
+) VALUES
+(
+    'T0000',
+    '2026-01-01',
+    '9999-12-31',
+    'fws_common',
+    '全アプリ共通',
+    '全アプリケーション共通マスタ'
+),
+(
+    'T0004',
+    '2026-01-01',
+    '9999-12-31',
+    'fws_chat_template_v2',
+    'FWS チャットテンプレート作成ツール v2',
+    '運用手順・チャット報告テンプレート作成支援ツール（再構築版）'
+);
+
+INSERT OR IGNORE INTO master_code_value (
+    tool_id,
+    code_group_id,
+    code_id,
+    start_date,
+    end_date,
+    display_order,
+    value_type,
+    value_text,
+    value_display_text,
+    description
+) VALUES
+(
+    'T0004',
+    'GC0001',
+    'C0001',
+    '2026-01-01',
+    '9999-12-31',
+    1,
+    'str',
+    'TKT-',
+    'チケット番号プレフィックス',
+    'Description取込時のチケット番号開始文字列'
+),
+(
+    'T0004',
+    'GC0001',
+    'C0002',
+    '2026-01-01',
+    '9999-12-31',
+    2,
+    'int',
+    '18',
+    'チケット番号文字数',
+    'Description取込時のチケット番号抽出文字数'
+),
+(
+    'T0004',
+    'GC0001',
+    'C0003',
+    '2026-01-01',
+    '9999-12-31',
+    3,
+    'str',
+    '[メンテナンス詳細]',
+    '取込開始文字列',
+    'Description取込開始判定用の固定文字列'
+),
+(
+    'T0004',
+    'GC0001',
+    'C0004',
+    '2026-01-01',
+    '9999-12-31',
+    4,
+    'str',
+    '080-5070-xxxx',
+    '取込終了文字列',
+    'Description取込終了判定用の固定文字列（EOF）'
+);
+<<<FWS_FILE_END path="data/init_db_data.sql" >>>
+<<<FWS_FILE_BEGIN path="fws_chat_template_v2.pyw" sha256="806af7559a649f3689a4e78f6d5b64fdb51f7f256f55894e86a0d57d2a87b143" eof_nl="1" >>>
+"""
+Summary:
+    チャットテンプレートアプリのエントリーポイントモジュール。
+Description:
+    プロジェクトルートを検索パスへ追加した上で共通マスタを初期化してイベントクラスを起動し、
+    起動時の未捕捉例外をエラーダイアログで通知します。
+Attachment:
+    なし
+Version:
+    0.4.0.0
+"""
+
+#region imports
+from pathlib import Path
+import sys
+from tkinter import messagebox
+import traceback
+
+# ベースディレクトリをエントリポイントで一元解決し、fws_python3_13 を検索パスへ追加する
+_APP_DIR: Path = Path(__file__).resolve().parent
+_PROJECT_ROOT_DIR: Path = _APP_DIR.parents[2]
+if str(_PROJECT_ROOT_DIR) not in sys.path:
+    sys.path.append(str(_PROJECT_ROOT_DIR))
+
+from fws_apps.tkinter.fws_chat_template_v2.constant import fws_const_chat_template
+from fws_apps.tkinter.fws_chat_template_v2.views.event import fws_event_chat_template
+#endregion
+
+#region Public Functions
+def main() -> None:
+    """
+    Summary:
+        チャットテンプレートアプリを起動します。
+    Description:
+        アプリ共通定数・パス解決・共通マスタキャッシュを初期化した上で
+        メイン画面イベントクラスを生成してイベントループを開始し、
+        発生した例外はメッセージボックスで通知します。
+    Args:
+        なし
+    Returns:
+        None - 戻り値なし。
+    Example:
+        main()
+        # -> None（メインウィンドウを表示し、イベントループを開始）
+    """
+    try:
+        # 画面生成時に I001 等のメッセージを参照できるよう先に共通マスタを初期化する
+        fws_const_chat_template.initialize_application(_PROJECT_ROOT_DIR, _APP_DIR)
+        fws_event_chat_template_obj: fws_event_chat_template.FwsEventChatTemplate = (
+            fws_event_chat_template.FwsEventChatTemplate()
+        )
+        fws_event_chat_template_obj.start()
+    except Exception as err:
+        messagebox.showerror("起動エラー", f"{type(err).__name__}: {err}\n\n{traceback.format_exc()}")
+#endregion
+
+if __name__ == "__main__":
+    main()
+<<<FWS_FILE_END path="fws_chat_template_v2.pyw" >>>
+<<<FWS_FILE_BEGIN path="views/event/fws_event_chat_template.py" sha256="df60ce7db3c7e08df292a87eb9e9dfb448a80f4dab791b12bd302871c445459f" eof_nl="1" >>>
+"""
+Summary:
+    チャットテンプレートアプリのメイン画面イベント制御モジュール。
+Description:
+    メイン画面Viewの生成・UI構築・イベントバインド、メインループの起動、
+    基本情報4項目コンボボックスの相互絞り込み・自動読込・チケット番号ロック制御、
+    Description取込子画面の呼び出しと反映、解析・比較、保存、ロック解除、
+    およびウィンドウ終了イベントを管理します。
+ScreenName:
+    メイン画面
+Attachment:
+    なし
+Version:
+    0.9.0.0
+"""
+
+#region imports
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.general import fws_exception
+from fws_lib.gui.utils import fws_gui_util_dialog
+from fws_lib.gui.widgets import fws_gui_wgt_status_bar
+
+from fws_apps.tkinter.fws_chat_template_v2.constant import fws_const_chat_template
+from fws_apps.tkinter.fws_chat_template_v2.constant import fws_types_chat_template
+from fws_apps.tkinter.fws_chat_template_v2.views.event import fws_event_chat_template_description_import
+from fws_apps.tkinter.fws_chat_template_v2.views.logic import fws_logic_chat_template
+from fws_apps.tkinter.fws_chat_template_v2.views.logic import fws_logic_chat_template_description_import
+from fws_apps.tkinter.fws_chat_template_v2.views.view import fws_view_chat_template
+#endregion
+
+#region classes
+class FwsEventChatTemplate:
+    """
+    Summary:
+        チャットテンプレートアプリのメイン画面イベントクラス。
+    Description:
+        FwsViewChatTemplate のライフサイクル、基本情報4項目コンボの相互絞り込みと自動読込、
+        Description取込結果の反映・比較表示、チケット保存、およびロック解除を制御します。
+    Example:
+        fws_event_chat_template_obj = FwsEventChatTemplate()
+        # -> <FwsEventChatTemplate object>
+    """
+
+    #region Constructor
+    def __init__(self) -> None:
+        """
+        Summary:
+            メイン画面ViewとLogicを生成し、UI構築・イベントバインド・初期候補読込を行います。
+        Description:
+            FwsViewChatTemplate、FwsLogicChatTemplate、および
+            FwsLogicChatTemplateDescriptionImport を引数なしで生成し、
+            build_ui 呼び出し後にイベントハンドラ登録と全候補取得を行います。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_event_chat_template_obj = FwsEventChatTemplate()
+            # -> <FwsEventChatTemplate object>
+        """
+        self._fws_view_chat_template_obj: fws_view_chat_template.FwsViewChatTemplate = (
+            fws_view_chat_template.FwsViewChatTemplate()
+        )
+        """fws_view_chat_template.FwsViewChatTemplate - メイン画面Viewインスタンス"""
+        self._fws_logic_chat_template_obj: fws_logic_chat_template.FwsLogicChatTemplate = (
+            fws_logic_chat_template.FwsLogicChatTemplate()
+        )
+        """fws_logic_chat_template.FwsLogicChatTemplate - メイン画面Logicインスタンス"""
+        self._fws_logic_chat_template_description_import_obj: (
+            fws_logic_chat_template_description_import.FwsLogicChatTemplateDescriptionImport
+        ) = fws_logic_chat_template_description_import.FwsLogicChatTemplateDescriptionImport()
+        """fws_logic_chat_template_description_import.FwsLogicChatTemplateDescriptionImport - Description解析・差分比較Logic"""
+        self._is_key_locked: bool = False
+        """bool - チケット番号ロック状態フラグ"""
+        self._candidate_urgencies: list[str] = []
+        """list[str] - 現在の緊急度候補一覧"""
+        self._candidate_ticket_numbers: list[str] = []
+        """list[str] - 現在のチケット番号候補一覧"""
+        self._candidate_prefectures: list[str] = []
+        """list[str] - 現在の県域候補一覧"""
+        self._candidate_building_names: list[str] = []
+        """list[str] - 現在のビル名候補一覧"""
+        self._current_parsed_data: fws_types_chat_template.FwsDescriptionImportData | None = None
+        """fws_types_chat_template.FwsDescriptionImportData | None - 現在の解析構造データ（将来の右ペイン時系列連携向け保持）"""
+        self._db_ticket_record: fws_types_chat_template.FwsTicketRecord | None = None
+        """fws_types_chat_template.FwsTicketRecord | None - 現在比較・編集基準としているDB保存済みチケットレコード"""
+        self._fws_view_chat_template_obj.build_ui()
+        self._bind_events()
+        self._update_all_candidates()
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            メイン画面のウィンドウ・ボタン・4項目コンボボックスのイベントをバインドします。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._fws_view_chat_template_obj.protocol("WM_DELETE_WINDOW", self.win_main_close)
+        self._fws_view_chat_template_obj.btn_description_import.configure(
+            command=self.btn_description_import_click,
+        )
+        self._fws_view_chat_template_obj.btn_unlock.configure(command=self.btn_unlock_click)
+        self._fws_view_chat_template_obj.btn_toggle_description_diff.configure(
+            command=self.btn_toggle_description_diff_click,
+        )
+        self._fws_view_chat_template_obj.btn_analyze_compare.configure(
+            command=self.btn_analyze_compare_click,
+        )
+        self._fws_view_chat_template_obj.btn_save.configure(command=self.btn_save_click)
+
+        combo_bindings: tuple[tuple[ttk.Combobox, Any, Any], ...] = (
+            (
+                self._fws_view_chat_template_obj.cmb_urgency,
+                self.cmb_urgency_key_release,
+                self.cmb_urgency_confirm,
+            ),
+            (
+                self._fws_view_chat_template_obj.cmb_ticket_number,
+                self.cmb_ticket_number_key_release,
+                self.cmb_ticket_number_confirm,
+            ),
+            (
+                self._fws_view_chat_template_obj.cmb_prefecture,
+                self.cmb_prefecture_key_release,
+                self.cmb_prefecture_confirm,
+            ),
+            (
+                self._fws_view_chat_template_obj.cmb_building_name,
+                self.cmb_building_name_key_release,
+                self.cmb_building_name_confirm,
+            ),
+        )
+        for combobox, key_handler, confirm_handler in combo_bindings:
+            combobox.bind("<KeyRelease>", key_handler)
+            combobox.bind("<<ComboboxSelected>>", confirm_handler)
+            combobox.bind("<Return>", confirm_handler)
+            combobox.bind("<FocusOut>", confirm_handler)
+    #endregion
+
+    #region Public Methods
+    def start(self) -> None:
+        """
+        Summary:
+            メインウィンドウのイベントループを開始します。
+        Description:
+            保持するViewインスタンスの mainloop を実行し、画面を表示して待機します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_event_chat_template_obj.start()
+            # -> None（メインウィンドウ表示・イベントループ開始）
+        """
+        self._fws_view_chat_template_obj.mainloop()
+
+    def win_main_close(self) -> None:
+        """
+        Summary:
+            メインウィンドウを破棄してアプリケーションを終了します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ウィンドウの閉じるボタンクリック - メインウィンドウが破棄され、アプリが終了する。
+        """
+        self._fws_view_chat_template_obj.destroy()
+
+    def btn_description_import_click(self) -> None:
+        """
+        Summary:
+            Description取込ボタン押下時の処理を行います。
+        Description:
+            メイン画面反映コールバックを渡してDescription取込子画面をモーダル起動します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            Description取込ボタンクリック - Description取込子画面が親画面中央へモーダル表示される。
+        """
+        fws_event_chat_template_description_import_obj: (
+            fws_event_chat_template_description_import.FwsEventChatTemplateDescriptionImport
+        ) = fws_event_chat_template_description_import.FwsEventChatTemplateDescriptionImport(
+            self._fws_view_chat_template_obj,
+            self._apply_imported_description,
+        )
+        fws_event_chat_template_description_import_obj.open_dialog()
+
+    def btn_unlock_click(self) -> None:
+        """
+        Summary:
+            ロック解除ボタン押下時のリセット処理を行います。
+        Description:
+            チケット番号ロックを解除し、内部状態・入力欄・解析結果ツリーをクリアして
+            DBの全候補一覧を再読み込みします。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ロック解除ボタンクリック - ロックが解除され、全入力欄と解析結果がクリアされる。
+        """
+        self._db_ticket_record = None
+        self._current_parsed_data = None
+        self._set_key_lock_state(False)
+        self._fws_view_chat_template_obj.clear_all_inputs()
+        self._update_all_candidates()
+        self._fws_view_chat_template_obj.set_status_message(
+            "ロックを解除し、入力内容をクリアしました。",
+            fws_gui_wgt_status_bar.FwsStatusLevelEnum.INFO,
+        )
+
+    def btn_toggle_description_diff_click(self) -> None:
+        """
+        Summary:
+            Description欄の差分比較表示／編集表示切替ボタン押下時の処理を行います。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            編集へ切替 / 差分へ切替ボタンクリック - Description欄の差分比較ビューと編集テキスト欄が相互に切り替わる。
+        """
+        self._fws_view_chat_template_obj.toggle_description_diff_view()
+
+    def btn_analyze_compare_click(self) -> None:
+        """
+        Summary:
+            解析・比較ボタン押下時のDescription再解析およびDB比較表示処理を行います。
+        Description:
+            現在のDescription欄を解析し、県域・ビル名が抽出できた場合は上部コンボへ同期します。
+            確定したチケット番号がDBに存在する場合は差分比較結果（強調および4列/2列切替）を更新し、
+            未登録または空の場合は通常2列ツリーで表示します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            解析・比較ボタンクリック - Descriptionが再解析され、基本項目同期および解析結果ツリー／差分表示が更新される。
+        """
+        form_data: fws_types_chat_template.FwsTicketFormData = (
+            self._fws_view_chat_template_obj.get_ticket_form_data()
+        )
+        try:
+            parsed_data: fws_types_chat_template.FwsDescriptionImportData = (
+                self._fws_logic_chat_template_description_import_obj.import_description(
+                    form_data["description"],
+                )
+            )
+            # 抽出できた県域・ビル名は上部コンボへ同期し、空なら画面現在値を解析データ側へ引き継ぐ
+            if parsed_data["prefecture"]:
+                self._fws_view_chat_template_obj.set_prefecture(parsed_data["prefecture"])
+            else:
+                parsed_data["prefecture"] = form_data["prefecture"]
+
+            if parsed_data["building_name"]:
+                self._fws_view_chat_template_obj.set_building_name(parsed_data["building_name"])
+            else:
+                parsed_data["building_name"] = form_data["building_name"]
+
+            # ロック中は画面のチケット番号（主キー）を絶対優先し、未ロックかつ画面が空なら抽出値を同期する
+            if self._is_key_locked:
+                parsed_data["ticket_number"] = form_data["ticket_number"]
+            elif form_data["ticket_number"]:
+                parsed_data["ticket_number"] = form_data["ticket_number"]
+            elif parsed_data["ticket_number"]:
+                self._fws_view_chat_template_obj.set_ticket_number(parsed_data["ticket_number"])
+
+            if form_data["urgency"]:
+                parsed_data["urgency"] = form_data["urgency"]
+            elif parsed_data["urgency"]:
+                self._fws_view_chat_template_obj.set_urgency(parsed_data["urgency"])
+            self._current_parsed_data = parsed_data
+
+            target_ticket_number: str = parsed_data["ticket_number"].strip()
+            existing_record: fws_types_chat_template.FwsTicketRecord | None = (
+                self._fws_logic_chat_template_obj.load_ticket(target_ticket_number)
+                if target_ticket_number
+                else None
+            )
+            if existing_record is None:
+                self._db_ticket_record = None
+                self._fws_view_chat_template_obj.set_description_diff_mode(None)
+                self._fws_view_chat_template_obj.set_basic_field_highlights(set())
+                self._fws_view_chat_template_obj.wgt_parsed_tree.set_normal_data(parsed_data)
+                self._fws_view_chat_template_obj.set_status_message(
+                    f"解析しました。（DB未登録 / 機器: {len(parsed_data['devices'])}台 / "
+                    f"親工程: {len(parsed_data['steps'])}件）",
+                    fws_gui_wgt_status_bar.FwsStatusLevelEnum.INFO,
+                )
+                return
+
+            self._db_ticket_record = existing_record
+            self._compare_and_render_with_db(existing_record, parsed_data, prefix="解析・比較しました。")
+        except fws_exception.FwsValidationError as err:
+            self._fws_view_chat_template_obj.set_status_message(
+                str(err),
+                fws_gui_wgt_status_bar.FwsStatusLevelEnum.WARNING,
+            )
+        except Exception as err:
+            self._fws_view_chat_template_obj.set_status_message(
+                str(err),
+                fws_gui_wgt_status_bar.FwsStatusLevelEnum.ERROR,
+            )
+            fws_gui_util_dialog.show_error(
+                "解析・比較エラー",
+                str(err),
+                parent=self._fws_view_chat_template_obj,
+            )
+
+    def btn_save_click(self) -> None:
+        """
+        Summary:
+            保存ボタン押下時のチケット保存処理を行います。
+        Description:
+            メイン画面左ペインの5項目をDBへUPSERT保存し、チケット番号をロック状態にした上で
+            候補一覧・強調解除・通常2列ツリー表示へ復帰させます。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            保存ボタンクリック - 入力中のチケット情報がDBへ保存され、ロック状態かつ通常2列ツリーへ復帰する。
+        """
+        form_data: fws_types_chat_template.FwsTicketFormData = (
+            self._fws_view_chat_template_obj.get_ticket_form_data()
+        )
+        try:
+            saved_record: fws_types_chat_template.FwsTicketRecord = (
+                self._fws_logic_chat_template_obj.save_ticket(form_data)
+            )
+            self._db_ticket_record = saved_record
+            self._update_all_candidates()
+            # 候補再読込後にロック状態を適用し、緊急度コンボに正規4段階を含める
+            self._set_key_lock_state(True)
+            db_parsed_data: fws_types_chat_template.FwsDescriptionImportData = (
+                self._fws_logic_chat_template_description_import_obj.build_db_parsed_data(
+                    saved_record,
+                )
+            )
+            self._current_parsed_data = db_parsed_data
+            self._fws_view_chat_template_obj.set_description_diff_mode(None)
+            self._fws_view_chat_template_obj.set_basic_field_highlights(set())
+            self._fws_view_chat_template_obj.wgt_parsed_tree.set_normal_data(db_parsed_data)
+            self._fws_view_chat_template_obj.set_status_message(
+                f"保存しました。（チケット番号: {saved_record['ticket_number']}）",
+                fws_gui_wgt_status_bar.FwsStatusLevelEnum.INFO,
+            )
+        except fws_exception.FwsValidationError as err:
+            self._fws_view_chat_template_obj.set_status_message(
+                str(err),
+                fws_gui_wgt_status_bar.FwsStatusLevelEnum.WARNING,
+            )
+        except Exception as err:
+            self._fws_view_chat_template_obj.set_status_message(
+                str(err),
+                fws_gui_wgt_status_bar.FwsStatusLevelEnum.ERROR,
+            )
+            fws_gui_util_dialog.show_error(
+                "保存エラー",
+                str(err),
+                parent=self._fws_view_chat_template_obj,
+            )
+
+    def cmb_urgency_key_release(self, _event: Any = None) -> None:
+        """
+        Summary:
+            緊急度コンボボックスのキー入力時に候補を部分一致で絞り込みます。
+        Args:
+            _event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            緊急度欄でキー入力 - 入力文字列に部分一致する候補のみが表示される。
+        """
+        self._filter_combobox_values(
+            self._fws_view_chat_template_obj.cmb_urgency,
+            self._candidate_urgencies,
+        )
+
+    def cmb_urgency_confirm(self, _event: Any = None) -> None:
+        """
+        Summary:
+            緊急度コンボボックスの確定操作を処理します。
+        Args:
+            _event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            緊急度欄の選択・Enter・フォーカス喪失 - 相互絞り込みまたは差分強調更新を実行する。
+        """
+        self._confirm_ticket_keys(is_ticket_number_trigger=False)
+
+    def cmb_ticket_number_key_release(self, _event: Any = None) -> None:
+        """
+        Summary:
+            チケット番号コンボボックスのキー入力時に候補を部分一致で絞り込みます。
+        Args:
+            _event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            チケット番号欄でキー入力 - 入力文字列に部分一致する候補のみが表示される。
+        """
+        self._filter_combobox_values(
+            self._fws_view_chat_template_obj.cmb_ticket_number,
+            self._candidate_ticket_numbers,
+        )
+
+    def cmb_ticket_number_confirm(self, _event: Any = None) -> None:
+        """
+        Summary:
+            チケット番号コンボボックスの確定操作を処理します。
+        Args:
+            _event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            チケット番号欄の選択・Enter・フォーカス喪失 - 登録済みチケット番号ならDB読込・ロックを実行し、未登録なら候補を絞り込む。
+        """
+        self._confirm_ticket_keys(is_ticket_number_trigger=True)
+
+    def cmb_prefecture_key_release(self, _event: Any = None) -> None:
+        """
+        Summary:
+            県域コンボボックスのキー入力時に候補を部分一致で絞り込みます。
+        Args:
+            _event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            県域欄でキー入力 - 入力文字列に部分一致する候補のみが表示される。
+        """
+        self._filter_combobox_values(
+            self._fws_view_chat_template_obj.cmb_prefecture,
+            self._candidate_prefectures,
+        )
+
+    def cmb_prefecture_confirm(self, _event: Any = None) -> None:
+        """
+        Summary:
+            県域コンボボックスの確定操作を処理します。
+        Args:
+            _event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            県域欄の選択・Enter・フォーカス喪失 - 相互絞り込みまたは差分強調更新を実行する。
+        """
+        self._confirm_ticket_keys(is_ticket_number_trigger=False)
+
+    def cmb_building_name_key_release(self, _event: Any = None) -> None:
+        """
+        Summary:
+            ビル名コンボボックスのキー入力時に候補を部分一致で絞り込みます。
+        Args:
+            _event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ビル名欄でキー入力 - 入力文字列に部分一致する候補のみが表示される。
+        """
+        self._filter_combobox_values(
+            self._fws_view_chat_template_obj.cmb_building_name,
+            self._candidate_building_names,
+        )
+
+    def cmb_building_name_confirm(self, _event: Any = None) -> None:
+        """
+        Summary:
+            ビル名コンボボックスの確定操作を処理します。
+        Args:
+            _event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ビル名欄の選択・Enter・フォーカス喪失 - 相互絞り込みまたは差分強調更新を実行する。
+        """
+        self._confirm_ticket_keys(is_ticket_number_trigger=False)
+    #endregion
+
+    #region Private Methods
+    def _merge_urgency_candidates(self, db_urgencies: list[str]) -> list[str]:
+        """
+        Summary:
+            DB取得済み緊急度候補と正規4段階（URGENCY_LEVELS）を重複なしで統合します。
+        Args:
+            db_urgencies: list[str] - DBから取得した緊急度候補リスト。
+        Returns:
+            list[str] - 重複排除済みの緊急度候補リスト。
+        """
+        merged: list[str] = list(db_urgencies)
+        for level in fws_const_chat_template.URGENCY_LEVELS:
+            if level not in merged:
+                merged.append(level)
+        return merged
+
+    def _filter_combobox_values(self, combobox: ttk.Combobox, source_values: list[str]) -> None:
+        """
+        Summary:
+            コンボボックス入力文字列に大文字小文字無視で部分一致する候補のみを設定します。
+        Args:
+            combobox: ttk.Combobox - 対象のコンボボックス。
+            source_values: list[str] - 絞り込み元の全候補リスト。
+        Returns:
+            None - 戻り値なし。
+        """
+        query: str = combobox.get().strip().lower()
+        filtered: list[str] = [value for value in source_values if query in value.lower()]
+        combobox["values"] = filtered
+
+    def _set_key_lock_state(self, is_locked: bool) -> None:
+        """
+        Summary:
+            チケット番号ロック状態を更新し、View表示および緊急度候補を同期します。
+        Args:
+            is_locked: bool - ロック状態にする場合は True、解除状態は False。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._is_key_locked = is_locked
+        self._fws_view_chat_template_obj.set_ticket_lock_display(is_locked)
+        if is_locked:
+            merged_urgencies: list[str] = self._merge_urgency_candidates(self._candidate_urgencies)
+            self._candidate_urgencies = merged_urgencies
+            self._fws_view_chat_template_obj.cmb_urgency["values"] = merged_urgencies
+
+    def _update_all_candidates(self) -> None:
+        """
+        Summary:
+            DBから全チケットの候補一覧を取得して各コンボボックスへ設定します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        candidates: fws_types_chat_template.FwsTicketCandidates = (
+            self._fws_logic_chat_template_obj.get_ticket_candidates()
+        )
+        # 未ロック時はDB候補が空のときのみ正規4段階を補完し、候補があるときは絞り込みUXのためDB候補を優先
+        urgencies: list[str] = (
+            candidates["urgencies"]
+            if candidates["urgencies"]
+            else self._merge_urgency_candidates([])
+        )
+        self._candidate_urgencies = urgencies
+        self._candidate_ticket_numbers = candidates["ticket_numbers"]
+        self._candidate_prefectures = candidates["prefectures"]
+        self._candidate_building_names = candidates["building_names"]
+        self._fws_view_chat_template_obj.set_candidates(
+            urgencies,
+            self._candidate_ticket_numbers,
+            self._candidate_prefectures,
+            self._candidate_building_names,
+        )
+
+    def _confirm_ticket_keys(self, is_ticket_number_trigger: bool = False) -> None:
+        """
+        Summary:
+            基本情報4項目の確定時に、ロック中差分更新、チケット番号確定読込、または未ロック時相互絞り込みを行います。
+        Args:
+            is_ticket_number_trigger: bool - チケット番号コンボボックスの確定操作による呼び出しなら True。
+        Returns:
+            None - 戻り値なし。
+        """
+        form_data: fws_types_chat_template.FwsTicketFormData = (
+            self._fws_view_chat_template_obj.get_ticket_form_data()
+        )
+
+        if self._is_key_locked:
+            # ロック中は再検索・再読込せず、基本3項目の実変更時のみ差分強調と解析結果を更新する
+            if self._db_ticket_record is not None and self._current_parsed_data is not None:
+                is_changed: bool = (
+                    form_data["urgency"] != self._current_parsed_data["urgency"]
+                    or form_data["prefecture"] != self._current_parsed_data["prefecture"]
+                    or form_data["building_name"] != self._current_parsed_data["building_name"]
+                )
+                if is_changed:
+                    self._current_parsed_data["ticket_number"] = form_data["ticket_number"]
+                    self._current_parsed_data["urgency"] = form_data["urgency"]
+                    self._current_parsed_data["prefecture"] = form_data["prefecture"]
+                    self._current_parsed_data["building_name"] = form_data["building_name"]
+                    # 基本項目の編集だけでDescriptionアコーディオンが勝手に展開されないよう自動展開を抑止する
+                    self._compare_and_render_with_db(
+                        self._db_ticket_record,
+                        self._current_parsed_data,
+                        prefix="入力変更を反映しました。",
+                        auto_expand_desc_diff=False,
+                    )
+            return
+
+        # 他項目に別チケットの値等が残っていても、チケット番号確定時は単一PKで直接照会して優先読込する
+        if is_ticket_number_trigger and form_data["ticket_number"]:
+            record: fws_types_chat_template.FwsTicketRecord | None = (
+                self._fws_logic_chat_template_obj.load_ticket(form_data["ticket_number"])
+            )
+            if record is not None:
+                self._apply_loaded_ticket_record(record)
+                return
+
+        if not (
+            form_data["urgency"]
+            or form_data["ticket_number"]
+            or form_data["prefecture"]
+            or form_data["building_name"]
+        ):
+            self._update_all_candidates()
+            return
+
+        candidates: fws_types_chat_template.FwsTicketCandidates = (
+            self._fws_logic_chat_template_obj.get_ticket_candidates(
+                ticket_number=form_data["ticket_number"],
+                urgency=form_data["urgency"],
+                prefecture=form_data["prefecture"],
+                building_name=form_data["building_name"],
+            )
+        )
+        if not (
+            candidates["urgencies"]
+            or candidates["ticket_numbers"]
+            or candidates["prefectures"]
+            or candidates["building_names"]
+        ):
+            self._fws_view_chat_template_obj.set_status_message(
+                "指定条件に一致する登録済みチケットがありません。",
+                fws_gui_wgt_status_bar.FwsStatusLevelEnum.WARNING,
+            )
+            return
+
+        urgencies: list[str] = (
+            candidates["urgencies"]
+            if candidates["urgencies"]
+            else self._merge_urgency_candidates([])
+        )
+        self._candidate_urgencies = urgencies
+        self._candidate_ticket_numbers = candidates["ticket_numbers"]
+        self._candidate_prefectures = candidates["prefectures"]
+        self._candidate_building_names = candidates["building_names"]
+        self._fws_view_chat_template_obj.set_candidates(
+            urgencies,
+            self._candidate_ticket_numbers,
+            self._candidate_prefectures,
+            self._candidate_building_names,
+        )
+        self._fws_view_chat_template_obj.set_status_message(
+            f"候補を絞り込みました。（該当チケット: {len(candidates['ticket_numbers'])}件）",
+            fws_gui_wgt_status_bar.FwsStatusLevelEnum.INFO,
+        )
+
+    def _apply_loaded_ticket_record(
+        self,
+        record: fws_types_chat_template.FwsTicketRecord,
+    ) -> None:
+        """
+        Summary:
+            DBから取得済みのチケットレコードをフォーム・通常2列ツリー・ロック状態へ反映します。
+        Args:
+            record: fws_types_chat_template.FwsTicketRecord - 反映対象のチケットレコード。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._db_ticket_record = record
+        self._fws_view_chat_template_obj.set_ticket_form_data(
+            self._fws_logic_chat_template_obj.record_to_form_data(record),
+        )
+        db_parsed_data: fws_types_chat_template.FwsDescriptionImportData = (
+            self._fws_logic_chat_template_description_import_obj.build_db_parsed_data(record)
+        )
+        self._current_parsed_data = db_parsed_data
+        self._fws_view_chat_template_obj.set_description_diff_mode(None)
+        self._fws_view_chat_template_obj.wgt_parsed_tree.set_normal_data(db_parsed_data)
+        self._fws_view_chat_template_obj.set_basic_field_highlights(set())
+        self._set_key_lock_state(True)
+        self._fws_view_chat_template_obj.set_status_message(
+            f"読み込みました。（チケット番号: {record['ticket_number']}）",
+            fws_gui_wgt_status_bar.FwsStatusLevelEnum.INFO,
+        )
+
+    def _apply_imported_description(
+        self,
+        parsed_data: fws_types_chat_template.FwsDescriptionImportData,
+    ) -> None:
+        """
+        Summary:
+            Description取込子画面から受け取った解析結果をメイン画面へ反映します。
+        Description:
+            フォーム5項目を更新した上でDB照会し、未登録時は未ロック通常2列ツリー表示、
+            既存時はFocusOut上書き防止のためチケット番号をロックして差分比較表示を行います。
+        Args:
+            parsed_data: fws_types_chat_template.FwsDescriptionImportData - 取込子画面で確定した解析結果。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._current_parsed_data = parsed_data
+        form_data: fws_types_chat_template.FwsTicketFormData = (
+            self._fws_logic_chat_template_obj.extract_ticket_form_data(parsed_data)
+        )
+        self._fws_view_chat_template_obj.set_ticket_form_data(form_data)
+        ticket_number: str = parsed_data["ticket_number"].strip()
+        existing_record: fws_types_chat_template.FwsTicketRecord | None = (
+            self._fws_logic_chat_template_obj.load_ticket(ticket_number)
+            if ticket_number
+            else None
+        )
+        if existing_record is None:
+            self._db_ticket_record = None
+            self._set_key_lock_state(False)
+            self._fws_view_chat_template_obj.set_description_diff_mode(None)
+            self._fws_view_chat_template_obj.set_basic_field_highlights(set())
+            self._fws_view_chat_template_obj.wgt_parsed_tree.set_normal_data(parsed_data)
+            self._fws_view_chat_template_obj.set_status_message(
+                f"Descriptionを取り込みました。（新規 / DB未保存 / チケット番号: {ticket_number}）",
+                fws_gui_wgt_status_bar.FwsStatusLevelEnum.INFO,
+            )
+            return
+
+        self._db_ticket_record = existing_record
+        # 既存チケットの取込直後に FocusOut 等でDB読込が走って未保存内容を上書きするのを防ぐ
+        self._set_key_lock_state(True)
+        self._compare_and_render_with_db(
+            existing_record,
+            parsed_data,
+            prefix="Descriptionを取り込みました。",
+        )
+
+    def _compare_and_render_with_db(
+        self,
+        existing_record: fws_types_chat_template.FwsTicketRecord,
+        parsed_data: fws_types_chat_template.FwsDescriptionImportData,
+        prefix: str,
+        auto_expand_desc_diff: bool = True,
+    ) -> None:
+        """
+        Summary:
+            DB保存済みレコードと解析データを比較し、基本項目強調・Description差分ビュー・解析結果ツリー・ステータスバーを更新します。
+        Args:
+            existing_record: fws_types_chat_template.FwsTicketRecord - 比較基準のDBレコード。
+            parsed_data: fws_types_chat_template.FwsDescriptionImportData - 比較対象の解析データ。
+            prefix: str - ステータスメッセージ先頭に付与する操作説明文字列。
+            auto_expand_desc_diff: bool - Description本文に差分がある場合アコーディオンを自動展開するなら True。
+        Returns:
+            None - 戻り値なし。
+        """
+        db_parsed_data: fws_types_chat_template.FwsDescriptionImportData = (
+            self._fws_logic_chat_template_description_import_obj.build_db_parsed_data(
+                existing_record,
+            )
+        )
+        diff_result: fws_types_chat_template.FwsDescriptionDiffResult = (
+            self._fws_logic_chat_template_description_import_obj.build_diff_result(
+                db_parsed_data,
+                parsed_data,
+            )
+        )
+        has_desc_diff: bool = self._fws_logic_chat_template_obj.has_description_differences(
+            existing_record["description"],
+            parsed_data["description"],
+        )
+        diff_fields: set[str] = {
+            item["field_key"]
+            for item in diff_result["basic_items"]
+            if item["field_key"] and item["status"] != "一致"
+        }
+        self._fws_view_chat_template_obj.set_basic_field_highlights(diff_fields)
+
+        if has_desc_diff:
+            self._fws_view_chat_template_obj.set_description_diff_mode(
+                existing_record["description"],
+                parsed_data["description"],
+                auto_expand=auto_expand_desc_diff,
+            )
+        else:
+            self._fws_view_chat_template_obj.set_description_diff_mode(None)
+
+        if diff_result["has_differences"]:
+            self._fws_view_chat_template_obj.wgt_parsed_tree.set_diff_data(diff_result)
+        else:
+            self._fws_view_chat_template_obj.wgt_parsed_tree.set_normal_data(parsed_data)
+
+        ticket_no: str = existing_record["ticket_number"]
+        if diff_result["has_differences"] and has_desc_diff:
+            status_message: str = (
+                f"{prefix}（DBと解析項目・Descriptionに差分あり / 未保存 / チケット番号: {ticket_no}）"
+            )
+        elif diff_result["has_differences"]:
+            status_message = (
+                f"{prefix}（DBと解析項目に差分あり / 未保存 / チケット番号: {ticket_no}）"
+            )
+        elif has_desc_diff:
+            status_message = (
+                f"{prefix}（DBとDescriptionに差分あり / 未保存 / チケット番号: {ticket_no}）"
+            )
+        else:
+            status_message = f"{prefix}（DBと一致 / チケット番号: {ticket_no}）"
+        self._fws_view_chat_template_obj.set_status_message(
+            status_message,
+            fws_gui_wgt_status_bar.FwsStatusLevelEnum.INFO,
+        )
+    #endregion
+#endregion
+<<<FWS_FILE_END path="views/event/fws_event_chat_template.py" >>>
+<<<FWS_FILE_BEGIN path="views/event/fws_event_chat_template_description_import.py" sha256="fbcfc4fedeb58198da7ab20211e581c2b826bf323faaad7c5c9b179918b1369a" eof_nl="1" >>>
+"""
+Summary:
+    チャットテンプレートアプリのDescription取込子画面イベント制御モジュール。
+Description:
+    1ペイン構成のDescription取込子画面Viewの生成・イベントバインド・モーダル待機、
+    取込ボタン押下時のテキスト解析・チケット番号必須入力補完・メイン画面へのコールバック連携、
+    およびウィンドウ終了イベントを管理します。
+ScreenName:
+    Description取込画面
+Attachment:
+    なし
+Version:
+    0.9.0.0
+"""
+
+#region imports
+from collections.abc import Callable
+import tkinter as tk
+
+from fws_lib.general import fws_exception
+from fws_lib.gui.utils import fws_gui_util_dialog
+from fws_lib.gui.widgets import fws_gui_wgt_status_bar
+
+from fws_apps.tkinter.fws_chat_template_v2.constant import fws_types_chat_template
+from fws_apps.tkinter.fws_chat_template_v2.views.logic import fws_logic_chat_template_description_import
+from fws_apps.tkinter.fws_chat_template_v2.views.view import fws_view_chat_template_description_import
+#endregion
+
+#region classes
+class FwsEventChatTemplateDescriptionImport:
+    """
+    Summary:
+        Description取込子画面のイベント制御クラス。
+    Description:
+        FwsViewChatTemplateDescriptionImport をモーダル子画面として起動し、
+        取込ボタン押下時に生テキストを解析して DB 書込を一切行わず
+        解析結果をコールバック経由でメイン画面へ渡し子画面を閉じます。
+    Example:
+        fws_event_chat_template_description_import_obj = FwsEventChatTemplateDescriptionImport(
+            root,
+            on_imported_callback,
+        )
+        # -> <FwsEventChatTemplateDescriptionImport object>
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        parent_view: tk.Misc,
+        on_imported: Callable[[fws_types_chat_template.FwsDescriptionImportData], None],
+    ) -> None:
+        """
+        Summary:
+            Description取込子画面ViewとLogicを生成し、UI構築・イベント登録・初期フォーカスを行います。
+        Description:
+            モーダル待機（wait_window）は open_dialog へ分離し、コンストラクタでは
+            必須コールバックの保持と子画面の準備のみを完了させます。
+        Args:
+            parent_view: tk.Misc - 親ウィンドウオブジェクト。
+            on_imported: Callable[[fws_types_chat_template.FwsDescriptionImportData], None] - 取込確定時に解析結果を渡すコールバック。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_event_chat_template_description_import_obj = FwsEventChatTemplateDescriptionImport(
+                root,
+                on_imported_callback,
+            )
+            # -> <FwsEventChatTemplateDescriptionImport object>
+        """
+        self._on_imported: Callable[[fws_types_chat_template.FwsDescriptionImportData], None] = (
+            on_imported
+        )
+        """Callable[[fws_types_chat_template.FwsDescriptionImportData], None] - 取込確定時のメイン画面連携コールバック"""
+        self._fws_view_chat_template_description_import_obj: (
+            fws_view_chat_template_description_import.FwsViewChatTemplateDescriptionImport
+        ) = fws_view_chat_template_description_import.FwsViewChatTemplateDescriptionImport(parent_view)
+        """fws_view_chat_template_description_import.FwsViewChatTemplateDescriptionImport - Description取込子画面View"""
+        self._fws_logic_chat_template_description_import_obj: (
+            fws_logic_chat_template_description_import.FwsLogicChatTemplateDescriptionImport
+        ) = fws_logic_chat_template_description_import.FwsLogicChatTemplateDescriptionImport()
+        """fws_logic_chat_template_description_import.FwsLogicChatTemplateDescriptionImport - Description取込Logic"""
+        self._fws_view_chat_template_description_import_obj.build_ui()
+        self._bind_events()
+        self._fws_view_chat_template_description_import_obj.txt_description.focus_set()
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            Description取込子画面のイベントをバインドします。
+        Description:
+            取込ボタン押下およびウィンドウ閉じるボタン押下のイベントハンドラを登録します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._fws_view_chat_template_description_import_obj.btn_import.configure(
+            command=self.btn_import_click,
+        )
+        self._fws_view_chat_template_description_import_obj.protocol(
+            "WM_DELETE_WINDOW",
+            self.win_description_import_close,
+        )
+    #endregion
+
+    #region Public Methods
+    def open_dialog(self) -> None:
+        """
+        Summary:
+            子画面が閉じられるまでモーダル待機します。
+        Description:
+            wait_window でユーザー操作完了まで待機します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_event_chat_template_description_import_obj.open_dialog()
+            # -> None（子画面が閉じられるまでモーダル待機）
+        """
+        self._fws_view_chat_template_description_import_obj.wait_window(
+            self._fws_view_chat_template_description_import_obj,
+        )
+
+    def btn_import_click(self) -> None:
+        """
+        Summary:
+            取込ボタン押下時のテキスト解析およびメイン画面連携処理を行います。
+        Description:
+            生テキストを解析し、チケット番号が空の場合は必須入力ダイアログで補完します。
+            DBへの書込は一切行わず、解析結果をコールバックへ渡して子画面を閉じます。
+            入力キャンセル時は子画面を閉じずINFOステータスを表示して中断します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            取込ボタンクリック - 生テキストが解析されてメイン画面へ連携され、子画面が閉じる。
+        """
+        raw_text: str = self._fws_view_chat_template_description_import_obj.get_description_text()
+        try:
+            parsed_data: fws_types_chat_template.FwsDescriptionImportData = (
+                self._fws_logic_chat_template_description_import_obj.import_description(raw_text)
+            )
+            ticket_number: str = parsed_data["ticket_number"].strip()
+            if not ticket_number:
+                entered_ticket_number: str | None = fws_gui_util_dialog.ask_string(
+                    "チケット番号入力",
+                    "Descriptionからチケット番号を取得できませんでした。\nチケット番号を入力してください。",
+                    allow_empty=False,
+                    empty_message="チケット番号を入力してください。",
+                    parent=self._fws_view_chat_template_description_import_obj,
+                )
+                # 入力ダイアログ側の grab_set 解除で失われる親モーダルロックとフォーカスを復帰する
+                self._fws_view_chat_template_description_import_obj.grab_set()
+                self._fws_view_chat_template_description_import_obj.focus_force()
+                if entered_ticket_number is None:
+                    self._fws_view_chat_template_description_import_obj.set_status_message(
+                        "チケット番号の入力をキャンセルしました。",
+                        fws_gui_wgt_status_bar.FwsStatusLevelEnum.INFO,
+                    )
+                    return
+                parsed_data["ticket_number"] = entered_ticket_number
+
+            self._on_imported(parsed_data)
+            self._fws_view_chat_template_description_import_obj.destroy()
+        except fws_exception.FwsValidationError as err:
+            self._fws_view_chat_template_description_import_obj.set_status_message(
+                str(err),
+                fws_gui_wgt_status_bar.FwsStatusLevelEnum.WARNING,
+            )
+        except Exception as err:
+            self._fws_view_chat_template_description_import_obj.set_status_message(
+                str(err),
+                fws_gui_wgt_status_bar.FwsStatusLevelEnum.ERROR,
+            )
+            fws_gui_util_dialog.show_error(
+                "取込エラー",
+                str(err),
+                parent=self._fws_view_chat_template_description_import_obj,
+            )
+
+    def win_description_import_close(self) -> None:
+        """
+        Summary:
+            Description取込子画面を閉じて操作を終了します。
+        Description:
+            子画面ウィンドウを破棄します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ウィンドウの閉じるボタンクリック - 子画面が閉じる。
+        """
+        self._fws_view_chat_template_description_import_obj.destroy()
+    #endregion
+#endregion
+<<<FWS_FILE_END path="views/event/fws_event_chat_template_description_import.py" >>>
+<<<FWS_FILE_BEGIN path="views/logic/fws_logic_chat_template.py" sha256="6fc98ba1b85fd3702439ed4cf8b4d78d1ed9e4b42629f2a61b4ab1871b392931" eof_nl="1" >>>
+"""
+Summary:
+    チャットテンプレートアプリのメイン画面Logicモジュール。
+Description:
+    Event層とBusiness層の間でチケット保存・読込・候補絞り込み処理を中継し、
+    Description取込結果やDB読込レコードを画面表示用フォームデータへ変換します。
+Attachment:
+    なし
+Version:
+    0.9.0.0
+"""
+
+#region imports
+from fws_apps.tkinter.fws_chat_template_v2.businesses.business import (
+    fws_business_chat_template_ticket,
+)
+from fws_apps.tkinter.fws_chat_template_v2.constant import fws_types_chat_template
+#endregion
+
+#region classes
+class FwsLogicChatTemplate:
+    """
+    Summary:
+        メイン画面の表示データ変換およびBusiness層呼び出しを仲介するLogicクラス。
+    Description:
+        View依存を持たず、チケット保存・読込の委譲と5項目フォームデータの変換を行います。
+    Example:
+        fws_logic_chat_template_obj = FwsLogicChatTemplate()
+        # -> <FwsLogicChatTemplate object>
+    """
+
+    #region Constructor
+    def __init__(self) -> None:
+        """
+        Summary:
+            メイン画面Logicを初期化します。
+        Description:
+            内部で利用するチケット業務ロジックインスタンスを生成して保持します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_logic_chat_template_obj = FwsLogicChatTemplate()
+            # -> <FwsLogicChatTemplate object>
+        """
+        self._fws_business_chat_template_ticket_obj: (
+            fws_business_chat_template_ticket.FwsBusinessChatTemplateTicket
+        ) = fws_business_chat_template_ticket.FwsBusinessChatTemplateTicket()
+        """fws_business_chat_template_ticket.FwsBusinessChatTemplateTicket - チケット業務ロジック"""
+    #endregion
+
+    #region Public Methods
+    def save_ticket(
+        self,
+        form_data: fws_types_chat_template.FwsTicketFormData,
+    ) -> fws_types_chat_template.FwsTicketRecord:
+        """
+        Summary:
+            チケット入力データをBusiness層へ渡して保存します。
+        Description:
+            チケット業務ロジックの save_ticket を呼び出して結果を返却します。
+        Args:
+            form_data: fws_types_chat_template.FwsTicketFormData - 画面の5項目入力データ。
+        Returns:
+            fws_types_chat_template.FwsTicketRecord - 保存後のチケットレコード。
+        Example:
+            saved_record = fws_logic_chat_template_obj.save_ticket(form_data)
+            # -> <FwsTicketRecord dict>
+        """
+        return self._fws_business_chat_template_ticket_obj.save_ticket(form_data)
+
+    def load_ticket(
+        self,
+        ticket_number: str,
+    ) -> fws_types_chat_template.FwsTicketRecord | None:
+        """
+        Summary:
+            チケット番号を指定してBusiness層からチケットを読み込みます。
+        Description:
+            チケット業務ロジックの load_ticket を呼び出して結果を返却します。
+        Args:
+            ticket_number: str - 読込対象のチケット番号。
+        Returns:
+            fws_types_chat_template.FwsTicketRecord | None - 読込結果レコード。未登録時は None。
+        Example:
+            loaded_record = fws_logic_chat_template_obj.load_ticket("TKT-20260101-00001")
+            # -> <FwsTicketRecord dict or None>
+        """
+        return self._fws_business_chat_template_ticket_obj.load_ticket(ticket_number)
+
+    def get_ticket_candidates(
+        self,
+        ticket_number: str = "",
+        urgency: str = "",
+        prefecture: str = "",
+        building_name: str = "",
+    ) -> fws_types_chat_template.FwsTicketCandidates:
+        """
+        Summary:
+            基本情報4項目の条件でBusiness層からチケット候補一覧を取得します。
+        Description:
+            チケット業務ロジックの get_ticket_candidates へ処理を委譲します。
+        Args:
+            ticket_number: str - 絞り込み対象のチケット番号。既定値は空文字。
+            urgency: str - 絞り込み対象の緊急度。既定値は空文字。
+            prefecture: str - 絞り込み対象の県域。既定値は空文字。
+            building_name: str - 絞り込み対象のビル名。既定値は空文字。
+        Returns:
+            fws_types_chat_template.FwsTicketCandidates - 4項目の候補一覧辞書。
+        Example:
+            candidates = fws_logic_chat_template_obj.get_ticket_candidates(prefecture="東京")
+            # -> <FwsTicketCandidates dict>
+        """
+        return self._fws_business_chat_template_ticket_obj.get_ticket_candidates(
+            ticket_number=ticket_number,
+            urgency=urgency,
+            prefecture=prefecture,
+            building_name=building_name,
+        )
+
+    def extract_ticket_form_data(
+        self,
+        parsed_data: fws_types_chat_template.FwsDescriptionImportData,
+    ) -> fws_types_chat_template.FwsTicketFormData:
+        """
+        Summary:
+            Description取込結果からメイン画面表示用の5項目を抽出します。
+        Description:
+            ticket_number、urgency、prefecture、building_name、description を抜き出して
+            FwsTicketFormData 辞書として返却します。
+        Args:
+            parsed_data: fws_types_chat_template.FwsDescriptionImportData - Description取込・分割結果。
+        Returns:
+            fws_types_chat_template.FwsTicketFormData - メイン画面反映用5項目データ。
+        Example:
+            form_data = fws_logic_chat_template_obj.extract_ticket_form_data(parsed_data)
+            # -> <FwsTicketFormData dict>
+        """
+        return {
+            "ticket_number": parsed_data["ticket_number"],
+            "urgency": parsed_data["urgency"],
+            "prefecture": parsed_data["prefecture"],
+            "building_name": parsed_data["building_name"],
+            "description": parsed_data["description"],
+        }
+
+    def record_to_form_data(
+        self,
+        ticket_record: fws_types_chat_template.FwsTicketRecord,
+    ) -> fws_types_chat_template.FwsTicketFormData:
+        """
+        Summary:
+            DBから読み込んだチケットレコードを画面表示用の5項目へ変換します。
+        Description:
+            FwsTicketRecord から画面表示項目のみを取り出して FwsTicketFormData 辞書として返却します。
+        Args:
+            ticket_record: fws_types_chat_template.FwsTicketRecord - 読込済みチケットレコード。
+        Returns:
+            fws_types_chat_template.FwsTicketFormData - メイン画面反映用5項目データ。
+        Example:
+            form_data = fws_logic_chat_template_obj.record_to_form_data(ticket_record)
+            # -> <FwsTicketFormData dict>
+        """
+        return {
+            "ticket_number": ticket_record["ticket_number"],
+            "urgency": ticket_record["urgency"],
+            "prefecture": ticket_record["prefecture"],
+            "building_name": ticket_record["building_name"],
+            "description": ticket_record["description"],
+        }
+
+    def has_description_differences(
+        self,
+        left_description: str,
+        right_description: str,
+    ) -> bool:
+        """
+        Summary:
+            2つのDescription文字列の間に差分があるか判定します。
+        Description:
+            改行コード（CRLF/CR→LF）のみ正規化し、前後空白や改行をトリムせずに比較します。
+        Args:
+            left_description: str - 比較元のDescription文字列。
+            right_description: str - 比較先のDescription文字列。
+        Returns:
+            bool - 差分があれば True、完全一致すれば False。
+        Example:
+            has_diff = fws_logic_chat_template_obj.has_description_differences("a\r\nb", "a\nb")
+            print(has_diff)
+            # -> False
+        """
+        normalized_left: str = left_description.replace("\r\n", "\n").replace("\r", "\n")
+        normalized_right: str = right_description.replace("\r\n", "\n").replace("\r", "\n")
+        return normalized_left != normalized_right
+    #endregion
+#endregion
+<<<FWS_FILE_END path="views/logic/fws_logic_chat_template.py" >>>
+<<<FWS_FILE_BEGIN path="views/logic/fws_logic_chat_template_description_import.py" sha256="b4f094ecb757fb95029552621c22a3ddf1e8d7adb379220cfb1c84b7e7c9cedb" eof_nl="1" >>>
+"""
+Summary:
+    チャットテンプレートアプリのDescription取込画面Logicモジュール。
+Description:
+    Business層を呼び出してDescriptionテキストを解析し、構造化データおよび
+    DB保存内容との項目単位差分比較結果を生成します。
+    View / tkinter には依存しません。
+Attachment:
+    なし
+Version:
+    0.9.0.0
+"""
+
+#region imports
+from fws_lib.general import fws_exception
+
+from fws_apps.tkinter.fws_chat_template_v2.businesses.business import (
+    fws_business_chat_template_description_import,
+)
+from fws_apps.tkinter.fws_chat_template_v2.constant import fws_types_chat_template
+#endregion
+
+#region classes
+class FwsLogicChatTemplateDescriptionImport:
+    """
+    Summary:
+        Description取込処理を担うLogicクラス。
+    Description:
+        Business層への解析委譲と、DB保存レコードとの解析項目差分比較データの構築を行います。
+    Example:
+        fws_logic_chat_template_description_import_obj = FwsLogicChatTemplateDescriptionImport()
+        # -> <FwsLogicChatTemplateDescriptionImport object>
+    """
+
+    #region Constructor
+    def __init__(self) -> None:
+        """
+        Summary:
+            Description取込Logicクラスを初期化し、Business層を生成します。
+        Description:
+            FwsBusinessChatTemplateDescriptionImport を内部で直接生成して保持します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_logic_chat_template_description_import_obj = FwsLogicChatTemplateDescriptionImport()
+            # -> <FwsLogicChatTemplateDescriptionImport object>
+        """
+        self._fws_business_chat_template_description_import_obj: (
+            fws_business_chat_template_description_import.FwsBusinessChatTemplateDescriptionImport
+        ) = fws_business_chat_template_description_import.FwsBusinessChatTemplateDescriptionImport()
+        """fws_business_chat_template_description_import.FwsBusinessChatTemplateDescriptionImport - Description解析Business"""
+    #endregion
+
+    #region Public Methods
+    def import_description(
+        self,
+        raw_text: str,
+    ) -> fws_types_chat_template.FwsDescriptionImportData:
+        """
+        Summary:
+            生のDescriptionテキストを解析して構造化データを返却します。
+        Description:
+            Business層の parse_description へ処理を委譲します。
+        Args:
+            raw_text: str - 取込画面から入力された複数行テキスト。
+        Returns:
+            fws_types_chat_template.FwsDescriptionImportData - 解析済みの取込結果データ。
+        Example:
+            parsed_data = fws_logic_chat_template_description_import_obj.import_description(raw_text)
+            print(parsed_data["ticket_number"])
+            # -> TKT-20260101-00001
+        """
+        return self._fws_business_chat_template_description_import_obj.parse_description(raw_text)
+
+    def build_db_parsed_data(
+        self,
+        db_record: fws_types_chat_template.FwsTicketRecord,
+    ) -> fws_types_chat_template.FwsDescriptionImportData:
+        """
+        Summary:
+            DB保存済みチケットレコードから比較元となる解析構造データを構築します。
+        Description:
+            db_record["description"] の再解析を試み、マーカー欠損等の FwsValidationError が
+            発生した場合は機器・予備品・工程を空構造へフォールバックします。
+            基本4項目と description 原文は常に DB 実保存値（db_record の値）を優先して上書きします。
+        Args:
+            db_record: fws_types_chat_template.FwsTicketRecord - DB保存済みのチケットレコード。
+        Returns:
+            fws_types_chat_template.FwsDescriptionImportData - 比較元の構造化データ。
+        Example:
+            db_parsed_data = fws_logic_chat_template_description_import_obj.build_db_parsed_data(
+                db_record,
+            )
+            # -> <FwsDescriptionImportData dict>
+        """
+        try:
+            db_parsed_data: fws_types_chat_template.FwsDescriptionImportData = (
+                self.import_description(db_record["description"])
+            )
+        except fws_exception.FwsValidationError:
+            # 手動編集で開始/EOFマーカーが欠損したDBデータでも比較処理を継続するため空構造へ落とす
+            db_parsed_data = {
+                "ticket_number": "",
+                "urgency": "",
+                "description": "",
+                "prefecture": "",
+                "building_name": "",
+                "devices": [],
+                "spare": "",
+                "work_title": "",
+                "steps": [],
+            }
+
+        # description 内の旧表記より DB 上に保存されている手修正済みの実値を優先する
+        db_parsed_data["ticket_number"] = db_record["ticket_number"]
+        db_parsed_data["urgency"] = db_record["urgency"]
+        db_parsed_data["prefecture"] = db_record["prefecture"]
+        db_parsed_data["building_name"] = db_record["building_name"]
+        db_parsed_data["description"] = db_record["description"]
+        return db_parsed_data
+
+    def build_diff_result(
+        self,
+        db_data: fws_types_chat_template.FwsDescriptionImportData,
+        new_data: fws_types_chat_template.FwsDescriptionImportData,
+    ) -> fws_types_chat_template.FwsDescriptionDiffResult:
+        """
+        Summary:
+            DB保存データと今回解析データの4カテゴリ項目単位差分比較結果を生成します。
+        Description:
+            基本情報4項目（主キーのチケット番号は除外）・機器一覧（ホスト名突合＋パーツS/Nラベル突合）・予備品行・
+            工程一覧（親番号・子番号突合）を比較し、各項目・親ノード・全体の判定ステータスを構築します。
+        Args:
+            db_data: fws_types_chat_template.FwsDescriptionImportData - DB保存側の解析構造データ。
+            new_data: fws_types_chat_template.FwsDescriptionImportData - 今回解析側の構造データ。
+        Returns:
+            fws_types_chat_template.FwsDescriptionDiffResult - 4カテゴリ全体の差分比較結果。
+        Example:
+            diff_result = fws_logic_chat_template_description_import_obj.build_diff_result(
+                db_data,
+                new_data,
+            )
+            # -> <FwsDescriptionDiffResult dict>
+        """
+        basic_items: list[fws_types_chat_template.FwsDescriptionDiffItem] = (
+            self._build_basic_diff_items(db_data, new_data)
+        )
+        basic_status: str = self._summarize_statuses([item["status"] for item in basic_items])
+
+        devices: list[fws_types_chat_template.FwsDescriptionDiffDevice] = (
+            self._build_device_diff_list(db_data["devices"], new_data["devices"])
+        )
+        devices_status: str = self._summarize_statuses([device["status"] for device in devices])
+
+        spare_items: list[fws_types_chat_template.FwsDescriptionDiffItem] = (
+            self._build_spare_diff_items(db_data["spare"], new_data["spare"])
+        )
+        spare_status: str = self._summarize_statuses([item["status"] for item in spare_items])
+
+        steps: list[fws_types_chat_template.FwsDescriptionDiffStep] = (
+            self._build_step_diff_list(db_data["steps"], new_data["steps"])
+        )
+        steps_status: str = self._summarize_statuses([step["row_status"] for step in steps])
+
+        has_differences: bool = "相違あり" in (
+            basic_status,
+            devices_status,
+            spare_status,
+            steps_status,
+        )
+        return {
+            "has_differences": has_differences,
+            "basic_status": basic_status,
+            "basic_items": basic_items,
+            "devices_status": devices_status,
+            "devices": devices,
+            "spare_status": spare_status,
+            "spare_items": spare_items,
+            "steps_status": steps_status,
+            "steps": steps,
+        }
+    #endregion
+
+    #region Private Methods
+    def _summarize_statuses(self, statuses: list[str]) -> str:
+        """
+        Summary:
+            配下ステータス一覧から親カテゴリ・親ノードの集約ステータスを返します。
+        Args:
+            statuses: list[str] - 判定対象のステータス文字列リスト。
+        Returns:
+            str - 「一致」以外が1件でもあれば「相違あり」、すべて一致なら「一致」。
+        """
+        return "相違あり" if any(status != "一致" for status in statuses) else "一致"
+
+    def _compare_pair_status(self, db_value: str, new_value: str) -> str:
+        """
+        Summary:
+            2つの値を前後空白トリムして比較し、一致または変更を返します。
+        Args:
+            db_value: str - DB保存側の文字列値。
+            new_value: str - 今回解析側の文字列値。
+        Returns:
+            str - 一致時は「一致」、相違時は「変更」。
+        """
+        return "一致" if db_value.strip() == new_value.strip() else "変更"
+
+    def _build_basic_diff_items(
+        self,
+        db_data: fws_types_chat_template.FwsDescriptionImportData,
+        new_data: fws_types_chat_template.FwsDescriptionImportData,
+    ) -> list[fws_types_chat_template.FwsDescriptionDiffItem]:
+        """
+        Summary:
+            基本情報4項目（緊急度・県域・ビル名・対応内容）の固定順差分リストを生成します。
+        Args:
+            db_data: fws_types_chat_template.FwsDescriptionImportData - DB保存側の解析構造データ。
+            new_data: fws_types_chat_template.FwsDescriptionImportData - 今回解析側の構造データ。
+        Returns:
+            list[fws_types_chat_template.FwsDescriptionDiffItem] - 基本情報4項目の差分リスト。
+        """
+        # 主キーである ticket_number はロック比較対象外のため除外する
+        specs: tuple[tuple[str, str, str, str], ...] = (
+            ("urgency", "緊急度", db_data["urgency"], new_data["urgency"]),
+            ("prefecture", "県域", db_data["prefecture"], new_data["prefecture"]),
+            ("building_name", "ビル名", db_data["building_name"], new_data["building_name"]),
+            ("", "対応内容", db_data["work_title"], new_data["work_title"]),
+        )
+        return [
+            {
+                "field_key": field_key,
+                "label": label,
+                "db_value": db_value,
+                "new_value": new_value,
+                "status": self._compare_pair_status(db_value, new_value),
+            }
+            for field_key, label, db_value, new_value in specs
+        ]
+
+    def _build_device_diff_list(
+        self,
+        db_devices: list[fws_types_chat_template.FwsDescriptionDevice],
+        new_devices: list[fws_types_chat_template.FwsDescriptionDevice],
+    ) -> list[fws_types_chat_template.FwsDescriptionDiffDevice]:
+        """
+        Summary:
+            ホスト名突合で機器一覧をペアリングし、機器単位の差分リストを生成します。
+        Args:
+            db_devices: list[fws_types_chat_template.FwsDescriptionDevice] - DB保存側の機器リスト。
+            new_devices: list[fws_types_chat_template.FwsDescriptionDevice] - 今回解析側の機器リスト。
+        Returns:
+            list[fws_types_chat_template.FwsDescriptionDiffDevice] - 機器単位の差分リスト。
+        """
+        used_db_indices: set[int] = set()
+        results: list[fws_types_chat_template.FwsDescriptionDiffDevice] = []
+
+        for new_dev in new_devices:
+            new_host: str = new_dev["host_name"].strip()
+            matched_idx: int | None = None
+            for db_idx, db_dev in enumerate(db_devices):
+                if db_idx in used_db_indices:
+                    continue
+                if db_dev["host_name"].strip() == new_host:
+                    matched_idx = db_idx
+                    break
+
+            if matched_idx is not None:
+                used_db_indices.add(matched_idx)
+                results.append(self._build_paired_device_diff(db_devices[matched_idx], new_dev))
+            else:
+                results.append(self._build_single_side_device_diff(new_dev, is_added=True))
+
+        for db_idx, db_dev in enumerate(db_devices):
+            if db_idx not in used_db_indices:
+                results.append(self._build_single_side_device_diff(db_dev, is_added=False))
+
+        return results
+
+    def _format_device_header(self, device_no: str, host_name: str) -> str:
+        """
+        Summary:
+            機器親ノードの表示見出し文字列を生成します。
+        Args:
+            device_no: str - 機器番号。
+            host_name: str - ホスト名。
+        Returns:
+            str - 表示見出し文字列。
+        """
+        host_label: str = host_name or "(ホスト名なし)"
+        return f"{device_no} {host_label}" if device_no else host_label
+
+    def _build_paired_device_diff(
+        self,
+        db_dev: fws_types_chat_template.FwsDescriptionDevice,
+        new_dev: fws_types_chat_template.FwsDescriptionDevice,
+    ) -> fws_types_chat_template.FwsDescriptionDiffDevice:
+        """
+        Summary:
+            ペアリング済み機器1台分の属性およびパーツS/N差分を生成します。
+        Args:
+            db_dev: fws_types_chat_template.FwsDescriptionDevice - DB保存側の機器データ。
+            new_dev: fws_types_chat_template.FwsDescriptionDevice - 今回解析側の機器データ。
+        Returns:
+            fws_types_chat_template.FwsDescriptionDiffDevice - 機器差分データ。
+        """
+        attr_specs: tuple[tuple[str, str, str, str], ...] = (
+            ("", "ホスト名", db_dev["host_name"], new_dev["host_name"]),
+            ("", "ラック番号", db_dev["rack_name"], new_dev["rack_name"]),
+            ("", "機器種別", db_dev["device_type"], new_dev["device_type"]),
+            ("", "機器名", db_dev["model_name"], new_dev["model_name"]),
+            ("", "本体S/N", db_dev["serial_number"], new_dev["serial_number"]),
+        )
+        attributes: list[fws_types_chat_template.FwsDescriptionDiffItem] = [
+            {
+                "field_key": field_key,
+                "label": label,
+                "db_value": db_value,
+                "new_value": new_value,
+                "status": self._compare_pair_status(db_value, new_value),
+            }
+            for field_key, label, db_value, new_value in attr_specs
+        ]
+        part_serials: list[fws_types_chat_template.FwsDescriptionDiffItem] = (
+            self._build_part_serial_diff_items(db_dev["part_serials"], new_dev["part_serials"])
+        )
+        parts_status: str = self._summarize_statuses([item["status"] for item in part_serials])
+        all_statuses: list[str] = [item["status"] for item in attributes] + [
+            item["status"] for item in part_serials
+        ]
+        return {
+            "device_no": new_dev["device_no"],
+            "header_label": self._format_device_header(new_dev["device_no"], new_dev["host_name"]),
+            "status": self._summarize_statuses(all_statuses),
+            "attributes": attributes,
+            "parts_status": parts_status,
+            "part_serials": part_serials,
+        }
+
+    def _build_single_side_device_diff(
+        self,
+        device: fws_types_chat_template.FwsDescriptionDevice,
+        is_added: bool,
+    ) -> fws_types_chat_template.FwsDescriptionDiffDevice:
+        """
+        Summary:
+            片側のみに存在する機器（追加または削除）の差分データを生成します。
+        Args:
+            device: fws_types_chat_template.FwsDescriptionDevice - 対象機器データ。
+            is_added: bool - 今回解析側のみなら True（追加）、DB側のみなら False（削除）。
+        Returns:
+            fws_types_chat_template.FwsDescriptionDiffDevice - 機器差分データ。
+        """
+        row_status: str = "追加" if is_added else "削除"
+        attr_specs: tuple[tuple[str, str, str], ...] = (
+            ("", "ホスト名", device["host_name"]),
+            ("", "ラック番号", device["rack_name"]),
+            ("", "機器種別", device["device_type"]),
+            ("", "機器名", device["model_name"]),
+            ("", "本体S/N", device["serial_number"]),
+        )
+        attributes: list[fws_types_chat_template.FwsDescriptionDiffItem] = [
+            {
+                "field_key": field_key,
+                "label": label,
+                "db_value": "" if is_added else value,
+                "new_value": value if is_added else "",
+                "status": row_status,
+            }
+            for field_key, label, value in attr_specs
+        ]
+        part_serials: list[fws_types_chat_template.FwsDescriptionDiffItem] = [
+            {
+                "field_key": "",
+                "label": part["label"] or "パーツ",
+                "db_value": "" if is_added else part["serial_number"],
+                "new_value": part["serial_number"] if is_added else "",
+                "status": row_status,
+            }
+            for part in device["part_serials"]
+        ]
+        parts_status: str = self._summarize_statuses([item["status"] for item in part_serials])
+        return {
+            "device_no": device["device_no"],
+            "header_label": self._format_device_header(device["device_no"], device["host_name"]),
+            "status": row_status,
+            "attributes": attributes,
+            "parts_status": parts_status,
+            "part_serials": part_serials,
+        }
+
+    def _build_part_serial_diff_items(
+        self,
+        db_parts: list[fws_types_chat_template.FwsDescriptionPartSerial],
+        new_parts: list[fws_types_chat_template.FwsDescriptionPartSerial],
+    ) -> list[fws_types_chat_template.FwsDescriptionDiffItem]:
+        """
+        Summary:
+            ラベル一致でパーツS/Nをペアリングし、差分項目リストを生成します。
+        Args:
+            db_parts: list[fws_types_chat_template.FwsDescriptionPartSerial] - DB保存側パーツS/N。
+            new_parts: list[fws_types_chat_template.FwsDescriptionPartSerial] - 今回解析側パーツS/N。
+        Returns:
+            list[fws_types_chat_template.FwsDescriptionDiffItem] - パーツS/Nの差分リスト。
+        """
+        used_db_indices: set[int] = set()
+        results: list[fws_types_chat_template.FwsDescriptionDiffItem] = []
+
+        for new_part in new_parts:
+            new_label: str = new_part["label"].strip()
+            matched_idx: int | None = None
+            for db_idx, db_part in enumerate(db_parts):
+                if db_idx in used_db_indices:
+                    continue
+                if db_part["label"].strip() == new_label:
+                    matched_idx = db_idx
+                    break
+
+            display_label: str = new_part["label"] or "パーツ"
+            if matched_idx is not None:
+                used_db_indices.add(matched_idx)
+                db_serial: str = db_parts[matched_idx]["serial_number"]
+                new_serial: str = new_part["serial_number"]
+                results.append(
+                    {
+                        "field_key": "",
+                        "label": display_label,
+                        "db_value": db_serial,
+                        "new_value": new_serial,
+                        "status": self._compare_pair_status(db_serial, new_serial),
+                    }
+                )
+            else:
+                results.append(
+                    {
+                        "field_key": "",
+                        "label": display_label,
+                        "db_value": "",
+                        "new_value": new_part["serial_number"],
+                        "status": "追加",
+                    }
+                )
+
+        for db_idx, db_part in enumerate(db_parts):
+            if db_idx not in used_db_indices:
+                results.append(
+                    {
+                        "field_key": "",
+                        "label": db_part["label"] or "パーツ",
+                        "db_value": db_part["serial_number"],
+                        "new_value": "",
+                        "status": "削除",
+                    }
+                )
+
+        return results
+
+    def _build_spare_diff_items(
+        self,
+        db_spare: str,
+        new_spare: str,
+    ) -> list[fws_types_chat_template.FwsDescriptionDiffItem]:
+        """
+        Summary:
+            予備品テキストを1始まり行番号で比較し、差分項目リストを生成します。
+        Args:
+            db_spare: str - DB保存側の予備品文字列。
+            new_spare: str - 今回解析側の予備品文字列。
+        Returns:
+            list[fws_types_chat_template.FwsDescriptionDiffItem] - 予備品行の差分リスト。
+        """
+        db_lines: list[str] = db_spare.splitlines()
+        new_lines: list[str] = new_spare.splitlines()
+        max_len: int = max(len(db_lines), len(new_lines))
+        results: list[fws_types_chat_template.FwsDescriptionDiffItem] = []
+
+        for idx in range(max_len):
+            has_db: bool = idx < len(db_lines)
+            has_new: bool = idx < len(new_lines)
+            db_line: str = db_lines[idx] if has_db else ""
+            new_line: str = new_lines[idx] if has_new else ""
+            if has_db and has_new:
+                status: str = self._compare_pair_status(db_line, new_line)
+            elif has_new:
+                status = "追加"
+            else:
+                status = "削除"
+            results.append(
+                {
+                    "field_key": "",
+                    "label": str(idx + 1),
+                    "db_value": db_line,
+                    "new_value": new_line,
+                    "status": status,
+                }
+            )
+        return results
+
+    def _build_step_diff_list(
+        self,
+        db_steps: list[fws_types_chat_template.FwsDescriptionStep],
+        new_steps: list[fws_types_chat_template.FwsDescriptionStep],
+    ) -> list[fws_types_chat_template.FwsDescriptionDiffStep]:
+        """
+        Summary:
+            親工程番号・子工程番号で突合し、工程一覧の差分リストを生成します。
+        Args:
+            db_steps: list[fws_types_chat_template.FwsDescriptionStep] - DB保存側の工程リスト。
+            new_steps: list[fws_types_chat_template.FwsDescriptionStep] - 今回解析側の工程リスト。
+        Returns:
+            list[fws_types_chat_template.FwsDescriptionDiffStep] - 工程一覧の差分リスト。
+        """
+        used_db_indices: set[int] = set()
+        results: list[fws_types_chat_template.FwsDescriptionDiffStep] = []
+
+        for idx, new_step in enumerate(new_steps, start=1):
+            new_step_no: str = new_step["step_no"].strip()
+            matched_idx: int | None = None
+            for db_idx, db_step in enumerate(db_steps):
+                if db_idx in used_db_indices:
+                    continue
+                if db_step["step_no"].strip() == new_step_no:
+                    matched_idx = db_idx
+                    break
+
+            step_label: str = new_step["step_no"] or str(idx)
+            if matched_idx is not None:
+                used_db_indices.add(matched_idx)
+                db_step_item: fws_types_chat_template.FwsDescriptionStep = db_steps[matched_idx]
+                step_title_diff: str = self._compare_pair_status(
+                    db_step_item["title"],
+                    new_step["title"],
+                )
+                sub_steps: list[fws_types_chat_template.FwsDescriptionDiffItem] = (
+                    self._build_sub_step_diff_items(
+                        db_step_item["sub_steps"],
+                        new_step["sub_steps"],
+                    )
+                )
+                if step_title_diff == "変更":
+                    row_status: str = "変更"
+                elif any(sub["status"] != "一致" for sub in sub_steps):
+                    row_status = "相違あり"
+                else:
+                    row_status = "一致"
+                results.append(
+                    {
+                        "step_no": step_label,
+                        "db_title": db_step_item["title"],
+                        "new_title": new_step["title"],
+                        "row_status": row_status,
+                        "sub_steps": sub_steps,
+                    }
+                )
+            else:
+                added_subs: list[fws_types_chat_template.FwsDescriptionDiffItem] = [
+                    {
+                        "field_key": "",
+                        "label": sub["sub_no"],
+                        "db_value": "",
+                        "new_value": sub["title"],
+                        "status": "追加",
+                    }
+                    for sub in new_step["sub_steps"]
+                ]
+                results.append(
+                    {
+                        "step_no": step_label,
+                        "db_title": "",
+                        "new_title": new_step["title"],
+                        "row_status": "追加",
+                        "sub_steps": added_subs,
+                    }
+                )
+
+        for db_idx, db_step in enumerate(db_steps):
+            if db_idx not in used_db_indices:
+                deleted_subs: list[fws_types_chat_template.FwsDescriptionDiffItem] = [
+                    {
+                        "field_key": "",
+                        "label": sub["sub_no"],
+                        "db_value": sub["title"],
+                        "new_value": "",
+                        "status": "削除",
+                    }
+                    for sub in db_step["sub_steps"]
+                ]
+                results.append(
+                    {
+                        "step_no": db_step["step_no"] or str(db_idx + 1),
+                        "db_title": db_step["title"],
+                        "new_title": "",
+                        "row_status": "削除",
+                        "sub_steps": deleted_subs,
+                    }
+                )
+
+        return results
+
+    def _build_sub_step_diff_items(
+        self,
+        db_sub_steps: list[fws_types_chat_template.FwsDescriptionSubStep],
+        new_sub_steps: list[fws_types_chat_template.FwsDescriptionSubStep],
+    ) -> list[fws_types_chat_template.FwsDescriptionDiffItem]:
+        """
+        Summary:
+            子工程番号一致で子工程をペアリングし、差分項目リストを生成します。
+        Args:
+            db_sub_steps: list[fws_types_chat_template.FwsDescriptionSubStep] - DB保存側の子工程リスト。
+            new_sub_steps: list[fws_types_chat_template.FwsDescriptionSubStep] - 今回解析側の子工程リスト。
+        Returns:
+            list[fws_types_chat_template.FwsDescriptionDiffItem] - 子工程の差分リスト。
+        """
+        used_db_indices: set[int] = set()
+        results: list[fws_types_chat_template.FwsDescriptionDiffItem] = []
+
+        for new_sub in new_sub_steps:
+            new_sub_no: str = new_sub["sub_no"].strip()
+            matched_idx: int | None = None
+            for db_idx, db_sub in enumerate(db_sub_steps):
+                if db_idx in used_db_indices:
+                    continue
+                if db_sub["sub_no"].strip() == new_sub_no:
+                    matched_idx = db_idx
+                    break
+
+            if matched_idx is not None:
+                used_db_indices.add(matched_idx)
+                db_title: str = db_sub_steps[matched_idx]["title"]
+                new_title: str = new_sub["title"]
+                results.append(
+                    {
+                        "field_key": "",
+                        "label": new_sub["sub_no"],
+                        "db_value": db_title,
+                        "new_value": new_title,
+                        "status": self._compare_pair_status(db_title, new_title),
+                    }
+                )
+            else:
+                results.append(
+                    {
+                        "field_key": "",
+                        "label": new_sub["sub_no"],
+                        "db_value": "",
+                        "new_value": new_sub["title"],
+                        "status": "追加",
+                    }
+                )
+
+        for db_idx, db_sub in enumerate(db_sub_steps):
+            if db_idx not in used_db_indices:
+                results.append(
+                    {
+                        "field_key": "",
+                        "label": db_sub["sub_no"],
+                        "db_value": db_sub["title"],
+                        "new_value": "",
+                        "status": "削除",
+                    }
+                )
+
+        return results
+    #endregion
+#endregion
+<<<FWS_FILE_END path="views/logic/fws_logic_chat_template_description_import.py" >>>
+<<<FWS_FILE_BEGIN path="views/view/component/fws_view_component_chat_template_parsed_tree.py" sha256="df837f8af8640ab3d749434d11de99b80e8e1b28e00240026cb24ba6d39eee2f" eof_nl="1" >>>
+"""
+Summary:
+    チャットテンプレートアプリの解析結果ツリー表示コンポーネントモジュール。
+Description:
+    ttk.Frame を継承し、読み取り専用の ttk.Treeview と縦横スクロールバーを備えた
+    解析結果ツリーコンポーネントを提供します。
+    通常表示（2列: 項目 / 値）とDB差分比較表示（4列: 項目 / DB値 / 現在値 / 判定）の
+    切替およびライト／ダーク両テーマの色分けタグ再適用に対応します。
+Attachment:
+    なし
+Version:
+    0.9.0.0
+"""
+
+#region imports
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.widgets import fws_gui_wgt_text_diff
+
+from fws_apps.tkinter.fws_chat_template_v2.constant import fws_types_chat_template
+#endregion
+
+#region classes
+class FwsViewComponentChatTemplateParsedTree(ttk.Frame):
+    """
+    Summary:
+        解析結果およびDB差分比較結果を読み取り専用で表示するツリーコンポーネント。
+    Description:
+        通常時はメイン画面上部4項目と重複する基本情報を省略した2列構成、
+        差分比較時は変更前のDB値を確認できるよう基本情報カテゴリを先頭に含めた
+        4列構成（4色タグ付き）で階層表示します。
+    Example:
+        fws_view_component_chat_template_parsed_tree_obj = FwsViewComponentChatTemplateParsedTree(parent)
+        fws_view_component_chat_template_parsed_tree_obj.build_ui()
+        # -> <FwsViewComponentChatTemplateParsedTree object>
+    """
+
+    #region Constructor
+    def __init__(self, parent: tk.Misc, **kwargs: Any) -> None:
+        """
+        Summary:
+            解析結果ツリーコンポーネントの基底クラスと属性を初期化します。
+        Description:
+            UI構築処理は build_ui へ分離し、コンストラクタでは
+            ウィジェット属性の型宣言のみを行います。
+        Args:
+            parent: tk.Misc - 配置先の親ウィジェット。
+            **kwargs: Any - ttk.Frame に渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_chat_template_parsed_tree_obj = FwsViewComponentChatTemplateParsedTree(parent)
+            # -> <FwsViewComponentChatTemplateParsedTree object>
+        """
+        super().__init__(parent, **kwargs)
+        self.trv_parsed_result: ttk.Treeview
+        """ttk.Treeview - 解析結果・差分比較表示用の読み取り専用ツリー"""
+        self._scb_v: ttk.Scrollbar
+        """ttk.Scrollbar - 垂直スクロールバー"""
+        self._scb_h: ttk.Scrollbar
+        """ttk.Scrollbar - 水平スクロールバー"""
+    #endregion
+
+    #region Public Methods
+    def build_ui(self) -> None:
+        """
+        Summary:
+            読み取り専用 Treeview と縦横スクロールバーを構築して配置します。
+        Description:
+            初期状態として通常2列構成および現在カラーモードに応じたタグ配色を適用します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_chat_template_parsed_tree_obj.build_ui()
+            # -> None（ツリーおよびスクロールバーを構築しテーマ配色を適用）
+        """
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+
+        self.trv_parsed_result = ttk.Treeview(
+            self,
+            columns=("value",),
+            show="tree headings",
+            selectmode="browse",
+        )
+        self._scb_v = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.trv_parsed_result.yview)
+        self._scb_h = ttk.Scrollbar(self, orient=tk.HORIZONTAL, command=self.trv_parsed_result.xview)
+        self.trv_parsed_result.configure(
+            yscrollcommand=self._scb_v.set,
+            xscrollcommand=self._scb_h.set,
+        )
+
+        self.trv_parsed_result.grid(row=0, column=0, sticky=tk.NSEW)
+        self._scb_v.grid(row=0, column=1, sticky=tk.NS)
+        self._scb_h.grid(row=1, column=0, sticky=tk.EW)
+
+        self._configure_columns(is_diff_mode=False)
+        self.refresh_theme()
+
+    def set_normal_data(self, data: fws_types_chat_template.FwsDescriptionImportData) -> None:
+        """
+        Summary:
+            通常2列構成で解析結果データをツリーへ描画します。
+        Description:
+            上部フォームと重複する基本4項目は省略し、ルート直下に
+            対応内容・機器一覧・予備品・工程一覧の4カテゴリを展開状態で表示します。
+        Args:
+            data: fws_types_chat_template.FwsDescriptionImportData - 描画対象の解析済みデータ。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_chat_template_parsed_tree_obj.set_normal_data(parsed_data)
+            # -> None（2列通常モードで4カテゴリを展開表示）
+        """
+        self.trv_parsed_result.delete(*self.trv_parsed_result.get_children())
+        self._configure_columns(is_diff_mode=False)
+
+        # 1. 対応内容
+        self.trv_parsed_result.insert(
+            "",
+            tk.END,
+            text="対応内容",
+            values=(data["work_title"],),
+            open=True,
+        )
+
+        # 2. 機器一覧
+        devices_root_id: str = self.trv_parsed_result.insert(
+            "",
+            tk.END,
+            text="機器一覧",
+            values=("",),
+            open=True,
+        )
+        for device in data["devices"]:
+            host_label: str = device["host_name"] or "(ホスト名なし)"
+            parent_text: str = (
+                f"{device['device_no']} {host_label}" if device["device_no"] else host_label
+            )
+            device_parent_id: str = self.trv_parsed_result.insert(
+                devices_root_id,
+                tk.END,
+                text=parent_text,
+                values=("",),
+                open=True,
+            )
+            device_attrs: tuple[tuple[str, str], ...] = (
+                ("ホスト名", device["host_name"]),
+                ("ラック番号", device["rack_name"]),
+                ("機器種別", device["device_type"]),
+                ("機器名", device["model_name"]),
+                ("本体S/N", device["serial_number"]),
+            )
+            for label_text, value_text in device_attrs:
+                self.trv_parsed_result.insert(
+                    device_parent_id,
+                    tk.END,
+                    text=label_text,
+                    values=(value_text,),
+                )
+            part_parent_id: str = self.trv_parsed_result.insert(
+                device_parent_id,
+                tk.END,
+                text="パーツS/N",
+                values=("",),
+                open=True,
+            )
+            for part_serial in device["part_serials"]:
+                self.trv_parsed_result.insert(
+                    part_parent_id,
+                    tk.END,
+                    text=part_serial["label"] or "パーツ",
+                    values=(part_serial["serial_number"],),
+                )
+
+        # 3. 予備品
+        spare_root_id: str = self.trv_parsed_result.insert(
+            "",
+            tk.END,
+            text="予備品",
+            values=("",),
+            open=True,
+        )
+        for idx, line in enumerate(data["spare"].splitlines(), start=1):
+            self.trv_parsed_result.insert(
+                spare_root_id,
+                tk.END,
+                text=str(idx),
+                values=(line,),
+            )
+
+        # 4. 工程一覧
+        steps_root_id: str = self.trv_parsed_result.insert(
+            "",
+            tk.END,
+            text="工程一覧",
+            values=("",),
+            open=True,
+        )
+        for idx, step in enumerate(data["steps"], start=1):
+            step_label: str = step["step_no"] or str(idx)
+            step_id: str = self.trv_parsed_result.insert(
+                steps_root_id,
+                tk.END,
+                text=step_label,
+                values=(step["title"],),
+                open=True,
+            )
+            for sub_step in step["sub_steps"]:
+                self.trv_parsed_result.insert(
+                    step_id,
+                    tk.END,
+                    text=sub_step["sub_no"],
+                    values=(sub_step["title"],),
+                )
+
+    def set_diff_data(self, diff_result: fws_types_chat_template.FwsDescriptionDiffResult) -> None:
+        """
+        Summary:
+            4列差分比較構成でDB値との差分結果をツリーへ描画します。
+        Description:
+            変更前のDB値を一覧確認できるよう基本情報カテゴリ（緊急度・県域・ビル名・対応内容）を
+            先頭に配置し、機器一覧・予備品・工程一覧と合わせて4色タグ付きで表示します。
+        Args:
+            diff_result: fws_types_chat_template.FwsDescriptionDiffResult - 描画対象の差分比較結果。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_chat_template_parsed_tree_obj.set_diff_data(diff_result)
+            # -> None（4列差分比較モードで色分け表示）
+        """
+        self.trv_parsed_result.delete(*self.trv_parsed_result.get_children())
+        self._configure_columns(is_diff_mode=True)
+
+        # 1. 基本情報（変更前のDB値を一覧確認するため先頭に配置）
+        basic_root_id: str = self._insert_diff_parent_node("基本情報", diff_result["basic_status"])
+        for item in diff_result["basic_items"]:
+            self._insert_diff_item_node(basic_root_id, item)
+
+        # 2. 機器一覧
+        devices_root_id: str = self._insert_diff_parent_node(
+            "機器一覧",
+            diff_result["devices_status"],
+        )
+        for device in diff_result["devices"]:
+            device_parent_id: str = self._insert_diff_parent_node(
+                device["header_label"],
+                device["status"],
+                parent_id=devices_root_id,
+            )
+            for attr_item in device["attributes"]:
+                self._insert_diff_item_node(device_parent_id, attr_item)
+            part_parent_id: str = self._insert_diff_parent_node(
+                "パーツS/N",
+                device["parts_status"],
+                parent_id=device_parent_id,
+            )
+            for part_item in device["part_serials"]:
+                self._insert_diff_item_node(part_parent_id, part_item)
+
+        # 3. 予備品
+        spare_root_id: str = self._insert_diff_parent_node("予備品", diff_result["spare_status"])
+        for spare_item in diff_result["spare_items"]:
+            self._insert_diff_item_node(spare_root_id, spare_item)
+
+        # 4. 工程一覧
+        steps_root_id: str = self._insert_diff_parent_node("工程一覧", diff_result["steps_status"])
+        for step in diff_result["steps"]:
+            step_id: str = self.trv_parsed_result.insert(
+                steps_root_id,
+                tk.END,
+                text=step["step_no"],
+                values=(step["db_title"], step["new_title"], step["row_status"]),
+                tags=(self._status_to_tag(step["row_status"]),),
+                open=True,
+            )
+            for sub_item in step["sub_steps"]:
+                self._insert_diff_item_node(step_id, sub_item)
+
+    def clear(self) -> None:
+        """
+        Summary:
+            ツリーの全ノードを削除し、通常2列構成へ戻します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_chat_template_parsed_tree_obj.clear()
+            # -> None（全ノード削除・通常2列構成へ復帰）
+        """
+        self.trv_parsed_result.delete(*self.trv_parsed_result.get_children())
+        self._configure_columns(is_diff_mode=False)
+
+    def refresh_theme(self) -> None:
+        """
+        Summary:
+            現在のカラーモードに応じて差分色分けタグ配色を再適用します。
+        Description:
+            FwsTextDiff の LIGHT_DIFF_COLORS / DARK_DIFF_COLORS を参照して
+            same / changed / added / deleted / parent_diff タグを更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_chat_template_parsed_tree_obj.refresh_theme()
+            # -> None（テーマに応じた差分タグ配色を再適用）
+        """
+        colors: dict[str, str] = (
+            fws_gui_wgt_text_diff.DARK_DIFF_COLORS
+            if fws_gui_util_style.is_dark_mode()
+            else fws_gui_wgt_text_diff.LIGHT_DIFF_COLORS
+        )
+        self.trv_parsed_result.tag_configure("same", background=colors["bg"], foreground=colors["fg"])
+        self.trv_parsed_result.tag_configure(
+            "changed",
+            background=colors["replace_line_bg"],
+            foreground=colors["fg"],
+        )
+        self.trv_parsed_result.tag_configure(
+            "added",
+            background=colors["insert_line_bg"],
+            foreground=colors["fg"],
+        )
+        self.trv_parsed_result.tag_configure(
+            "deleted",
+            background=colors["delete_line_bg"],
+            foreground=colors["fg"],
+        )
+        self.trv_parsed_result.tag_configure(
+            "parent_diff",
+            background=colors["replace_line_bg"],
+            foreground=colors["fg"],
+        )
+    #endregion
+
+    #region Private Methods
+    def _configure_columns(self, is_diff_mode: bool) -> None:
+        """
+        Summary:
+            ツリーの列構成と見出し文言を通常2列モードまたは差分比較4列モードへ切り替えます。
+        Args:
+            is_diff_mode: bool - 差分比較4列モードの場合は True、通常2列モードの場合は False。
+        Returns:
+            None - 戻り値なし。
+        """
+        if is_diff_mode:
+            self.trv_parsed_result.configure(columns=("db_value", "value", "status"))
+            self.trv_parsed_result.heading("#0", text="項目", anchor=tk.W)
+            self.trv_parsed_result.column("#0", width=150, minwidth=100, anchor=tk.W, stretch=False)
+            self.trv_parsed_result.heading("db_value", text="DB値", anchor=tk.W)
+            self.trv_parsed_result.column("db_value", width=130, minwidth=80, anchor=tk.W, stretch=True)
+            self.trv_parsed_result.heading("value", text="現在値", anchor=tk.W)
+            self.trv_parsed_result.column("value", width=130, minwidth=80, anchor=tk.W, stretch=True)
+            self.trv_parsed_result.heading("status", text="判定", anchor=tk.CENTER)
+            self.trv_parsed_result.column("status", width=65, minwidth=55, anchor=tk.CENTER, stretch=False)
+        else:
+            self.trv_parsed_result.configure(columns=("value",))
+            self.trv_parsed_result.heading("#0", text="項目", anchor=tk.W)
+            self.trv_parsed_result.column("#0", width=160, minwidth=110, anchor=tk.W, stretch=False)
+            self.trv_parsed_result.heading("value", text="値", anchor=tk.W)
+            self.trv_parsed_result.column("value", width=220, minwidth=120, anchor=tk.W, stretch=True)
+
+    def _status_to_tag(self, status: str) -> str:
+        """
+        Summary:
+            判定ステータス文字列に対応する Treeview タグ名を返却します。
+        Args:
+            status: str - 判定ステータス文字列。
+        Returns:
+            str - 対応するタグ名。
+        """
+        tag_map: dict[str, str] = {
+            "一致": "same",
+            "変更": "changed",
+            "追加": "added",
+            "削除": "deleted",
+            "相違あり": "parent_diff",
+        }
+        return tag_map.get(status, "same")
+
+    def _insert_diff_parent_node(
+        self,
+        text: str,
+        status: str,
+        parent_id: str = "",
+    ) -> str:
+        """
+        Summary:
+            差分比較用の親ノードを挿入してノードIDを返却します。
+        Args:
+            text: str - 親ノードの見出し文字列。
+            status: str - 判定ステータス文字列。
+            parent_id: str - 配置先の親ノードID。ルート直下は空文字。
+        Returns:
+            str - 挿入された親ノードID。
+        """
+        return self.trv_parsed_result.insert(
+            parent_id,
+            tk.END,
+            text=text,
+            values=("", "", status),
+            tags=(self._status_to_tag(status),),
+            open=True,
+        )
+
+    def _insert_diff_item_node(
+        self,
+        parent_id: str,
+        item: fws_types_chat_template.FwsDescriptionDiffItem,
+    ) -> str:
+        """
+        Summary:
+            差分比較用の明細ノードを挿入してノードIDを返却します。
+        Args:
+            parent_id: str - 配置先の親ノードID。
+            item: fws_types_chat_template.FwsDescriptionDiffItem - 差分明細データ。
+        Returns:
+            str - 挿入された明細ノードID。
+        """
+        return self.trv_parsed_result.insert(
+            parent_id,
+            tk.END,
+            text=item["label"],
+            values=(item["db_value"], item["new_value"], item["status"]),
+            tags=(self._status_to_tag(item["status"]),),
+        )
+    #endregion
+#endregion
+<<<FWS_FILE_END path="views/view/component/fws_view_component_chat_template_parsed_tree.py" >>>
+<<<FWS_FILE_BEGIN path="views/view/fws_view_chat_template.py" sha256="6a27d91c6d16a665f07ec2c02673b44f64ce5d08df52a673f7682ded92eda013" eof_nl="1" >>>
+"""
+Summary:
+    チャットテンプレートアプリのメイン画面Viewモジュール。
+Description:
+    tk.Tk を継承したメインウィンドウを定義し、ウィンドウ制御バー、
+    共通ステータスバー（FwsStatusBar）、および左右分割ペイン
+    （左: Description取込ボタン・基本情報4項目コンボフォーム・ロック解除・
+    Descriptionアコーディオン［解析・比較ボタン付］・解析結果ツリー・保存フッター、右: 作業領域）
+    を配置した画面を提供します。
+Attachment:
+    なし
+Version:
+    0.9.0.0
+"""
+
+#region imports
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.general import fws_common_master
+from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.utils import fws_gui_util_widget
+from fws_lib.gui.widgets import fws_gui_wgt_frame_accordion
+from fws_lib.gui.widgets import fws_gui_wgt_frame_scrolled
+from fws_lib.gui.widgets import fws_gui_wgt_status_bar
+from fws_lib.gui.widgets import fws_gui_wgt_text_diff
+from fws_lib.gui.widgets import fws_gui_wgt_text_scrolled
+from fws_lib.gui.widgets import fws_gui_wgt_window_control_bar
+
+from fws_apps.tkinter.fws_chat_template_v2.constant import fws_const_chat_template
+from fws_apps.tkinter.fws_chat_template_v2.constant import fws_types_chat_template
+from fws_apps.tkinter.fws_chat_template_v2.views.view.component import (
+    fws_view_component_chat_template_parsed_tree,
+)
+#endregion
+
+#region classes
+class FwsViewChatTemplate(tk.Tk):
+    """
+    Summary:
+        チャットテンプレートアプリのメインウィンドウViewクラス。
+    Description:
+        tk.Tk を継承し、メインウィンドウの初期表示設定、ウィンドウ制御バー、
+        共通ステータスバー、および左右分割ペインのUI構築とフォーム値入出力・
+        ロック表示切替・候補一覧反映・差分強調表示を担います。
+    Example:
+        fws_view_chat_template_obj = FwsViewChatTemplate()
+        # -> <FwsViewChatTemplate object>
+    """
+
+    #region Constructor
+    def __init__(self) -> None:
+        """
+        Summary:
+            メインウィンドウの基底クラスとインスタンス変数を初期化します。
+        Description:
+            UI構築処理は build_ui へ分離し、コンストラクタでは基底クラスの初期化と
+            全ウィジェット・状態変数の型宣言のみを行います。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_obj = FwsViewChatTemplate()
+            # -> <FwsViewChatTemplate object>
+        """
+        super().__init__()
+        self.frm_window_control: fws_gui_wgt_window_control_bar.FwsWindowControlBar
+        """fws_gui_wgt_window_control_bar.FwsWindowControlBar - ウィンドウ制御バー"""
+        self.frm_status_bar: fws_gui_wgt_status_bar.FwsStatusBar
+        """fws_gui_wgt_status_bar.FwsStatusBar - 共通ステータス・メッセージバー"""
+        self.btn_description_import: ttk.Button
+        """ttk.Button - Description取込子画面を開くボタン"""
+        self._paned_main: ttk.PanedWindow
+        """ttk.PanedWindow - 左右2ペイン分割コンテナ"""
+        self._frm_left: ttk.Frame
+        """ttk.Frame - 左ペイン外枠フレーム"""
+        self._frm_right: ttk.Frame
+        """ttk.Frame - 右ペイン外枠フレーム"""
+        self._is_main_sash_adjusted: bool = False
+        """bool - ユーザーが左右サッシュを手動調整済みかどうか"""
+        self._var_urgency: tk.StringVar
+        """tk.StringVar - 緊急度入力値"""
+        self._var_ticket_number: tk.StringVar
+        """tk.StringVar - チケット番号入力値"""
+        self._var_prefecture: tk.StringVar
+        """tk.StringVar - 県域入力値"""
+        self._var_building_name: tk.StringVar
+        """tk.StringVar - ビル名入力値"""
+        self.cmb_urgency: ttk.Combobox
+        """ttk.Combobox - 緊急度コンボボックス"""
+        self.cmb_ticket_number: ttk.Combobox
+        """ttk.Combobox - チケット番号コンボボックス（未ロック時）"""
+        self.ent_ticket_number_locked: ttk.Entry
+        """ttk.Entry - チケット番号表示欄（ロック時・readonly）"""
+        self.cmb_prefecture: ttk.Combobox
+        """ttk.Combobox - 県域コンボボックス"""
+        self.cmb_building_name: ttk.Combobox
+        """ttk.Combobox - ビル名コンボボックス"""
+        self.btn_unlock: ttk.Button
+        """ttk.Button - チケット番号ロック解除ボタン"""
+        self._paned_left: ttk.PanedWindow
+        """ttk.PanedWindow - 左ペイン上下分割コンテナ"""
+        self.blk_description: fws_gui_wgt_frame_accordion.FwsFrameAccordion
+        """fws_gui_wgt_frame_accordion.FwsFrameAccordion - Descriptionアコーディオンブロック"""
+        self.btn_toggle_description_diff: ttk.Button
+        """ttk.Button - Description差分表示と編集表示の切替ボタン"""
+        self.btn_analyze_compare: ttk.Button
+        """ttk.Button - Description解析・比較ボタン"""
+        self.txt_description: fws_gui_wgt_text_scrolled.FwsTextScrolled
+        """fws_gui_wgt_text_scrolled.FwsTextScrolled - Description原文テキスト欄"""
+        self.wgt_description_diff: fws_gui_wgt_text_diff.FwsTextDiff
+        """fws_gui_wgt_text_diff.FwsTextDiff - DB値と現在値のDescription差分比較ビュー"""
+        self._has_description_diff: bool = False
+        """bool - 現在Description本文にDB差分があるかどうか"""
+        self._is_showing_description_diff: bool = False
+        """bool - 現在Description欄が差分比較ビュー表示中かどうか"""
+        self._desc_expanded_height: int = 0
+        """int - Description展開時の記憶高さ（px）"""
+        self.scr_left_body: fws_gui_wgt_frame_scrolled.FwsFrameScrolled
+        """fws_gui_wgt_frame_scrolled.FwsFrameScrolled - 左ペイン下段スクロールフレーム"""
+        self.blk_parsed_result: fws_gui_wgt_frame_accordion.FwsFrameAccordion
+        """fws_gui_wgt_frame_accordion.FwsFrameAccordion - 解析結果アコーディオンブロック"""
+        self.wgt_parsed_tree: fws_view_component_chat_template_parsed_tree.FwsViewComponentChatTemplateParsedTree
+        """fws_view_component_chat_template_parsed_tree.FwsViewComponentChatTemplateParsedTree - 解析結果ツリー"""
+        self.btn_save: ttk.Button
+        """ttk.Button - チケット保存ボタン"""
+    #endregion
+
+    #region Public Methods
+    def build_ui(self) -> None:
+        """
+        Summary:
+            メイン画面の初期構成を構築します。
+        Description:
+            内部の画面初期化処理でテーマとスクロール連動を適用した後に、
+            ウィジェットを生成・配置し、差分強調スタイルと解析結果ツリー配色を同期します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_obj.build_ui()
+            # -> None（メインウィンドウの初期設定と全ウィジェット配置を適用）
+        """
+        self._init_screen()
+        # apply_color_mode で Border.TFrame を定義した後に制御バーおよび各ペインを生成する
+        self._create_widgets()
+        self.refresh_theme()
+
+    def refresh_theme(self) -> None:
+        """
+        Summary:
+            現在のカラーモードに応じてカスタム差分スタイルと子コンポーネント配色を再適用します。
+        Description:
+            Diff.TCombobox スタイル、解析結果ツリーの差分タグ配色、およびDescription差分ビュー配色を更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_obj.refresh_theme()
+            # -> None（差分強調スタイルと各差分ビューの配色を更新）
+        """
+        self._configure_diff_styles()
+        self.wgt_parsed_tree.refresh_theme()
+        self.wgt_description_diff.refresh_theme()
+
+    def get_ticket_form_data(self) -> fws_types_chat_template.FwsTicketFormData:
+        """
+        Summary:
+            メイン画面左ペインのチケット入力値（5項目）を取得します。
+        Description:
+            4つの1行コンボボックス値は前後空白をトリムし、複数行の txt_description は
+            実改行・空白を削らず end-1c で非トリム取得して返却します。
+        Args:
+            なし
+        Returns:
+            fws_types_chat_template.FwsTicketFormData - 取得した5項目のフォームデータ辞書。
+        Example:
+            form_data = fws_view_chat_template_obj.get_ticket_form_data()
+            # -> <FwsTicketFormData dict>
+        """
+        return {
+            "ticket_number": self._var_ticket_number.get().strip(),
+            "urgency": self._var_urgency.get().strip(),
+            "prefecture": self._var_prefecture.get().strip(),
+            "building_name": self._var_building_name.get().strip(),
+            "description": str(self.txt_description.get("1.0", "end-1c")),
+        }
+
+    def get_ticket_number(self) -> str:
+        """
+        Summary:
+            チケット番号入力欄の値をトリムして取得します。
+        Description:
+            照会処理や自動読込判定などでチケット番号のみを取得する際に使用します。
+        Args:
+            なし
+        Returns:
+            str - 前後空白を除去したチケット番号。
+        Example:
+            ticket_number = fws_view_chat_template_obj.get_ticket_number()
+            # -> 'TKT-20260101-00001'
+        """
+        return self._var_ticket_number.get().strip()
+
+    def set_ticket_form_data(self, form_data: fws_types_chat_template.FwsTicketFormData) -> None:
+        """
+        Summary:
+            メイン画面左ペインの5項目へフォームデータを反映します。
+        Description:
+            4つの StringVar を更新し、txt_description の内容を全消去してから
+            実改行のままの description を挿入します。
+        Args:
+            form_data: fws_types_chat_template.FwsTicketFormData - 画面へ反映する5項目データ。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_obj.set_ticket_form_data(form_data)
+            # -> None（左ペインの基本情報とDescription欄を更新）
+        """
+        self._var_ticket_number.set(form_data["ticket_number"])
+        self._var_urgency.set(form_data["urgency"])
+        self._var_prefecture.set(form_data["prefecture"])
+        self._var_building_name.set(form_data["building_name"])
+        self.txt_description.delete("1.0", tk.END)
+        self.txt_description.insert("1.0", form_data["description"])
+
+    def set_ticket_number(self, value: str) -> None:
+        """
+        Summary:
+            チケット番号コンボボックスの値を更新します。
+        Args:
+            value: str - 設定するチケット番号文字列。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_obj.set_ticket_number("TKT-20260101-00001")
+            # -> None（チケット番号の値を更新）
+        """
+        self._var_ticket_number.set(value)
+
+    def set_urgency(self, value: str) -> None:
+        """
+        Summary:
+            緊急度コンボボックスの値を更新します。
+        Args:
+            value: str - 設定する緊急度文字列。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_obj.set_urgency("high1")
+            # -> None（緊急度の値を更新）
+        """
+        self._var_urgency.set(value)
+
+    def set_prefecture(self, value: str) -> None:
+        """
+        Summary:
+            県域コンボボックスの値を更新します。
+        Args:
+            value: str - 設定する県域文字列。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_obj.set_prefecture("東京")
+            # -> None（県域の値を更新）
+        """
+        self._var_prefecture.set(value)
+
+    def set_building_name(self, value: str) -> None:
+        """
+        Summary:
+            ビル名コンボボックスの値を更新します。
+        Args:
+            value: str - 設定するビル名文字列。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_obj.set_building_name("本社ビル")
+            # -> None（ビル名の値を更新）
+        """
+        self._var_building_name.set(value)
+
+    def set_candidates(
+        self,
+        urgencies: list[str],
+        ticket_numbers: list[str],
+        prefectures: list[str],
+        building_names: list[str],
+    ) -> None:
+        """
+        Summary:
+            基本情報4項目コンボボックスの候補リストを一括更新します。
+        Args:
+            urgencies: list[str] - 緊急度候補リスト。
+            ticket_numbers: list[str] - チケット番号候補リスト。
+            prefectures: list[str] - 県域候補リスト。
+            building_names: list[str] - ビル名候補リスト。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_obj.set_candidates(["high1"], ["TKT-1"], ["東京"], ["本社ビル"])
+            # -> None（各コンボボックスの values を更新）
+        """
+        self.cmb_urgency["values"] = urgencies
+        self.cmb_ticket_number["values"] = ticket_numbers
+        self.cmb_prefecture["values"] = prefectures
+        self.cmb_building_name["values"] = building_names
+
+    def set_ticket_lock_display(self, is_locked: bool) -> None:
+        """
+        Summary:
+            チケット番号のロック状態に応じて入力欄・ロック解除ボタン・Description取込ボタンの表示を切り替えます。
+        Description:
+            ロック中はチケット番号を readonly Entry へ切り替えてコピー可能とし、
+            ロック解除ボタンを有効化、Description取込ボタンを非活性にします。
+        Args:
+            is_locked: bool - ロック状態にする場合は True、解除状態は False。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_obj.set_ticket_lock_display(True)
+            # -> None（チケット番号を readonly 表示へ切り替え）
+        """
+        if is_locked:
+            self.cmb_ticket_number.grid_remove()
+            self.ent_ticket_number_locked.grid(row=0, column=0, sticky=tk.EW)
+            self.btn_unlock.configure(state=tk.NORMAL)
+            self.btn_description_import.configure(state=tk.DISABLED)
+        else:
+            self.ent_ticket_number_locked.grid_remove()
+            self.cmb_ticket_number.grid(row=0, column=0, sticky=tk.EW)
+            self.btn_unlock.configure(state=tk.DISABLED)
+            self.btn_description_import.configure(state=tk.NORMAL)
+
+    def set_basic_field_highlights(self, diff_fields: set[str]) -> None:
+        """
+        Summary:
+            差分のある基本情報コンボボックスへ強調スタイル（Diff.TCombobox）を適用します。
+        Args:
+            diff_fields: set[str] - 差分がある項目キー集合（"urgency" / "prefecture" / "building_name"）。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_obj.set_basic_field_highlights({"prefecture"})
+            # -> None（県域コンボボックスのみ差分強調表示）
+        """
+        field_widgets: tuple[tuple[str, ttk.Combobox], ...] = (
+            ("urgency", self.cmb_urgency),
+            ("prefecture", self.cmb_prefecture),
+            ("building_name", self.cmb_building_name),
+        )
+        for field_key, widget in field_widgets:
+            widget.configure(style="Diff.TCombobox" if field_key in diff_fields else "TCombobox")
+
+    def set_description_diff_mode(
+        self,
+        db_description: str | None,
+        current_description: str = "",
+        auto_expand: bool = True,
+    ) -> None:
+        """
+        Summary:
+            Description欄の通常編集表示とDB差分比較表示を切り替えます。
+        Description:
+            db_description が None の場合は通常編集表示（txt_description）へ復帰し、
+            切替ボタンを非表示にしてアコーディオン見出しを初期文言へ戻します。
+            db_description が指定された場合は FwsTextDiff へ比較テキストを設定して切替表示し、
+            auto_expand が True の場合はアコーディオンを自動展開します。
+        Args:
+            db_description: str | None - 比較基準のDB保存済みDescription。解除時は None。
+            current_description: str - 比較先の現在Description。既定値は空文字。
+            auto_expand: bool - 差分表示切替時にアコーディオンを自動展開する場合は True。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_obj.set_description_diff_mode("old", "new", auto_expand=True)
+            # -> None（Description欄を差分比較ビューへ切り替え展開）
+        """
+        if db_description is None:
+            self._has_description_diff = False
+            self._is_showing_description_diff = False
+            self.wgt_description_diff.grid_remove()
+            self.wgt_description_diff.clear()
+            self.btn_toggle_description_diff.pack_forget()
+            self.blk_description.set_title("Description:")
+            self.txt_description.grid(row=0, column=0, sticky=tk.NSEW)
+            return
+
+        self._has_description_diff = True
+        self._is_showing_description_diff = True
+        self.wgt_description_diff.set_texts(db_description, current_description)
+        self.txt_description.grid_remove()
+        self.wgt_description_diff.grid(row=0, column=0, sticky=tk.NSEW)
+        self.wgt_description_diff.refresh_theme()
+        self.blk_description.set_title("Description:（DB差分あり）")
+        self.btn_toggle_description_diff.configure(text="編集へ切替")
+        self.btn_toggle_description_diff.pack(side=tk.RIGHT, padx=(0, 6))
+        if auto_expand:
+            self.blk_description.expand()
+
+    def toggle_description_diff_view(self) -> None:
+        """
+        Summary:
+            DB差分あり状態のDescription欄で差分比較ビューと編集テキスト欄を相互切替します。
+        Description:
+            差分が存在しない場合は何もしません。差分表示中は編集テキスト欄へ、
+            編集テキスト表示中は差分比較ビューへ切り替えて切替ボタン文言を更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_obj.toggle_description_diff_view()
+            # -> None（差分比較表示と編集表示を相互切替）
+        """
+        if not self._has_description_diff:
+            return
+        if self._is_showing_description_diff:
+            self.wgt_description_diff.grid_remove()
+            self.txt_description.grid(row=0, column=0, sticky=tk.NSEW)
+            self.btn_toggle_description_diff.configure(text="差分へ切替")
+            self._is_showing_description_diff = False
+        else:
+            self.txt_description.grid_remove()
+            self.wgt_description_diff.grid(row=0, column=0, sticky=tk.NSEW)
+            self.wgt_description_diff.refresh_theme()
+            self.btn_toggle_description_diff.configure(text="編集へ切替")
+            self._is_showing_description_diff = True
+
+    def clear_all_inputs(self) -> None:
+        """
+        Summary:
+            基本情報4項目・Description入力欄・差分比較表示・差分強調・解析結果ツリーを一括クリアします。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_obj.clear_all_inputs()
+            # -> None（全入力欄と解析結果を初期空状態へ戻す）
+        """
+        self._var_urgency.set("")
+        self._var_ticket_number.set("")
+        self._var_prefecture.set("")
+        self._var_building_name.set("")
+        self.txt_description.delete("1.0", tk.END)
+        self.set_description_diff_mode(None)
+        self.set_basic_field_highlights(set())
+        self.wgt_parsed_tree.clear()
+
+    def set_status_message(
+        self,
+        message: str,
+        level: fws_gui_wgt_status_bar.FwsStatusLevelEnum,
+    ) -> None:
+        """
+        Summary:
+            メイン画面ステータスバーの表示メッセージと重要度レベルを更新します。
+        Description:
+            内部の FwsStatusBar.set_message へ委譲します。
+        Args:
+            message: str - 表示するメッセージ文字列。
+            level: fws_gui_wgt_status_bar.FwsStatusLevelEnum - 表示重要度レベル。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_obj.set_status_message(
+                "保存しました。",
+                fws_gui_wgt_status_bar.FwsStatusLevelEnum.INFO,
+            )
+            # -> None（ステータスバーの文言と配色を更新）
+        """
+        self.frm_status_bar.set_message(message, level)
+    #endregion
+
+    #region Private Methods
+    def _init_screen(self) -> None:
+        """
+        Summary:
+            メインウィンドウの基本設定・カラーモード・マウスホイール連動を適用します。
+        Description:
+            タイトル・初期サイズ（表示位置はOS標準に委譲）・最小サイズ・ライトモード配色を設定し、
+            TCombobox のホイール誤操作解除とスクロール連動を有効化します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.title(f"{fws_const_chat_template.APP_NAME_ENGLISH} v{fws_const_chat_template.APP_VERSION}")
+        self.geometry(
+            f"{fws_const_chat_template.DEFAULT_WINDOW_WIDTH}x{fws_const_chat_template.DEFAULT_WINDOW_HEIGHT}"
+        )
+        self.minsize(fws_const_chat_template.MIN_WINDOW_WIDTH, fws_const_chat_template.MIN_WINDOW_HEIGHT)
+        fws_gui_util_style.apply_color_mode(self, is_dark=False)
+        fws_gui_util_widget.enable_mousewheel_scroll_chain(self)
+
+    def _configure_diff_styles(self) -> None:
+        """
+        Summary:
+            基本情報コンボボックス差分強調用スタイル（Diff.TCombobox）を定義・更新します。
+        Description:
+            ライト／ダークモードに応じた replace_line_bg を fieldbackground に適用し、
+            その他の配色・状態マップを TCombobox と整合させます。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        is_dark: bool = fws_gui_util_style.is_dark_mode()
+        palette: dict[str, str] = (
+            fws_gui_util_style.DARK_PALETTE if is_dark else fws_gui_util_style.LIGHT_PALETTE
+        )
+        diff_colors: dict[str, str] = (
+            fws_gui_wgt_text_diff.DARK_DIFF_COLORS
+            if is_dark
+            else fws_gui_wgt_text_diff.LIGHT_DIFF_COLORS
+        )
+        style: ttk.Style = ttk.Style(self)
+        style.configure(
+            "Diff.TCombobox",
+            fieldbackground=diff_colors["replace_line_bg"],
+            background=palette["button_bg"],
+            foreground=palette["fg"],
+            arrowcolor=palette["fg"],
+            bordercolor=palette["border"],
+            selectbackground=palette["select_bg"],
+            selectforeground=palette["select_fg"],
+        )
+        style.map(
+            "Diff.TCombobox",
+            fieldbackground=[
+                ("disabled", palette["disabled_bg"]),
+                ("readonly", diff_colors["replace_line_bg"]),
+            ],
+            background=[
+                ("disabled", palette["disabled_bg"]),
+                ("pressed", palette["accent_bg"]),
+                ("active", palette["hover_bg"]),
+            ],
+            foreground=[("disabled", palette["disabled_fg"])],
+            arrowcolor=[("disabled", palette["disabled_fg"]), ("pressed", palette["select_fg"])],
+            bordercolor=[("focus", palette["accent_bg"])],
+        )
+
+    def _create_widgets(self) -> None:
+        """
+        Summary:
+            メイン画面内のウィジェットを生成して配置します。
+        Description:
+            最上部にウィンドウ制御バー、直下に共通ステータスバー（初期文言: I001）、
+            その直下に水平2ペイン分割コンテナを配置します。
+            左ペインにはDescription取込ボタン、4項目コンボボックスの基本情報フォーム＋ロック解除ボタン、
+            保存フッター、およびDescriptionアコーディオン（解析・比較ボタン付）と
+            解析結果ツリーを内包する下段スクロールフレームを配置します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.frm_window_control = fws_gui_wgt_window_control_bar.FwsWindowControlBar(self)
+        self.frm_window_control.pack(side=tk.TOP, fill=tk.X, padx=5, pady=(5, 0))
+
+        self.frm_status_bar = fws_gui_wgt_status_bar.FwsStatusBar(
+            self,
+            initial_text=fws_common_master.get_message(fws_const_chat_template.MSG_INFO_READY),
+        )
+        self.frm_status_bar.pack(side=tk.TOP, fill=tk.X, padx=5, pady=(3, 5))
+
+        self._paned_main = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
+        self._paned_main.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=5, pady=(0, 5))
+        self._paned_main.bind("<Configure>", self._on_paned_main_configure)
+        self._paned_main.bind("<B1-Motion>", self._on_paned_main_drag)
+
+        # 左ペイン
+        self._frm_left = ttk.Frame(self._paned_main, padding=5, style="Border.TFrame")
+        self._paned_main.add(self._frm_left, weight=1)
+
+        # 上部操作行（緊急度の直上）
+        frm_left_actions: ttk.Frame = ttk.Frame(self._frm_left)
+        frm_left_actions.pack(side=tk.TOP, fill=tk.X, padx=2, pady=(0, 5))
+
+        self.btn_description_import = ttk.Button(
+            frm_left_actions,
+            text="Description取込",
+        )
+        self.btn_description_import.pack(side=tk.LEFT)
+
+        # ① 基本情報フォーム（4項目Combobox＋チケット番号readonly切替＋ロック解除）
+        self._var_urgency = tk.StringVar()
+        self._var_ticket_number = tk.StringVar()
+        self._var_prefecture = tk.StringVar()
+        self._var_building_name = tk.StringVar()
+
+        frm_basic_info: ttk.Frame = ttk.Frame(self._frm_left)
+        frm_basic_info.pack(side=tk.TOP, fill=tk.X, padx=2, pady=(0, 5))
+        frm_basic_info.columnconfigure(0, weight=1, uniform="sub_key_row")
+        frm_basic_info.columnconfigure(1, weight=1, uniform="sub_key_row")
+
+        # 上段: 緊急度(1) : チケット番号(3) の独立フレームで見切れを防止
+        frm_top_key_row: ttk.Frame = ttk.Frame(frm_basic_info)
+        frm_top_key_row.grid(row=0, column=0, columnspan=2, sticky=tk.EW, pady=(0, 5))
+        frm_top_key_row.columnconfigure(0, weight=1, uniform="top_key_row")
+        frm_top_key_row.columnconfigure(1, weight=3, uniform="top_key_row")
+
+        frm_urgency: ttk.Frame = ttk.Frame(frm_top_key_row)
+        frm_urgency.grid(row=0, column=0, sticky=tk.EW, padx=(0, 6))
+        ttk.Label(frm_urgency, text="緊急度:").pack(side=tk.LEFT, padx=(0, 4))
+        self.cmb_urgency = ttk.Combobox(frm_urgency, width=1, textvariable=self._var_urgency)
+        self.cmb_urgency.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        frm_ticket_number: ttk.Frame = ttk.Frame(frm_top_key_row)
+        frm_ticket_number.grid(row=0, column=1, sticky=tk.EW)
+        ttk.Label(frm_ticket_number, text="チケット番号:").pack(side=tk.LEFT, padx=(0, 4))
+
+        # 同一セル上で未ロック用Comboboxとロック用readonly Entryを切り替える
+        frm_ticket_input: ttk.Frame = ttk.Frame(frm_ticket_number)
+        frm_ticket_input.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        frm_ticket_input.columnconfigure(0, weight=1)
+        self.cmb_ticket_number = ttk.Combobox(
+            frm_ticket_input,
+            width=1,
+            textvariable=self._var_ticket_number,
+        )
+        self.cmb_ticket_number.grid(row=0, column=0, sticky=tk.EW)
+        self.ent_ticket_number_locked = ttk.Entry(
+            frm_ticket_input,
+            width=1,
+            state="readonly",
+            textvariable=self._var_ticket_number,
+        )
+        self.ent_ticket_number_locked.grid(row=0, column=0, sticky=tk.EW)
+        self.ent_ticket_number_locked.grid_remove()
+
+        # 下段: 県域 : ビル名 を2列均等で配置
+        frm_prefecture: ttk.Frame = ttk.Frame(frm_basic_info)
+        frm_prefecture.grid(row=1, column=0, sticky=tk.EW, padx=(0, 6))
+        ttk.Label(frm_prefecture, text="県域:").pack(side=tk.LEFT, padx=(0, 4))
+        self.cmb_prefecture = ttk.Combobox(frm_prefecture, width=1, textvariable=self._var_prefecture)
+        self.cmb_prefecture.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        frm_building_name: ttk.Frame = ttk.Frame(frm_basic_info)
+        frm_building_name.grid(row=1, column=1, sticky=tk.EW)
+        ttk.Label(frm_building_name, text="ビル名:").pack(side=tk.LEFT, padx=(0, 4))
+        self.cmb_building_name = ttk.Combobox(
+            frm_building_name,
+            width=1,
+            textvariable=self._var_building_name,
+        )
+        self.cmb_building_name.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        self.btn_unlock = ttk.Button(frm_basic_info, text="ロック解除", state=tk.DISABLED)
+        self.btn_unlock.grid(row=2, column=1, sticky=tk.E, pady=(4, 0))
+
+        # ② フッター（垂直 PanedWindow より先に BOTTOM 配置して常時表示を確保）
+        frm_footer: ttk.Frame = ttk.Frame(self._frm_left)
+        frm_footer.pack(side=tk.BOTTOM, fill=tk.X, padx=2, pady=(5, 0))
+
+        self.btn_save = ttk.Button(frm_footer, text="保存", width=10)
+        self.btn_save.pack(side=tk.RIGHT)
+
+        # ③ 垂直分割コンテナ（上段: Descriptionアコーディオン / 下段: スクロール領域）
+        self._paned_left = ttk.PanedWindow(self._frm_left, orient=tk.VERTICAL)
+        self._paned_left.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
+
+        self.blk_description = fws_gui_wgt_frame_accordion.FwsFrameAccordion(
+            self._paned_left,
+            title="Description:",
+            is_expanded=False,
+        )
+        self.btn_analyze_compare = ttk.Button(
+            self.blk_description.frm_header_actions,
+            text="解析・比較",
+        )
+        self.btn_analyze_compare.pack(side=tk.RIGHT)
+        # 初期は非表示とし、差分発生時に pack(side=tk.RIGHT, padx=(0, 6)) で解析・比較の左へ表示する
+        self.btn_toggle_description_diff = ttk.Button(
+            self.blk_description.frm_header_actions,
+            text="編集へ切替",
+        )
+        self.blk_description.container.columnconfigure(0, weight=1)
+        self.blk_description.container.rowconfigure(0, weight=1)
+        self.txt_description = fws_gui_wgt_text_scrolled.FwsTextScrolled(
+            self.blk_description.container,
+            width=1,
+            height=1,
+            wrap=tk.NONE,
+            undo=True,
+        )
+        self.txt_description.grid(row=0, column=0, sticky=tk.NSEW)
+        self.wgt_description_diff = fws_gui_wgt_text_diff.FwsTextDiff(
+            self.blk_description.container,
+            left_title="DB値",
+            right_title="現在値",
+        )
+        self.wgt_description_diff.grid(row=0, column=0, sticky=tk.NSEW)
+        self.wgt_description_diff.grid_remove()
+        self._paned_left.add(self.blk_description, weight=0)
+        self.blk_description.bind("<<AccordionToggled>>", self._on_description_accordion_toggled)
+
+        self.scr_left_body = fws_gui_wgt_frame_scrolled.FwsFrameScrolled(
+            self._paned_left,
+            padding=2,
+            style="Border.TFrame",
+        )
+        self._paned_left.add(self.scr_left_body, weight=1)
+
+        # FwsFrameScrolled の配置先属性は content_frame
+        self.blk_parsed_result = fws_gui_wgt_frame_accordion.FwsFrameAccordion(
+            self.scr_left_body.content_frame,
+            title="解析結果:",
+            is_expanded=True,
+        )
+        self.blk_parsed_result.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=2, pady=2)
+
+        self.wgt_parsed_tree = (
+            fws_view_component_chat_template_parsed_tree.FwsViewComponentChatTemplateParsedTree(
+                self.blk_parsed_result.container,
+            )
+        )
+        self.wgt_parsed_tree.build_ui()
+        self.wgt_parsed_tree.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
+
+        # 右ペイン
+        self._frm_right = ttk.Frame(self._paned_main, padding=5, style="Border.TFrame")
+        self._paned_main.add(self._frm_right, weight=1)
+
+    def _on_paned_main_configure(self, event: Any = None) -> None:
+        """
+        Summary:
+            左右分割ペインのサイズ変更時に初期50:50分割を適用します。
+        Description:
+            ユーザーが手動でサッシュを操作する前のみ、幅の半分をサッシュ位置へ設定します。
+        Args:
+            event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._is_main_sash_adjusted:
+            return
+        width: int = int(event.width) if event is not None else self._paned_main.winfo_width()
+        if width > 1:
+            self._paned_main.sashpos(0, width // 2)
+
+    def _on_paned_main_drag(self, event: Any = None) -> None:
+        """
+        Summary:
+            左右分割ペインのサッシュ手動ドラッグを検知して記録します。
+        Description:
+            以降のリサイズ時に自動50:50再配置でユーザー調整位置を上書きしないようにします。
+        Args:
+            event: Any - Tkinterイベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._is_main_sash_adjusted = True
+
+    def _on_description_accordion_toggled(self, event: Any = None) -> None:
+        """
+        Summary:
+            Descriptionアコーディオンの開閉状態に連動して垂直サッシュ位置を更新します。
+        Description:
+            展開時は記憶高さ（未記憶時はペイン半分と200pxの大きい方）を上限クランプして設定し、
+            折りたたみ時は現在高さを記憶した上でヘッダー必要高さへ縮小します。
+        Args:
+            event: Any - Tkinter仮想イベントオブジェクト（任意）。
+        Returns:
+            None - 戻り値なし。
+        """
+        paned_height: int = self._paned_left.winfo_height()
+        if self.blk_description.is_expanded:
+            # 記憶高さがなければペイン半分と200pxの大きい方を採用し、下段スクロール領域を最低60px残す
+            default_height: int = max(paned_height // 2, 200)
+            target_height: int = (
+                self._desc_expanded_height if self._desc_expanded_height > 50 else default_height
+            )
+            if paned_height > 0:
+                max_height: int = max(paned_height - 60, paned_height // 2)
+                target_height = min(target_height, max_height)
+            self._paned_left.sashpos(0, target_height)
+        else:
+            cur_sash: int = self._paned_left.sashpos(0)
+            if cur_sash > 50:
+                self._desc_expanded_height = cur_sash
+            self.update_idletasks()
+            self._paned_left.sashpos(0, self.blk_description.winfo_reqheight())
+    #endregion
+#endregion
+<<<FWS_FILE_END path="views/view/fws_view_chat_template.py" >>>
+<<<FWS_FILE_BEGIN path="views/view/fws_view_chat_template_description_import.py" sha256="009e67f7090e3d2f82ccd9842905df55a55f1788ea96565b5c2b82aff55f134e" eof_nl="1" >>>
+"""
+Summary:
+    チャットテンプレートアプリのDescription取込子画面Viewモジュール。
+Description:
+    tk.Toplevel を継承した1ペインのモーダル子画面を定義します。
+    上部にステータスバー、中央に生テキスト入力欄、下部に取込ボタンを配置します。
+Attachment:
+    なし
+Version:
+    0.9.0.0
+"""
+
+#region imports
+import tkinter as tk
+from tkinter import ttk
+
+from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.utils import fws_gui_util_window
+from fws_lib.gui.widgets import fws_gui_wgt_status_bar
+from fws_lib.gui.widgets import fws_gui_wgt_text_scrolled
+
+from fws_apps.tkinter.fws_chat_template_v2.constant import fws_const_chat_template
+#endregion
+
+#region classes
+class FwsViewChatTemplateDescriptionImport(tk.Toplevel):
+    """
+    Summary:
+        Description取込子画面のViewクラス。
+    Description:
+        tk.Toplevel を継承し、親画面中央へモーダル表示する1ペインUI
+        （上部ステータスバー、中央生テキスト入力欄、下部取込ボタン）を提供します。
+    Example:
+        fws_view_chat_template_description_import_obj = FwsViewChatTemplateDescriptionImport(root)
+        # -> <FwsViewChatTemplateDescriptionImport object>
+    """
+
+    #region Constructor
+    def __init__(self, parent: tk.Misc) -> None:
+        """
+        Summary:
+            Description取込子画面の基底クラスと参照変数を初期化します。
+        Description:
+            UI構築は build_ui へ分離し、コンストラクタでは親ウィンドウ参照と
+            ウィジェット属性の型宣言のみを行います。
+        Args:
+            parent: tk.Misc - 親ウィンドウまたは親ウィジェット。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_description_import_obj = FwsViewChatTemplateDescriptionImport(root)
+            # -> <FwsViewChatTemplateDescriptionImport object>
+        """
+        super().__init__(parent)
+        self._parent: tk.Misc = parent
+        """tk.Misc - 親ウィンドウ参照"""
+        self.frm_status_bar: fws_gui_wgt_status_bar.FwsStatusBar
+        """fws_gui_wgt_status_bar.FwsStatusBar - 子画面ステータスバー"""
+        self.txt_description: fws_gui_wgt_text_scrolled.FwsTextScrolled
+        """fws_gui_wgt_text_scrolled.FwsTextScrolled - 生テキスト入力欄"""
+        self.btn_import: ttk.Button
+        """ttk.Button - メイン画面取込実行ボタン"""
+    #endregion
+
+    #region Public Methods
+    def build_ui(self) -> None:
+        """
+        Summary:
+            Description取込子画面のUI構築・テーマ適用・親中央配置を行います。
+        Description:
+            ウィンドウ基本設定と1ペインのウィジェット配置を完了させた後、
+            現在テーマを子孫ウィジェットおよびステータスバーへ適用し、
+            親ウィンドウ中央へ配置します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_description_import_obj.build_ui()
+            # -> None（子画面UIを構築し、親ウィンドウ中央へ配置）
+        """
+        self._init_screen()
+        self._create_widgets()
+        fws_gui_util_style.apply_widget_theme(self)
+        self.frm_status_bar.refresh_theme()
+        self.update_idletasks()
+        default_geometry: str = (
+            f"{fws_const_chat_template.DEFAULT_DESC_IMPORT_WIDTH}"
+            f"x{fws_const_chat_template.DEFAULT_DESC_IMPORT_HEIGHT}"
+        )
+        fws_gui_util_window.setup_child_window(
+            self,
+            self._parent,
+            default_geometry,
+            fws_const_chat_template.DEFAULT_DESC_IMPORT_WIDTH,
+            fws_const_chat_template.DEFAULT_DESC_IMPORT_HEIGHT,
+        )
+
+    def get_description_text(self) -> str:
+        """
+        Summary:
+            入力欄の生テキストを非トリムで取得します。
+        Description:
+            先頭から末尾改行手前（end-1c）までの文字列を空白・改行を削らずに返却します。
+        Args:
+            なし
+        Returns:
+            str - 入力された生テキスト。
+        Example:
+            text = fws_view_chat_template_description_import_obj.get_description_text()
+            print(text)
+            # -> sample description
+        """
+        return str(self.txt_description.get("1.0", "end-1c"))
+
+    def set_status_message(
+        self,
+        message: str,
+        level: fws_gui_wgt_status_bar.FwsStatusLevelEnum = fws_gui_wgt_status_bar.FwsStatusLevelEnum.INFO,
+    ) -> None:
+        """
+        Summary:
+            子画面ステータスバーの表示メッセージと重要度レベルを更新します。
+        Description:
+            内部の FwsStatusBar.set_message へ委譲します。
+        Args:
+            message: str - 表示するメッセージ文字列。
+            level: fws_gui_wgt_status_bar.FwsStatusLevelEnum - 表示重要度レベル。既定値は INFO。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_chat_template_description_import_obj.set_status_message("取り込みました。")
+            # -> None（子画面ステータスバーの文言と配色を更新）
+        """
+        self.frm_status_bar.set_message(message, level)
+    #endregion
+
+    #region Private Methods
+    def _init_screen(self) -> None:
+        """
+        Summary:
+            子画面の基本ウィンドウ属性を設定します。
+        Description:
+            モーダル動作（transient / grab_set）、タイトル、および最小サイズを設定します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.transient(self._parent)
+        self.grab_set()
+        self.title("Description取込")
+        self.minsize(
+            fws_const_chat_template.MIN_DESC_IMPORT_WIDTH,
+            fws_const_chat_template.MIN_DESC_IMPORT_HEIGHT,
+        )
+
+    def _create_widgets(self) -> None:
+        """
+        Summary:
+            上部ステータスバー・下部アクション行・中央生テキスト入力欄を生成して配置します。
+        Description:
+            縮小時のボタン見切れを防ぐため、下部アクション行を中央テキスト欄より先に BOTTOM 配置します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.frm_status_bar = fws_gui_wgt_status_bar.FwsStatusBar(
+            self,
+            initial_text="生テキストを貼り付けて「取込」を押下してください。",
+        )
+        self.frm_status_bar.pack(side=tk.TOP, fill=tk.X, padx=8, pady=(8, 4))
+
+        # 縮小時の見切れ防止のため、伸縮するテキスト欄より先に下部アクション行を BOTTOM 配置する
+        frm_actions: ttk.Frame = ttk.Frame(self)
+        frm_actions.pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(4, 8))
+
+        self.btn_import = ttk.Button(frm_actions, text="取込")
+        self.btn_import.pack(side=tk.RIGHT)
+
+        frm_content: ttk.Frame = ttk.Frame(self, padding=6, style="Border.TFrame")
+        frm_content.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=8, pady=(0, 4))
+
+        lbl_input_title: ttk.Label = ttk.Label(frm_content, text="生テキスト入力")
+        lbl_input_title.pack(side=tk.TOP, anchor=tk.W, pady=(0, 4))
+
+        self.txt_description = fws_gui_wgt_text_scrolled.FwsTextScrolled(
+            frm_content,
+            undo=True,
+            wrap=tk.NONE,
+        )
+        self.txt_description.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
+    #endregion
+#endregion
+<<<FWS_FILE_END path="views/view/fws_view_chat_template_description_import.py" >>>

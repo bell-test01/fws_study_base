@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.3.0.1
+    2.5.0.1
 """
 #region imports
 import tkinter as tk
@@ -26,6 +26,11 @@ class FwsTextResizableScrolled(tk.Text):
     Description:
         tk.Text を単一継承し、外枠コンテナ（FwsManagedContainer）内に縦横スクロールバーと
         ドラッグ操作可能なリサイズグリップを配置して、pack/grid/place 操作を外枠へ転送します。
+    Example:
+        fws_text_resizable_scrolled_obj = FwsTextResizableScrolled(parent_frame, width=400, height=200)
+        fws_text_resizable_scrolled_obj.insert("1.0", "sample")
+        fws_text_resizable_scrolled_obj.get("1.0", "end-1c")
+        # -> 'sample'
     """
 
     #region Constructor
@@ -57,6 +62,9 @@ class FwsTextResizableScrolled(tk.Text):
             **text_kwargs: Any - tk.Text に渡す追加オプション。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_text_resizable_scrolled_obj = FwsTextResizableScrolled(parent_frame, width=400, height=200, min_width=120, min_height=80)
+            # -> <FwsTextResizableScrolled object>
         """
         self._fws_managed_container_obj: fws_gui_internal_geometry.FwsManagedContainer = (
             fws_gui_internal_geometry.FwsManagedContainer(
@@ -140,6 +148,9 @@ class FwsTextResizableScrolled(tk.Text):
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_text_resizable_scrolled_obj.destroy()
+            # -> None (Text本体と外枠コンテナを安全に破棄)
         """
         # Text本体と外枠コンテナの相互destroy呼び出しによる無限再帰を防ぐ再入防止ガード
         if self._is_destroying:

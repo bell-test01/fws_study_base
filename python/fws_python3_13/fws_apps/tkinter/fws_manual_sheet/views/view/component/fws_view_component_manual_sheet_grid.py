@@ -5,16 +5,17 @@ Description:
     4領域固定ヘッダ（コーナー・列ヘッダ・行ヘッダ・データ本体）の tk.Canvas と
     単一セル重ね合わせ ttk.Entry を用いた方眼紙シートの描画、スクロール同期、
     列幅のドラッグ変更、Excel 準拠 2 モード操作、矩形範囲選択、選択範囲の一括消去、
-    TSV 範囲コピー＆ペースト、Undo / Redo、インデント左側セルロック、
-    行の挿入・削除、およびインデント階層に基づく行折り畳み・一括開閉機能を提供します。
+    TSV 範囲コピー・カット＆ペースト、現在日付・時刻ショートカット入力、Undo / Redo、
+    インデント左側セルロック、行の挿入・削除、およびインデント階層に基づく行折り畳み・一括開閉機能を提供します。
 Attachment:
     なし
 Version:
-    0.5.0.0
+    0.8.1.0
 """
 #region imports
 import bisect
 import csv
+from datetime import datetime
 from functools import partial
 import io
 import tkinter as tk
@@ -34,6 +35,9 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         4領域固定ヘッダ付き方眼紙グリッドの描画・スクロール同期・列幅ドラッグ変更・
         セル編集・キーボード移動・矩形範囲選択・選択範囲の一括消去・TSV 範囲コピー＆ペースト・
         Undo / Redo・インデントロック・右クリック行操作・インデント階層に基づく行折り畳み・一括開閉を自律カプセル化して提供します。
+    Example:
+        fws_view_component_manual_sheet_grid_obj = FwsViewComponentManualSheetGrid(parent)
+        # -> <FwsViewComponentManualSheetGrid widget>
     """
 
     _RESIZE_HANDLE_MARGIN: int = 5
@@ -78,6 +82,9 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
             cell_font: tuple[str, int] - セル表示フォント。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_view_component_manual_sheet_grid_obj = FwsViewComponentManualSheetGrid(parent, default_row_count=40)
+            # -> <FwsViewComponentManualSheetGrid widget>
         """
         super().__init__(parent)
         self.columnconfigure(1, weight=1)
@@ -153,6 +160,10 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         """list[tuple[dict[str, str], tuple[int, int] | None]] - Redo 用状態スナップショットスタック"""
         self._collapsed_rows: set[int] = set()
         """set[int] - 折り畳み状態にある親行の 0 始まり論理行インデックス集合"""
+        self._highlighted_row_range: tuple[int, int] | None = None
+        """tuple[int, int] | None - 外部連携による強調表示対象の論理行範囲（開始行, 終了行）"""
+        self._last_row_shift: tuple[str, int] | None = None
+        """tuple[str, int] | None - 直前の行挿入・削除操作情報（("insert" | "delete", 基準論理行)）"""
     #endregion
 
     #region Public Methods
@@ -168,6 +179,9 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_view_component_manual_sheet_grid_obj.build_ui()
+            # -> 4領域キャンバスとスクロールバーが構築される
         """
         # 4領域（左上コーナー・列ヘッダ・行ヘッダ・本体）を bd=0 / highlightthickness=0 で1pxズレなく整列配置
         self.cvs_corner = tk.Canvas(
@@ -263,12 +277,16 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
             セル辞書データをシートへ読み込み、必要に応じて履歴・選択状態・行列数・列幅を初期化します。
         Description:
             編集中のセル入力を破棄した上で非空セル辞書を保持し、clear_history が True の場合は
-            選択状態・Undo/Redo履歴・行列数・列幅を初期値へ戻して範囲外セルに合わせて再拡張・再描画します。
+            選択状態・Undo/Redo履歴・折り畳み状態・ハイライト行範囲・直近行シフト情報・行列数・列幅を
+            初期値へ戻して範囲外セルに合わせて再拡張・再描画します。
         Args:
             cells: dict[str, str] - セル座標キー（R{row}C{col}）と文字列値の辞書。
             clear_history: bool - 履歴・選択状態・行列数・列幅をリセットする場合は True。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_view_component_manual_sheet_grid_obj.set_cells({"R0C0": "手順1"}, clear_history=True)
+            # -> セルデータが読み込まれ再描画される
         """
         self._discard_cell_edit()
         self._cells = {key: val for key, val in cells.items() if val}
@@ -282,6 +300,8 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
             self._redo_stack.clear()
             self._collapsed_rows.clear()
             self._col_widths.clear()
+            self._highlighted_row_range = None
+            self._last_row_shift = None
             self._row_count = self._default_row_count
             self._col_count = self._default_col_count
 
@@ -299,6 +319,9 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
             なし
         Returns:
             dict[str, str] - セル座標キーと文字列値の辞書。
+        Example:
+            cells = fws_view_component_manual_sheet_grid_obj.get_cells()
+            # -> {"R0C0": "手順1"}
         """
         self.commit_cell_edit()
         return dict(self._cells)
@@ -314,6 +337,9 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_view_component_manual_sheet_grid_obj.commit_cell_edit()
+            # -> 編集中セルの入力値が確定されエディタが閉じられる
         """
         if self._editing_cell is None or self.ent_cell_editor is None:
             return
@@ -329,9 +355,10 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         new_value: str = editor.get()
         key: str = f"R{row}C{col}"
         old_value: str = self._cells.get(key, "")
+        has_changes: bool = new_value != old_value
 
         # 値に変化があった場合のみ変更前スナップショットを積んでセル辞書を更新する
-        if new_value != old_value:
+        if has_changes:
             self._push_undo_snapshot()
             if new_value:
                 self._cells[key] = new_value
@@ -348,6 +375,67 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         editor.destroy()
         self._prune_collapsed_rows()
         self.redraw_sheet()
+        if has_changes:
+            self.event_generate("<<SheetCellsChanged>>")
+
+    def set_highlighted_row_range(
+        self,
+        row_range: tuple[int, int] | None,
+        scroll_to_top: bool = False,
+    ) -> None:
+        """
+        Summary:
+            指定した論理行範囲を強調表示し、必要に応じて先頭行へスクロールします。
+        Description:
+            折り畳み状態を変更せずに強調範囲を更新して再描画し、
+            scroll_to_top が True かつ範囲指定がある場合は対象先頭行を可視位置へ移動します。
+        Args:
+            row_range: tuple[int, int] | None - 強調する論理行範囲（開始行, 終了行）。解除時は None。
+            scroll_to_top: bool - 強調範囲の先頭行へスクロールする場合は True。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_manual_sheet_grid_obj.set_highlighted_row_range((0, 3), scroll_to_top=True)
+            # -> 0〜3行目が強調表示され先頭行が可視位置へスクロールされる
+        """
+        if row_range == self._highlighted_row_range and not scroll_to_top:
+            return
+        self._highlighted_row_range = row_range
+        self.redraw_sheet()
+        if scroll_to_top and row_range is not None:
+            self._ensure_cell_visible(row_range[0], 0)
+
+    def get_last_row_shift(self) -> tuple[str, int] | None:
+        """
+        Summary:
+            直前に実行された行挿入または行削除操作の情報を取得します。
+        Description:
+            <<SheetRowShifted>> イベント受信側が操作種別と基準論理行を参照するために返却します。
+        Args:
+            なし
+        Returns:
+            tuple[str, int] | None - ("insert" | "delete", 基準論理行インデックス)。未発生時は None。
+        Example:
+            shift = fws_view_component_manual_sheet_grid_obj.get_last_row_shift()
+            # -> ("insert", 2)
+        """
+        return self._last_row_shift
+
+    def get_selected_cell(self) -> tuple[int, int] | None:
+        """
+        Summary:
+            現在選択中のセル座標（論理行, 列）を取得します。
+        Description:
+            セルが未選択の場合は None を返却します。
+        Args:
+            なし
+        Returns:
+            tuple[int, int] | None - 選択中セルの (row, col)。未選択時は None。
+        Example:
+            selected = fws_view_component_manual_sheet_grid_obj.get_selected_cell()
+            # -> (0, 0)
+        """
+        return self._selected_cell
 
     def redraw_sheet(self) -> None:
         """
@@ -361,6 +449,9 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_view_component_manual_sheet_grid_obj.redraw_sheet()
+            # -> 4領域キャンバスが最新状態で再描画される
         """
         self.cvs_corner.delete("sheet_content")
         self.cvs_col_header.delete("sheet_content")
@@ -461,6 +552,20 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         for vis_idx, row in enumerate(visible_rows):
             y0: int = vis_idx * cell_h
             y1: int = y0 + cell_h
+            # 外部連携の強調対象行は行ヘッダ左端に縦アクセントバーを描画する
+            if (
+                self._highlighted_row_range is not None
+                and self._highlighted_row_range[0] <= row <= self._highlighted_row_range[1]
+            ):
+                self.cvs_row_header.create_rectangle(
+                    0,
+                    y0,
+                    3,
+                    y1,
+                    fill=palette["accent_bg"],
+                    outline="",
+                    tags="sheet_content",
+                )
             self.cvs_row_header.create_line(
                 0,
                 y1,
@@ -523,6 +628,21 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
             outline="",
             tags="sheet_content",
         )
+        # 外部連携の強調対象行背景はインデントロック背景より背面へ全幅描画する
+        if self._highlighted_row_range is not None:
+            hl_start, hl_end = self._highlighted_row_range
+            for vis_idx, row in enumerate(visible_rows):
+                if hl_start <= row <= hl_end:
+                    hl_y0: int = vis_idx * cell_h
+                    self.cvs_sheet.create_rectangle(
+                        0,
+                        hl_y0,
+                        total_width,
+                        hl_y0 + cell_h,
+                        fill=palette["hover_bg"],
+                        outline="",
+                        tags="sheet_content",
+                    )
         if self._enable_indent_lock:
             for row, min_col in row_min_cols.items():
                 if min_col <= 0:
@@ -595,14 +715,22 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
             cell_y0: int = cell_vis_idx * cell_h
             cell_x1: int = col_edges[col + 1]
             cell_y1: int = cell_y0 + cell_h
-            # 複数選択範囲内の非空セルは選択背景を潰さないよう hover_bg でクリップする
+            # 複数選択範囲内または強調行内の非空セルは背景を白抜きにしないよう hover_bg でクリップする
             in_multi_selection: bool = (
                 is_multi_selected
                 and selection_bounds is not None
                 and selection_bounds[0] <= row <= selection_bounds[1]
                 and selection_bounds[2] <= col <= selection_bounds[3]
             )
-            clip_fill: str = palette["hover_bg"] if in_multi_selection else palette["input_bg"]
+            in_highlight_row: bool = (
+                self._highlighted_row_range is not None
+                and self._highlighted_row_range[0] <= row <= self._highlighted_row_range[1]
+            )
+            clip_fill: str = (
+                palette["hover_bg"]
+                if (in_multi_selection or in_highlight_row)
+                else palette["input_bg"]
+            )
             # 空セル上へは文字をはみ出し表示しつつ、右隣が非空セルならその背景矩形で自然にクリップする
             self.cvs_sheet.create_rectangle(
                 cell_x0 + 1,
@@ -657,7 +785,7 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         Description:
             クリック・ドラッグ範囲選択・ダブルクリック・右クリック・ホイールスクロールに加え、
             選択状態専用のセル移動・Shift範囲選択・編集開始・直接文字入力編集開始・
-            範囲消去・コピー/ペースト・Undo/Redo・行挿入削除キーを接続します。
+            範囲消去・コピー/カット/ペースト・日付/時刻入力・Undo/Redo・行挿入削除キーを接続します。
         Args:
             なし
         Returns:
@@ -672,7 +800,7 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         self.cvs_sheet.bind("<MouseWheel>", self._on_canvas_mouse_wheel)
         self.cvs_sheet.bind("<Shift-MouseWheel>", self._on_canvas_shift_mouse_wheel)
 
-        # 選択状態でのセル移動・範囲選択・編集開始・消去・コピー/ペースト・Undo/Redo（OS標準操作の特例として Ctrl+C/V/Z/Y を割当）
+        # 選択状態でのセル移動・範囲選択・編集開始・消去・コピー/カット/ペースト・日付/時刻入力・Undo/Redo（OS標準操作の特例として Ctrl+C/X/V/Z/Y 等を割当）
         self.cvs_sheet.bind("<Up>", partial(self._on_canvas_move_key, d_row=-1, d_col=0))
         self.cvs_sheet.bind("<Down>", partial(self._on_canvas_move_key, d_row=1, d_col=0))
         self.cvs_sheet.bind("<Left>", partial(self._on_canvas_move_key, d_row=0, d_col=-1))
@@ -690,8 +818,12 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         self.cvs_sheet.bind("<BackSpace>", self._on_canvas_delete_key)
         self.cvs_sheet.bind("<Control-c>", self._on_canvas_copy_key)
         self.cvs_sheet.bind("<Control-C>", self._on_canvas_copy_key)
+        self.cvs_sheet.bind("<Control-x>", self._on_canvas_cut_key)
+        self.cvs_sheet.bind("<Control-X>", self._on_canvas_cut_key)
         self.cvs_sheet.bind("<Control-v>", self._on_canvas_paste_key)
         self.cvs_sheet.bind("<Control-V>", self._on_canvas_paste_key)
+        self.cvs_sheet.bind("<Control-semicolon>", self._on_canvas_insert_date_key)
+        self.cvs_sheet.bind("<Control-colon>", self._on_canvas_insert_time_key)
         self.cvs_sheet.bind("<Control-z>", self._on_canvas_undo_key)
         self.cvs_sheet.bind("<Control-y>", self._on_canvas_redo_key)
 
@@ -1147,6 +1279,8 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         self._ensure_cell_visible(row, col)
         self._sync_ime_caret()
         self.cvs_sheet.focus_set()
+        # フロー側で別ノード選択後に直前と同じセルを再クリックしても即座に再同期できるよう常に発火する（同値時の不要な再描画は受信側の早期リターンで抑止される）
+        self.event_generate("<<SheetSelectionChanged>>")
 
     def _sync_ime_caret(self) -> None:
         """
@@ -1321,11 +1455,14 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
 
         if row not in self._get_visible_rows():
             self._expand_rows_covering(row, row)
+        prev_selected: tuple[int, int] | None = self._selected_cell
         self._selected_cell = (row, col)
         self._selection_end = (row, col)
         self._editing_cell = (row, col)
         self.redraw_sheet()
         self._ensure_cell_visible(row, col)
+        if prev_selected != self._selected_cell:
+            self.event_generate("<<SheetSelectionChanged>>")
 
         visible_rows: list[int] = self._get_visible_rows()
         vis_idx: int = visible_rows.index(row)
@@ -1367,6 +1504,8 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
             "<Shift-Tab>",
             partial(self._on_editor_commit_and_move, d_row=0, d_col=-1),
         )
+        self.ent_cell_editor.bind("<Control-semicolon>", self._on_editor_insert_date_key)
+        self.ent_cell_editor.bind("<Control-colon>", self._on_editor_insert_time_key)
         self.ent_cell_editor.bind("<FocusOut>", self._on_editor_focus_out)
         self.ent_cell_editor.bind("<Escape>", self._on_editor_escape)
 
@@ -1435,10 +1574,12 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         }
         self._selected_cell = (target_row, sel_col)
         self._selection_end = (target_row, sel_col)
+        self._last_row_shift = ("insert", target_row)
         self.redraw_sheet()
         self._ensure_cell_visible(target_row, sel_col)
         self._sync_ime_caret()
         self.cvs_sheet.focus_set()
+        self.event_generate("<<SheetRowShifted>>")
 
     def _delete_selected_row(self) -> None:
         """
@@ -1471,6 +1612,7 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         if new_cells == self._cells:
             return
 
+        prev_selected: tuple[int, int] | None = self._selected_cell
         self._push_undo_snapshot()
         self._cells = new_cells
         # 初期行数を下回らない範囲で行数を詰めた上で残存データに合わせて再拡張する
@@ -1486,12 +1628,15 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         clamped_row: int = min(target_row, self._row_count - 1)
         self._selected_cell = (clamped_row, sel_col)
         self._selection_end = (clamped_row, sel_col)
+        self._last_row_shift = ("delete", target_row)
         self._ensure_selection_visible_after_fold(self._get_visible_rows())
         self.redraw_sheet()
-        if self._selected_cell is not None:
-            self._ensure_cell_visible(self._selected_cell[0], self._selected_cell[1])
+        self._ensure_cell_visible(self._selected_cell[0], self._selected_cell[1])
         self._sync_ime_caret()
         self.cvs_sheet.focus_set()
+        self.event_generate("<<SheetRowShifted>>")
+        if prev_selected != self._selected_cell:
+            self.event_generate("<<SheetSelectionChanged>>")
 
     def _toggle_fold_row(self, row: int) -> None:
         """
@@ -1505,6 +1650,7 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         Returns:
             None - 戻り値なし。
         """
+        prev_selected: tuple[int, int] | None = self._selected_cell
         if row in self._collapsed_rows:
             self._collapsed_rows.discard(row)
         else:
@@ -1513,6 +1659,8 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         self.redraw_sheet()
         self._sync_ime_caret()
         self.cvs_sheet.focus_set()
+        if prev_selected != self._selected_cell:
+            self.event_generate("<<SheetSelectionChanged>>")
 
     def _collapse_all_rows(self) -> None:
         """
@@ -1527,11 +1675,14 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
             None - 戻り値なし。
         """
         self.commit_cell_edit()
+        prev_selected: tuple[int, int] | None = self._selected_cell
         self._collapsed_rows = set(self._get_fold_ranges().keys())
         self._ensure_selection_visible_after_fold(self._get_visible_rows())
         self.redraw_sheet()
         self._sync_ime_caret()
         self.cvs_sheet.focus_set()
+        if prev_selected != self._selected_cell:
+            self.event_generate("<<SheetSelectionChanged>>")
 
     def _expand_all_rows(self) -> None:
         """
@@ -1936,54 +2087,21 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
             self._start_cell_edit(self._selected_cell[0], self._selected_cell[1])
         return "break"
 
-    def _on_canvas_delete_key(self, _event: tk.Event) -> str:
+    def _copy_selection_to_clipboard(self) -> None:
         """
         Summary:
-            選択状態での Delete / BackSpace キー押下時に選択範囲内のセル内容を一括消去します。
-        Description:
-            現在の選択矩形範囲内に非空セルが 1 件以上存在する場合のみ Undo 履歴を 1 回記録し、
-            該当セルを一括削除して再描画します。
-        Args:
-            _event: tk.Event - キーイベント。
-        Returns:
-            str - Tkinter 標準イベント伝播抑止用の "break"。
-        """
-        bounds: tuple[int, int, int, int] | None = self._get_selection_bounds()
-        if bounds is None:
-            return "break"
-        min_row, max_row, min_col, max_col = bounds
-        visible_set: set[int] = set(self._get_visible_rows())
-        target_keys: list[str] = [
-            f"R{row}C{col}"
-            for row in range(min_row, max_row + 1)
-            if row in visible_set
-            for col in range(min_col, max_col + 1)
-            if f"R{row}C{col}" in self._cells
-        ]
-        if not target_keys:
-            return "break"
-        self._push_undo_snapshot()
-        for key in target_keys:
-            self._cells.pop(key, None)
-        self._prune_collapsed_rows()
-        self.redraw_sheet()
-        return "break"
-
-    def _on_canvas_copy_key(self, _event: tk.Event) -> str:
-        """
-        Summary:
-            Ctrl+C キー押下時に現在の選択範囲のうち表示されている行を TSV 形式でクリップボードへコピーします。
+            現在の選択範囲のうち表示されている行を TSV 形式でクリップボードへコピーします。
         Description:
             選択矩形範囲のうち現在表示されている行のセル値のみをタブ区切り・改行区切りの TSV 文字列へ整形し、
             OS クリップボードへ設定します。
         Args:
-            _event: tk.Event - Ctrl+C キーイベント。
+            なし
         Returns:
-            str - Tkinter 標準イベント伝播抑止用の "break"。
+            None - 戻り値なし。
         """
         bounds: tuple[int, int, int, int] | None = self._get_selection_bounds()
         if bounds is None:
-            return "break"
+            return
         min_row, max_row, min_col, max_col = bounds
         visible_set: set[int] = set(self._get_visible_rows())
         lines: list[str] = [
@@ -1994,10 +2112,151 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
             for row in range(min_row, max_row + 1)
             if row in visible_set
         ]
+        # 選択行がすべて折り畳み中で可視行が無い場合は既存クリップボードを保護して終了する
+        if not lines:
+            return
         tsv_text: str = "\n".join(lines)
         self.clipboard_clear()
         self.clipboard_append(tsv_text)
         self.update_idletasks()
+
+    def _clear_selected_cells(self) -> None:
+        """
+        Summary:
+            現在の選択範囲のうち表示されている行の非空セルを一括消去します。
+        Description:
+            表示行限定の選択矩形範囲内に非空セルが 1 件以上存在する場合のみ Undo 履歴を 1 回記録し、
+            該当セルを削除して折り畳み整合性整理・再描画・変更イベント発火を実行します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        bounds: tuple[int, int, int, int] | None = self._get_selection_bounds()
+        if bounds is None:
+            return
+        min_row, max_row, min_col, max_col = bounds
+        visible_set: set[int] = set(self._get_visible_rows())
+        target_keys: list[str] = [
+            f"R{row}C{col}"
+            for row in range(min_row, max_row + 1)
+            if row in visible_set
+            for col in range(min_col, max_col + 1)
+            if f"R{row}C{col}" in self._cells
+        ]
+        if not target_keys:
+            return
+        self._push_undo_snapshot()
+        for key in target_keys:
+            self._cells.pop(key, None)
+        self._prune_collapsed_rows()
+        self.redraw_sheet()
+        self.event_generate("<<SheetCellsChanged>>")
+
+    def _set_selected_cell_value(self, text: str) -> None:
+        """
+        Summary:
+            現在選択中の単一セルへ指定文字列を上書き設定します。
+        Description:
+            未選択・インデントロック対象・現在値と同値の場合は何もしません。
+            変更時は Undo 履歴を記録して値を設定し、再描画および変更通知イベントを発火します。
+        Args:
+            text: str - 設定する文字列。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._selected_cell is None:
+            return
+        row_idx, col_idx = self._selected_cell
+        if self._is_cell_locked(row_idx, col_idx):
+            return
+        key: str = f"R{row_idx}C{col_idx}"
+        if self._cells.get(key, "") == text:
+            return
+        self._push_undo_snapshot()
+        self._cells[key] = text
+        # 境界行・境界列への非空入力時は次の入力に備えて1行・1列先読み拡張する
+        if text:
+            if row_idx >= self._row_count - 1:
+                self._row_count = row_idx + 2
+            if col_idx >= self._col_count - 1:
+                self._col_count = col_idx + 2
+        self._selection_end = self._selected_cell
+        self._prune_collapsed_rows()
+        self.redraw_sheet()
+        self.event_generate("<<SheetCellsChanged>>")
+
+    def _on_canvas_delete_key(self, _event: tk.Event) -> str:
+        """
+        Summary:
+            選択状態での Delete / BackSpace キー押下時に選択範囲内のセル内容を一括消去します。
+        Description:
+            共通消去ヘルパーを呼び出して表示行内の選択セルを一括消去します。
+        Args:
+            _event: tk.Event - キーイベント。
+        Returns:
+            str - Tkinter 標準イベント伝播抑止用の "break"。
+        """
+        self._clear_selected_cells()
+        return "break"
+
+    def _on_canvas_copy_key(self, _event: tk.Event) -> str:
+        """
+        Summary:
+            Ctrl+C キー押下時に現在の選択範囲のうち表示されている行を TSV 形式でクリップボードへコピーします。
+        Description:
+            共通コピーヘルパーを呼び出して OS クリップボードへ TSV 文字列を設定します。
+        Args:
+            _event: tk.Event - Ctrl+C キーイベント。
+        Returns:
+            str - Tkinter 標準イベント伝播抑止用の "break"。
+        """
+        self._copy_selection_to_clipboard()
+        return "break"
+
+    def _on_canvas_cut_key(self, _event: tk.Event) -> str:
+        """
+        Summary:
+            Ctrl+X キー押下時に選択範囲を TSV 形式でコピーして表示行内のセルを一括消去します。
+        Description:
+            未選択時はイベント抑止のみ行い、選択時は共通コピー処理・共通消去処理を順に実行します。
+        Args:
+            _event: tk.Event - Ctrl+X キーイベント。
+        Returns:
+            str - Tkinter 標準イベント伝播抑止用の "break"。
+        """
+        if self._get_selection_bounds() is None:
+            return "break"
+        self._copy_selection_to_clipboard()
+        self._clear_selected_cells()
+        return "break"
+
+    def _on_canvas_insert_date_key(self, _event: tk.Event) -> str:
+        """
+        Summary:
+            Ctrl+; キー押下時に現在選択中セルへ本日の日付（YYYY/MM/DD）を設定します。
+        Description:
+            選択セルの値を現在日付文字列へ置き換えます。
+        Args:
+            _event: tk.Event - Ctrl+; キーイベント。
+        Returns:
+            str - Tkinter 標準イベント伝播抑止用の "break"。
+        """
+        self._set_selected_cell_value(datetime.now().strftime("%Y/%m/%d"))
+        return "break"
+
+    def _on_canvas_insert_time_key(self, _event: tk.Event) -> str:
+        """
+        Summary:
+            Ctrl+: キー押下時に現在選択中セルへ現在時刻（HH:MM）を設定します。
+        Description:
+            選択セルの値を現在時刻文字列へ置き換えます。
+        Args:
+            _event: tk.Event - Ctrl+: キーイベント。
+        Returns:
+            str - Tkinter 標準イベント伝播抑止用の "break"。
+        """
+        self._set_selected_cell_value(datetime.now().strftime("%H:%M"))
         return "break"
 
     def _on_canvas_paste_key(self, _event: tk.Event) -> str:
@@ -2059,12 +2318,17 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
 
         self._expand_rows_covering(start_row, end_row, extra_ranges=prev_fold_ranges)
         self._prune_collapsed_rows()
+        prev_selected: tuple[int, int] | None = self._selected_cell
         self._selected_cell = (start_row, start_col)
         self._selection_end = (end_row, end_col)
         # 拡張後の scrollregion を確定させてから起点セルへ可視スクロール追従する
         self.redraw_sheet()
         self._ensure_cell_visible(start_row, start_col)
         self._sync_ime_caret()
+        if has_changes:
+            self.event_generate("<<SheetCellsChanged>>")
+        if prev_selected != self._selected_cell:
+            self.event_generate("<<SheetSelectionChanged>>")
         return "break"
 
     def _restore_history_snapshot(
@@ -2084,6 +2348,7 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         Returns:
             None - 戻り値なし。
         """
+        prev_selected: tuple[int, int] | None = self._selected_cell
         self._cells = cells
         self._selected_cell = selected_cell
         self._selection_end = selected_cell
@@ -2098,6 +2363,9 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         if self._selected_cell is not None:
             self._ensure_cell_visible(self._selected_cell[0], self._selected_cell[1])
         self._sync_ime_caret()
+        self.event_generate("<<SheetCellsChanged>>")
+        if prev_selected != self._selected_cell:
+            self.event_generate("<<SheetSelectionChanged>>")
 
     def _on_canvas_undo_key(self, _event: tk.Event) -> str:
         """
@@ -2244,6 +2512,51 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         row, col = self._editing_cell
         self.commit_cell_edit()
         self._move_selection_from(row, col, d_row, d_col)
+        return "break"
+
+    def _insert_text_into_editor(self, text: str) -> None:
+        """
+        Summary:
+            セル編集中 Entry のカーソル位置へ指定文字列を挿入します。
+        Description:
+            選択範囲がある場合は先に削除し、挿入位置（tk.INSERT）へ文字列を差し込みます。
+        Args:
+            text: str - 挿入する文字列。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self.ent_cell_editor is None:
+            return
+        if self.ent_cell_editor.selection_present():
+            self.ent_cell_editor.delete(tk.SEL_FIRST, tk.SEL_LAST)
+        self.ent_cell_editor.insert(tk.INSERT, text)
+
+    def _on_editor_insert_date_key(self, _event: tk.Event) -> str:
+        """
+        Summary:
+            セル編集中に Ctrl+; キーが押された際に現在日付（YYYY/MM/DD）をカーソル位置へ挿入します。
+        Description:
+            選択範囲がある場合は置換する形で日付文字列を挿入します。
+        Args:
+            _event: tk.Event - Ctrl+; キーイベント。
+        Returns:
+            str - Tkinter 標準イベント伝播抑止用の "break"。
+        """
+        self._insert_text_into_editor(datetime.now().strftime("%Y/%m/%d"))
+        return "break"
+
+    def _on_editor_insert_time_key(self, _event: tk.Event) -> str:
+        """
+        Summary:
+            セル編集中に Ctrl+: キーが押された際に現在時刻（HH:MM）をカーソル位置へ挿入します。
+        Description:
+            選択範囲がある場合は置換する形で時刻文字列を挿入します。
+        Args:
+            _event: tk.Event - Ctrl+: キーイベント。
+        Returns:
+            str - Tkinter 標準イベント伝播抑止用の "break"。
+        """
+        self._insert_text_into_editor(datetime.now().strftime("%H:%M"))
         return "break"
 
     def _on_editor_focus_out(self, _event: tk.Event) -> None:

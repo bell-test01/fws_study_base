@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    0.2.0.0
+    0.7.0.0
 """
 #region imports
 from pathlib import Path
@@ -41,6 +41,9 @@ def main() -> None:
         なし
     Returns:
         None - 戻り値なし。
+    Example:
+        main()
+        # -> メイン画面が起動しイベントループが開始される
     """
     fws_event_manual_sheet_obj: fws_event_manual_sheet.FwsEventManualSheet = (
         fws_event_manual_sheet.FwsEventManualSheet()

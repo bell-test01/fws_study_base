@@ -1,5 +1,5 @@
 <<<FWS_BUNDLE_META app="fws_sqlite_viewer" part="1/1" files="24" >>>
-<<<FWS_FILE_BEGIN path="README.md" sha256="ccb66ad3bdd6a5717ea4eff8695eba570ac7f8a647131a075fea47107e5ba30b" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="README.md" sha256="df7aec9b65e9b8905bdb3236c665a1e2ce9dc5c03ba20351ad3ecf8287d7bd76" eof_nl="1" >>>
 # FWS SQLite Viewer
 
 FWS SQLite Viewer は、FWSアーキテクチャ（View / Event / Logic / Businessの完全分離）に基づいて構築された、軽量なSQLiteデータベース閲覧・クエリ実行ツールです。
@@ -45,10 +45,10 @@ python fws_apps/tkinter/fws_sqlite_viewer/fws_sqlite_viewer.pyw
 1. **データベースを開く**
     - 画面上部の「Open DB」ボタンをクリックし、閲覧したい `.db` や `.sqlite` ファイルを選択します。
     - または、直接テキストボックスにパスを入力してEnterキーを押します。
-2. **テーブルとスキーマの確認**
+1. **テーブルとスキーマの確認**
     - 左側のリストにテーブル一覧が表示されます。
     - テーブル名をクリックすると、右上のパネルにそのテーブルの構造（スキーマ）が表示され、同時に「全件取得（SELECT *）」のクエリがSQL入力エリアに自動セットされます。
-3. **SQLの実行**
+1. **SQLの実行**
     - 画面中央のテキストボックスにSQLを記述し、「Run Query」ボタン（または `Alt + X`）を押すと、結果が下部のデータグリッドに表示されます。
 
 ## 更新履歴
@@ -66,6 +66,46 @@ python fws_apps/tkinter/fws_sqlite_viewer/fws_sqlite_viewer.pyw
 - **v1.0.0.0 (2026/09/21)**: 初回リリース、バージョン管理導入。
 
 ## バージョン別更新ファイル履歴
+
+### 3.0.1.0
+- `README.md`
+- `constant/fws_const_sqlite_viewer.py`
+- `docs_fws_sqlite_viewer/01_architecture_and_spec.md`
+- `docs_fws_sqlite_viewer/02_active_tasks_and_handover.md`
+- `docs_fws_sqlite_viewer/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
+- `views/event/fws_event_sqlite_viewer.py`
+
+### 3.0.0.0
+- `README.md`
+- `constant/fws_const_sqlite_viewer.py`
+- `data/init_db_data.sql`
+- `docs_fws_sqlite_viewer/01_architecture_and_spec.md`
+- `docs_fws_sqlite_viewer/02_active_tasks_and_handover.md`
+- `docs_fws_sqlite_viewer/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
+
+### 2.3.0.0
+- `README.md`
+- `constant/fws_const_sqlite_viewer.py`
+- `data/init_db_data.sql`
+- `docs_fws_sqlite_viewer/01_architecture_and_spec.md`
+- `docs_fws_sqlite_viewer/02_active_tasks_and_handover.md`
+- `docs_fws_sqlite_viewer/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
+
+### 2.2.0.0
+- `README.md`
+- `constant/fws_const_sqlite_viewer.py`
+- `data/init_db_data.sql`
+- `docs_fws_sqlite_viewer/01_architecture_and_spec.md`
+- `docs_fws_sqlite_viewer/02_active_tasks_and_handover.md`
+- `docs_fws_sqlite_viewer/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
 
 ### 2.1.0.2
 - `constant/fws_const_sqlite_viewer.py`
@@ -1378,22 +1418,24 @@ class FwsEntitySqliteViewerTableSchema:
     """int - プライマリキー順（1以上: PK, 0: 非PK）"""
 #endregion
 <<<FWS_FILE_END path="businesses/entity/fws_entity_sqlite_viewer_table_schema.py" >>>
-<<<FWS_FILE_BEGIN path="constant/fws_const_sqlite_viewer.py" sha256="7bea94832c294094d008b6abf5222ddba7723da1b7b050562de64dd7c53ba739" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="constant/fws_const_sqlite_viewer.py" sha256="a7f4010dfee92b9ddc03149d567a45af4c09417f07fa4a4caf6270435790dd83" eof_nl="1" >>>
 """
 Summary:
     fws_const_sqlite_viewer 定数定義および初期設定モジュール。
 Description:
-    fws_sqlite_viewer アプリ全体で使用する定数、パス管理変数、およびロガー・セッション・メッセージの初期設定関数を提供します。
+    fws_sqlite_viewer アプリ全体で使用する定数、パス管理変数、およびロガー・セッション・メッセージ・固定値（master_code_value）マスタの初期設定関数を提供します。
 Attachment:
     なし
 Version:
-    2.1.0.2
+    3.0.1.0
 """
 #region imports
 from pathlib import Path
 from typing import Any
 
+from fws_lib.constant import fws_const_lib
 from fws_lib.general import (
+    fws_common_master,
     fws_file,
     fws_json,
     fws_log,
@@ -1405,33 +1447,54 @@ from fws_lib.gui.utils import fws_gui_util_event_exception
 #------------------------------------------------------------------------------
 # アプリケーション管理値
 #------------------------------------------------------------------------------
-APP_VERSION: str = "2.1.0.2"
+APP_VERSION: str = "3.0.1.0"
 """str - アプリケーションバージョン"""
 APP_NAME_ENGLISH: str = "fws_sqlite_viewer"
 """str - アプリケーション英語名称"""
-APP_FONT_NAME: str = "Meiryo UI"
+APP_TOOL_ID: str = "T0002"
+"""str - 共通マスタ上の自アプリツールID"""
+APP_FONT_NAME: str = ""
 """str - アプリケーション標準フォント名"""
+
+#------------------------------------------------------------------------------
+# 固定値マスタ（master_code_value）グループ・コードID定数
+#------------------------------------------------------------------------------
+CODE_GROUP_APP_FONT: str = "APP_FONT"
+"""str - 共通UIフォント設定コードグループID"""
+CODE_ID_FONT_NAME: str = "FONT_NAME"
+"""str - 標準フォント名コードID"""
+CODE_ID_FONT_SIZE: str = "FONT_SIZE"
+"""str - 標準フォントサイズコードID"""
+CODE_ID_MIN_FONT_SIZE: str = "MIN_FONT_SIZE"
+"""str - 最小フォントサイズコードID"""
+CODE_ID_MAX_FONT_SIZE: str = "MAX_FONT_SIZE"
+"""str - 最大フォントサイズコードID"""
+CODE_GROUP_UI_SETTINGS: str = "UI_SETTINGS"
+"""str - UI設定コードグループID"""
+CODE_ID_WINDOW_MIN_WIDTH: str = "WINDOW_MIN_WIDTH"
+"""str - ウィンドウ最小幅コードID"""
+CODE_ID_WINDOW_MIN_HEIGHT: str = "WINDOW_MIN_HEIGHT"
+"""str - ウィンドウ最小高さコードID"""
+CODE_ID_STATUS_MESSAGE_TIMEOUT_MS: str = "STATUS_MESSAGE_TIMEOUT_MS"
+"""str - ステータスバー一時メッセージ表示時間コードID"""
+CODE_ID_DEFAULT_MAIN_GEOMETRY: str = "DEFAULT_MAIN_GEOMETRY"
+"""str - メイン画面デフォルトジオメトリコードID"""
+CODE_GROUP_SQL_DATA_TYPES: str = "SQL_DATA_TYPES"
+"""str - SQLデータ型候補コードグループID"""
 
 #------------------------------------------------------------------------------
 # 画面・UI定数
 #------------------------------------------------------------------------------
 WINDOW_TITLE: str = f"{APP_NAME_ENGLISH} v{APP_VERSION}"
 """str - メインウィンドウのタイトル"""
-WINDOW_MIN_WIDTH: int = 600
+WINDOW_MIN_WIDTH: int = 0
 """int - ウィンドウの最小幅"""
-WINDOW_MIN_HEIGHT: int = 400
+WINDOW_MIN_HEIGHT: int = 0
 """int - ウィンドウの最小高さ"""
-STATUS_MESSAGE_TIMEOUT_MS: int = 3000
+STATUS_MESSAGE_TIMEOUT_MS: int = 0
 """int - ステータスバーの一時メッセージ表示時間（ミリ秒）"""
 
-SQL_DATA_TYPES: list[str] = [
-    "INTEGER", "INT", "BIGINT", "SMALLINT", "TINYINT", "BIT",
-    "DECIMAL(18,2)", "FLOAT", "REAL", "NUMERIC",
-    "VARCHAR(50)", "VARCHAR(255)", "VARCHAR(MAX)",
-    "NVARCHAR(50)", "NVARCHAR(255)", "NVARCHAR(MAX)", "TEXT",
-    "DATE", "TIME", "DATETIME", "DATETIME2",
-    "UNIQUEIDENTIFIER", "BLOB", "VARBINARY(MAX)",
-]
+SQL_DATA_TYPES: list[str] = []
 """list[str] - SQLiteおよびSQL Serverでよく用いられるデータ型のリスト"""
 
 VIEW_NAME_FWS_VIEW_SQLITE_VIEWER: str = "fws_view_sqlite_viewer"
@@ -1452,7 +1515,7 @@ def initialize_application(project_dir: Path, app_dir: Path) -> None:
         アプリケーションの全体初期化を実行します。
     Description:
         ルートディレクトリ設定、ロギング設定、イベント例外ハンドラ設定、セッションファイル読み込み、
-        共通マスタデータベース初期化、および共通メッセージマスタ読み込みを順次実行します。
+        共通マスタデータベース初期化、共通メッセージマスタ読み込み、および固定値（master_code_value）マスタ読み込みを順次実行します。
     Args:
         project_dir: Path - プロジェクトのルートディレクトリパス。
         app_dir: Path - アプリケーションのルートディレクトリパス。
@@ -1465,6 +1528,7 @@ def initialize_application(project_dir: Path, app_dir: Path) -> None:
     _setup_session_file_data()
     _create_init_db_file()
     _setup_messages()
+    _setup_code_values()
 
 
 #region PathSetting
@@ -1501,12 +1565,10 @@ PATH_APP_LOG_FILE: Path = Path()
 #--------------------------------------
 DIR_DB: Path = Path()
 """Path - データベース共通ディレクトリ"""
-PATH_MST_COMMON_DB_FILE: Path = Path()
+PATH_MASTER_COMMON_DB_FILE: Path = Path()
 """Path - 共通マスタDBファイルパス"""
-DB_NAME_MST_COMMON: str = "fws_mst_common"
-"""str - 共通マスタデータベース名称（兼ATTACHスキーマエイリアス名）"""
-ATTACHE_DB_PATHS: dict[str, str | Path] = {}
-"""dict[str, str | Path] - アタッチデータベースパス辞書"""
+PATH_INIT_MASTER_COMMON_SQL: Path = Path()
+"""Path - 共通マスタDBスキーマ初期化SQLファイルパス"""
 
 
 def _setup_app_dir(project_dir: Path, app_dir: Path) -> None:
@@ -1524,8 +1586,8 @@ def _setup_app_dir(project_dir: Path, app_dir: Path) -> None:
     global DIR_PROJECT \
         , DIR_APP \
         , DIR_DB \
-        , PATH_MST_COMMON_DB_FILE \
-        , ATTACHE_DB_PATHS \
+        , PATH_MASTER_COMMON_DB_FILE \
+        , PATH_INIT_MASTER_COMMON_SQL \
         , DIR_APP_DATA \
         , PATH_APP_SESSION_FILE \
         , DIR_APP_OUTPUT, DIR_APP_TMP, DIR_APP_LOG \
@@ -1541,10 +1603,10 @@ def _setup_app_dir(project_dir: Path, app_dir: Path) -> None:
     PATH_APP_LOG_FILE = DIR_APP_LOG / f"{APP_NAME_ENGLISH}.log"
 
     DIR_DB = DIR_APP.parent.parent / "DB"
-    PATH_MST_COMMON_DB_FILE = DIR_DB / f"{DB_NAME_MST_COMMON}.db"
-    ATTACHE_DB_PATHS = {
-        DB_NAME_MST_COMMON: PATH_MST_COMMON_DB_FILE,
-    }
+    PATH_MASTER_COMMON_DB_FILE = DIR_DB / fws_const_lib.FILE_NAME_MASTER_COMMON_DB
+    PATH_INIT_MASTER_COMMON_SQL = (
+        DIR_PROJECT / "fws_lib" / "general" / "sql" / "init_master_common.sql"
+    )
 #endregion
 #endregion
 
@@ -1605,7 +1667,7 @@ SESSION_DATA: dict[str, Any] = {}
 """dict[str, Any] - セッションデータメモリ保持用辞書"""
 SESSION_KEY_GEOMETRY: str = "geometry"
 """str - ウィンドウジオメトリのキー"""
-DEFAULT_MAIN_GEOMETRY: str = "1000x650"
+DEFAULT_MAIN_GEOMETRY: str = ""
 """str - メイン画面デフォルトジオメトリ"""
 SESSION_KEY_FONT_SIZE: str = "font_size"
 """str - 画面フォントサイズのセッションキー"""
@@ -1615,11 +1677,11 @@ SESSION_KEY_MAIN_DB: str = "main_db"
 """str - 前回接続メインDBパスのセッションキー"""
 SESSION_KEY_ATTACHED_DBS: str = "attached_dbs"
 """str - 前回アタッチDB一覧のセッションキー"""
-DEFAULT_APP_FONT_SIZE: int = 9
+DEFAULT_APP_FONT_SIZE: int = 0
 """int - アプリケーション標準フォントサイズ（デフォルト値）"""
-MIN_APP_FONT_SIZE: int = 6
+MIN_APP_FONT_SIZE: int = 0
 """int - アプリケーション標準フォントサイズ（最小値）"""
-MAX_APP_FONT_SIZE: int = 32
+MAX_APP_FONT_SIZE: int = 0
 """int - アプリケーション標準フォントサイズ（最大値）"""
 
 
@@ -1643,20 +1705,22 @@ def _setup_session_file_data() -> None:
 
 
 #region PublicMethod
-def load_window_geometry(window_key: str, default_geometry: str = DEFAULT_MAIN_GEOMETRY) -> str:
+def load_window_geometry(window_key: str, default_geometry: str = "") -> str:
     """
     Summary:
         ウィンドウサイズをセッションデータから取得します。
     Description:
-        指定された画面キーのサイズを取得し、未設定の場合は default_geometry を返却します。
+        指定された画面キーのサイズを取得し、未設定の場合は default_geometry
+        （空文字の場合は初期化後の DEFAULT_MAIN_GEOMETRY）を返却します。
     Args:
         window_key: str - 画面識別キー。
-        default_geometry: str - 未設定時のデフォルトジオメトリ文字列。
+        default_geometry: str - 未設定時のデフォルトジオメトリ文字列（空文字時は DEFAULT_MAIN_GEOMETRY）。
     Returns:
         str - 復元対象のジオメトリ文字列。
     """
     geometry_dict: dict[str, Any] = SESSION_DATA.get(SESSION_KEY_GEOMETRY, {})
-    return str(geometry_dict.get(window_key, default_geometry))
+    resolved_default: str = default_geometry or DEFAULT_MAIN_GEOMETRY
+    return str(geometry_dict.get(window_key, resolved_default))
 
 
 def save_window_geometry(window_key: str, window_width: int, window_height: int) -> None:
@@ -1815,8 +1879,6 @@ def _save_session_file_data() -> None:
 
 #region MsgSetting
 #region Setting
-MESSAGES_DATA: dict[str, str] = {}
-"""dict[str, str] - メッセージデータメモリ保持用辞書"""
 #------------------------------------------------------------------------------
 # メッセージID・語句ID定数
 #------------------------------------------------------------------------------
@@ -1936,18 +1998,14 @@ def _setup_messages() -> None:
     Summary:
         共通メッセージ・語句マスタをデータベースから読み込みます。
     Description:
-        fws_mst_common.mst_messages テーブルからメッセージIDおよびメッセージ文字列を全件取得し、
-        メモリ上の MESSAGES_DATA に展開します。
+        fws_common_master.initialize() を呼び出し、共通（T0000）および自アプリ（APP_TOOL_ID）の
+        有効世代メッセージを共通マスタキャッシュへ読み込みます。
     Args:
         なし
     Returns:
         None - 戻り値なし。
     """
-    global MESSAGES_DATA
-    sql_text: str = "SELECT message_id, message_text FROM fws_mst_common.mst_messages;"
-    with fws_sqlite.FwsSqlite(":memory:", ATTACHE_DB_PATHS) as fws_sqlite_obj:
-        rows: list[Any] = fws_sqlite_obj.execute_fetch_all(sql_text)
-    MESSAGES_DATA = {str(row["message_id"]): str(row["message_text"]) for row in rows}
+    fws_common_master.initialize(PATH_MASTER_COMMON_DB_FILE, APP_TOOL_ID)
 #endregion
 
 
@@ -1957,63 +2015,105 @@ def get_message(message_id: str, params: list[Any] | tuple[Any, ...] | None = No
     Summary:
         メッセージIDに対応する文言を取得し、プレースホルダーを置換します。
     Description:
-        MESSAGES_DATA からメッセージIDに対応する文言を取得し、未定義時は message_id をそのまま使用します。
-        params が指定された場合は {0}, {1}... のプレースホルダーを順次置換して返却します。
-        params 内の要素が MESSAGES_DATA に登録済みのコードである場合はDB定義文言へ解決し、
-        未登録の場合は str(param) をそのまま埋め込みます。
+        fws_common_master.get_message() へ処理を委譲し、共通マスタキャッシュから
+        メッセージ文言の取得およびパラメータ置換を行います。
     Args:
         message_id: str - メッセージIDまたは語句ID。
         params: list[Any] | tuple[Any, ...] | None - プレースホルダー置換用パラメータ（省略時はNone）。
     Returns:
         str - 整形済みメッセージ文言。
+    Example:
+        msg = get_message("I007", ["P011", "P012"])
+        # -> "カラーモードを [ダークモード] に切り替えました。"
     """
-    message_text: str = MESSAGES_DATA.get(message_id, message_id)
-    if params is not None:
-        for idx, param in enumerate(params):
-            # 埋め込みパラメータが語句マスタIDなら解決し、未登録なら値そのものを埋め込む
-            resolved_param: str = MESSAGES_DATA.get(str(param), str(param))
-            message_text = message_text.replace(f"{{{idx}}}", resolved_param)
-    return message_text
+    return fws_common_master.get_message(message_id, params)
 #endregion
 #endregion
 
-#region InitDbSetting
+#region CodeValueSetting
 #region Setting
-FILE_NAME_INIT_DB_SQL: str = "init_db.sql"
-"""str - データベース初期化SQLファイル名"""
-
-
-def _create_init_db_file() -> None:
+def _setup_code_values() -> None:
     """
     Summary:
-        初期データベースファイルを生成し初期化SQLを実行します。
+        固定値マスタ（master_code_value）を共通マスタキャッシュからモジュール定数へ反映します。
     Description:
-        DBディレクトリと共通マスタDBファイルを生成・初期化し、data/init_db.sql および data/init_db_data.sql を実行します。
+        fws_common_master.initialize() 実行後に呼び出し、共通（T0000）および自アプリ（APP_TOOL_ID）の
+        固定値設定値を取得して各モジュールグローバル変数へ代入します。
     Args:
         なし
     Returns:
         None - 戻り値なし。
     """
-    sql_path: Path = DIR_APP_DATA / FILE_NAME_INIT_DB_SQL
-    if not fws_file.is_file(sql_path):
-        return
+    global APP_FONT_NAME \
+        , WINDOW_MIN_WIDTH \
+        , WINDOW_MIN_HEIGHT \
+        , STATUS_MESSAGE_TIMEOUT_MS \
+        , SQL_DATA_TYPES \
+        , DEFAULT_MAIN_GEOMETRY \
+        , DEFAULT_APP_FONT_SIZE \
+        , MIN_APP_FONT_SIZE \
+        , MAX_APP_FONT_SIZE
+    APP_FONT_NAME = str(
+        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_FONT_NAME)
+    )
+    DEFAULT_APP_FONT_SIZE = int(
+        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_FONT_SIZE)
+    )
+    MIN_APP_FONT_SIZE = int(
+        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_MIN_FONT_SIZE)
+    )
+    MAX_APP_FONT_SIZE = int(
+        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_MAX_FONT_SIZE)
+    )
+    WINDOW_MIN_WIDTH = int(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_WINDOW_MIN_WIDTH)
+    )
+    WINDOW_MIN_HEIGHT = int(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_WINDOW_MIN_HEIGHT)
+    )
+    STATUS_MESSAGE_TIMEOUT_MS = int(
+        fws_common_master.get_code_value(
+            CODE_GROUP_UI_SETTINGS, CODE_ID_STATUS_MESSAGE_TIMEOUT_MS
+        )
+    )
+    DEFAULT_MAIN_GEOMETRY = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_UI_SETTINGS, CODE_ID_DEFAULT_MAIN_GEOMETRY
+        )
+    )
+    SQL_DATA_TYPES = [
+        str(value)
+        for value in fws_common_master.get_code_value(CODE_GROUP_SQL_DATA_TYPES).keys()
+    ]
+#endregion
+#endregion
 
+#region InitDbSetting
+#region Setting
+def _create_init_db_file() -> None:
+    """
+    Summary:
+        初期データベースファイルを生成し初期化SQLを実行します。
+    Description:
+        DBディレクトリを作成した上で共通マスタDBへ直接接続し、
+        init_master_common.sql（3テーブル構築）および data/init_db_data.sql を順次実行します。
+    Args:
+        なし
+    Returns:
+        None - 戻り値なし。
+    """
     if not fws_file.is_dir(DIR_DB):
         fws_file.create_dir(DIR_DB)
 
-    if not fws_file.is_file(PATH_MST_COMMON_DB_FILE):
-        fws_file.create_empty_file(PATH_MST_COMMON_DB_FILE)
+    init_schema_sql_text: str = fws_file.read_text_all(PATH_INIT_MASTER_COMMON_SQL)
+    init_data_path: Path = DIR_APP_DATA / "init_db_data.sql"
 
-    sql_text: str = fws_file.read_text_all(sql_path)
-    # インメモリ接続へ共通マスタDBをアタッチした状態で初期化DDLを実行する
-    with fws_sqlite.FwsSqlite(":memory:", ATTACHE_DB_PATHS) as fws_sqlite_obj:
-        fws_sqlite_obj.execute_script(sql_text)
+    # 共通マスタDBへ直接接続し、3テーブルスキーマ構築後に自アプリ初期データを投入する
+    with fws_sqlite.FwsSqlite(PATH_MASTER_COMMON_DB_FILE) as fws_sqlite_obj:
+        fws_sqlite_obj.execute_script(init_schema_sql_text)
 
-        # 本番運用時も必須の共通メッセージ・語句マスタデータを投入する。
-        if fws_file.is_file(DIR_APP_DATA / "init_db_data.sql"):
-            fws_sqlite_obj.execute_script(
-                fws_file.read_text_all(DIR_APP_DATA / "init_db_data.sql")
-            )
+        if fws_file.is_file(init_data_path):
+            fws_sqlite_obj.execute_script(fws_file.read_text_all(init_data_path))
 #endregion
 #endregion
 <<<FWS_FILE_END path="constant/fws_const_sqlite_viewer.py" >>>
@@ -2027,64 +2127,107 @@ CREATE TABLE IF NOT EXISTS fws_mst_common.mst_messages (
     updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime'))
 );
 <<<FWS_FILE_END path="data/init_db.sql" >>>
-<<<FWS_FILE_BEGIN path="data/init_db_data.sql" sha256="ad58eb3b97ca5d5cc2bf97055e0ff41c41cfc2c3a552beda55b90e29bf304ced" eof_nl="1" >>>
--- 共通既存メッセージ・語句マスタ投入（他アプリ定義の上書き防止のため INSERT OR IGNORE）
-INSERT OR IGNORE INTO fws_mst_common.mst_messages (message_id, message_text, description) VALUES
-('I001', '待機中', '待機中ステータスメッセージ'),
-('I007', '{0}を [{1}] に切り替えました。', '設定切替完了メッセージ'),
-('W001', '{0}は必須入力です。', '必須入力チェック警告メッセージ'),
-('E003', 'フォントサイズには {0}〜{1} の正の整数値を入力してください。', '不正フォントサイズ入力エラーメッセージ'),
-('P011', 'カラーモード', '埋め込み語句: カラーモード'),
-('P012', 'ダークモード', '埋め込み語句: ダークモード'),
-('P013', 'ライトモード', '埋め込み語句: ライトモード');
+<<<FWS_FILE_BEGIN path="data/init_db_data.sql" sha256="2154ae35a73cff1b0b3fc46d5dfb24b8510774d85e000741335314916734f5a4" eof_nl="1" >>>
+-- ツールマスタ初期データ投入
+INSERT OR IGNORE INTO master_tools (
+    tool_id, start_date, end_date, tool_code, tool_name, description
+) VALUES
+('T0000', '2026-01-01', '9999-12-31', 'fws_common', '全アプリ共通', '全アプリケーション共通マスタ'),
+('T0002', '2026-01-01', '9999-12-31', 'fws_sqlite_viewer', 'FWS SQLite ビューア', 'SQLiteデータベース閲覧・編集ツール');
 
--- fws_sqlite_viewer 専用帯域メッセージ・語句マスタ投入
-INSERT OR REPLACE INTO fws_mst_common.mst_messages (message_id, message_text, description) VALUES
-('I101', 'データベース [{0}] に接続しました。', 'DB接続完了メッセージ'),
-('I102', 'データベース [{0}] を [{1}] としてアタッチしました。', 'DBアタッチ完了メッセージ'),
-('I103', 'データベース [{0}] をデタッチしました。', 'DBデタッチ完了メッセージ'),
-('I104', 'メインデータベースを閉じました。', 'メインDBクローズ完了メッセージ'),
-('I105', 'クエリ実行完了: {0} 件取得 ({1} ms)', 'SELECTクエリ実行完了メッセージ'),
-('I106', 'クエリ実行完了: {0} 件反映 ({1} ms)', '更新系クエリ実行完了メッセージ'),
-('I107', '[{0}] をクリップボードにコピーしました。', 'テキストコピー完了メッセージ'),
-('I108', '{0} 行をクリップボードにコピーしました。', '行コピー完了メッセージ'),
-('I109', 'ヘッダー付きで {0} 行をクリップボードにコピーしました。', 'ヘッダー付き行コピー完了メッセージ'),
-('I110', 'テーブル [{0}] の再作成スクリプトを生成しました。', 'テーブル再作成スクリプト生成完了メッセージ'),
-('I111', '{0} 件のレコードを更新しました。', 'レコード更新完了メッセージ'),
-('I112', '{0} 件のレコードを挿入しました。', 'レコード挿入完了メッセージ'),
-('I113', 'テーブルを作成しました。', 'テーブル作成完了メッセージ'),
-('W101', '更新されたレコードはありません。', '更新レコード0件警告メッセージ'),
-('W102', '挿入されたレコードはありません。', '挿入レコード0件警告メッセージ'),
-('W103', 'テーブル名が特定できないため直接編集できません。', 'テーブル名未特定編集不可警告メッセージ'),
-('W104', 'テーブル名が特定できないため挿入できません。', 'テーブル名未特定挿入不可警告メッセージ'),
-('W105', 'テーブルのスキーマ情報が取得できません。', 'スキーマ未取得警告メッセージ'),
-('W106', 'カラム名 [{0}] が重複しています。', 'カラム名重複警告メッセージ'),
-('W107', 'SQLプレビューが空です。先にSQLを生成してください。', 'SQLプレビュー空警告メッセージ'),
-('E101', '有効なデータベースパスを指定してください。', '不正DBパスエラーメッセージ'),
-('E102', 'SQLクエリが入力されていません。', 'SQLクエリ未入力エラーメッセージ'),
-('E103', 'データベースに接続されていません。', 'DB未接続エラーメッセージ'),
-('E104', 'データベースは既に [{0}] としてアタッチされています。', 'DB重複アタッチエラーメッセージ'),
-('E105', '対象ファイルが見つかりません: {0}', '対象ファイル未存在エラーメッセージ'),
-('E106', 'テーブル [{0}] の再作成スクリプト生成に失敗しました。', '再作成スクリプト生成失敗エラーメッセージ'),
-('E107', '{0}に失敗しました: {1}', '汎用操作失敗エラーメッセージ'),
-('P101', 'テーブル名', '埋め込み語句: テーブル名'),
-('P102', 'カラム名', '埋め込み語句: カラム名'),
-('P103', '1つ以上のカラム定義', '埋め込み語句: 1つ以上のカラム定義'),
-('P104', '取り込みファイル', '埋め込み語句: 取り込みファイル'),
-('P105', '取り込みテキストデータ', '埋め込み語句: 取り込みテキストデータ'),
-('P106', '完了', '埋め込み語句: 完了（ダイアログタイトル）'),
-('P107', '警告', '埋め込み語句: 警告（ダイアログタイトル）'),
-('P108', 'エラー', '埋め込み語句: エラー（ダイアログタイトル）'),
-('P109', 'データベース接続', '埋め込み語句: データベース接続'),
-('P110', 'データベース作成', '埋め込み語句: データベース作成'),
-('P111', 'データベースアタッチ', '埋め込み語句: データベースアタッチ'),
-('P112', 'データベースデタッチ', '埋め込み語句: データベースデタッチ'),
-('P113', 'テーブル読み込み', '埋め込み語句: テーブル読み込み'),
-('P114', 'クエリ実行', '埋め込み語句: クエリ実行'),
-('P115', 'レコード更新', '埋め込み語句: レコード更新'),
-('P116', 'レコード挿入', '埋め込み語句: レコード挿入'),
-('P117', 'バルクインサート', '埋め込み語句: バルクインサート'),
-('P118', 'SQL生成', '埋め込み語句: SQL生成');
+-- メッセージ・語句マスタ初期データ投入（T0000 とのID衝突回避のため、全件 T0002 として登録）
+INSERT OR IGNORE INTO master_messages (
+    tool_id, message_id, start_date, end_date, message_text, description
+) VALUES
+('T0002', 'I001', '2026-01-01', '9999-12-31', '待機中', '待機中ステータスメッセージ'),
+('T0002', 'I007', '2026-01-01', '9999-12-31', '{0}を [{1}] に切り替えました。', '設定切替完了メッセージ'),
+('T0002', 'W001', '2026-01-01', '9999-12-31', '{0}は必須入力です。', '必須入力チェック警告メッセージ'),
+('T0002', 'E003', '2026-01-01', '9999-12-31', 'フォントサイズには {0}〜{1} の正の整数値を入力してください。', '不正フォントサイズ入力エラーメッセージ'),
+('T0002', 'P011', '2026-01-01', '9999-12-31', 'カラーモード', '埋め込み語句: カラーモード'),
+('T0002', 'P012', '2026-01-01', '9999-12-31', 'ダークモード', '埋め込み語句: ダークモード'),
+('T0002', 'P013', '2026-01-01', '9999-12-31', 'ライトモード', '埋め込み語句: ライトモード'),
+('T0002', 'I101', '2026-01-01', '9999-12-31', 'データベース [{0}] に接続しました。', 'DB接続完了メッセージ'),
+('T0002', 'I102', '2026-01-01', '9999-12-31', 'データベース [{0}] を [{1}] としてアタッチしました。', 'DBアタッチ完了メッセージ'),
+('T0002', 'I103', '2026-01-01', '9999-12-31', 'データベース [{0}] をデタッチしました。', 'DBデタッチ完了メッセージ'),
+('T0002', 'I104', '2026-01-01', '9999-12-31', 'メインデータベースを閉じました。', 'メインDBクローズ完了メッセージ'),
+('T0002', 'I105', '2026-01-01', '9999-12-31', 'クエリ実行完了: {0} 件取得 ({1} ms)', 'SELECTクエリ実行完了メッセージ'),
+('T0002', 'I106', '2026-01-01', '9999-12-31', 'クエリ実行完了: {0} 件反映 ({1} ms)', '更新系クエリ実行完了メッセージ'),
+('T0002', 'I107', '2026-01-01', '9999-12-31', '[{0}] をクリップボードにコピーしました。', 'テキストコピー完了メッセージ'),
+('T0002', 'I108', '2026-01-01', '9999-12-31', '{0} 行をクリップボードにコピーしました。', '行コピー完了メッセージ'),
+('T0002', 'I109', '2026-01-01', '9999-12-31', 'ヘッダー付きで {0} 行をクリップボードにコピーしました。', 'ヘッダー付き行コピー完了メッセージ'),
+('T0002', 'I110', '2026-01-01', '9999-12-31', 'テーブル [{0}] の再作成スクリプトを生成しました。', 'テーブル再作成スクリプト生成完了メッセージ'),
+('T0002', 'I111', '2026-01-01', '9999-12-31', '{0} 件のレコードを更新しました。', 'レコード更新完了メッセージ'),
+('T0002', 'I112', '2026-01-01', '9999-12-31', '{0} 件のレコードを挿入しました。', 'レコード挿入完了メッセージ'),
+('T0002', 'I113', '2026-01-01', '9999-12-31', 'テーブルを作成しました。', 'テーブル作成完了メッセージ'),
+('T0002', 'W101', '2026-01-01', '9999-12-31', '更新されたレコードはありません。', '更新レコード0件警告メッセージ'),
+('T0002', 'W102', '2026-01-01', '9999-12-31', '挿入されたレコードはありません。', '挿入レコード0件警告メッセージ'),
+('T0002', 'W103', '2026-01-01', '9999-12-31', 'テーブル名が特定できないため直接編集できません。', 'テーブル名未特定編集不可警告メッセージ'),
+('T0002', 'W104', '2026-01-01', '9999-12-31', 'テーブル名が特定できないため挿入できません。', 'テーブル名未特定挿入不可警告メッセージ'),
+('T0002', 'W105', '2026-01-01', '9999-12-31', 'テーブルのスキーマ情報が取得できません。', 'スキーマ未取得警告メッセージ'),
+('T0002', 'W106', '2026-01-01', '9999-12-31', 'カラム名 [{0}] が重複しています。', 'カラム名重複警告メッセージ'),
+('T0002', 'W107', '2026-01-01', '9999-12-31', 'SQLプレビューが空です。先にSQLを生成してください。', 'SQLプレビュー空警告メッセージ'),
+('T0002', 'E101', '2026-01-01', '9999-12-31', '有効なデータベースパスを指定してください。', '不正DBパスエラーメッセージ'),
+('T0002', 'E102', '2026-01-01', '9999-12-31', 'SQLクエリが入力されていません。', 'SQLクエリ未入力エラーメッセージ'),
+('T0002', 'E103', '2026-01-01', '9999-12-31', 'データベースに接続されていません。', 'DB未接続エラーメッセージ'),
+('T0002', 'E104', '2026-01-01', '9999-12-31', 'データベースは既に [{0}] としてアタッチされています。', 'DB重複アタッチエラーメッセージ'),
+('T0002', 'E105', '2026-01-01', '9999-12-31', '対象ファイルが見つかりません: {0}', '対象ファイル未存在エラーメッセージ'),
+('T0002', 'E106', '2026-01-01', '9999-12-31', 'テーブル [{0}] の再作成スクリプト生成に失敗しました。', '再作成スクリプト生成失敗エラーメッセージ'),
+('T0002', 'E107', '2026-01-01', '9999-12-31', '{0}に失敗しました: {1}', '汎用操作失敗エラーメッセージ'),
+('T0002', 'P101', '2026-01-01', '9999-12-31', 'テーブル名', '埋め込み語句: テーブル名'),
+('T0002', 'P102', '2026-01-01', '9999-12-31', 'カラム名', '埋め込み語句: カラム名'),
+('T0002', 'P103', '2026-01-01', '9999-12-31', '1つ以上のカラム定義', '埋め込み語句: 1つ以上のカラム定義'),
+('T0002', 'P104', '2026-01-01', '9999-12-31', '取り込みファイル', '埋め込み語句: 取り込みファイル'),
+('T0002', 'P105', '2026-01-01', '9999-12-31', '取り込みテキストデータ', '埋め込み語句: 取り込みテキストデータ'),
+('T0002', 'P106', '2026-01-01', '9999-12-31', '完了', '埋め込み語句: 完了（ダイアログタイトル）'),
+('T0002', 'P107', '2026-01-01', '9999-12-31', '警告', '埋め込み語句: 警告（ダイアログタイトル）'),
+('T0002', 'P108', '2026-01-01', '9999-12-31', 'エラー', '埋め込み語句: エラー（ダイアログタイトル）'),
+('T0002', 'P109', '2026-01-01', '9999-12-31', 'データベース接続', '埋め込み語句: データベース接続'),
+('T0002', 'P110', '2026-01-01', '9999-12-31', 'データベース作成', '埋め込み語句: データベース作成'),
+('T0002', 'P111', '2026-01-01', '9999-12-31', 'データベースアタッチ', '埋め込み語句: データベースアタッチ'),
+('T0002', 'P112', '2026-01-01', '9999-12-31', 'データベースデタッチ', '埋め込み語句: データベースデタッチ'),
+('T0002', 'P113', '2026-01-01', '9999-12-31', 'テーブル読み込み', '埋め込み語句: テーブル読み込み'),
+('T0002', 'P114', '2026-01-01', '9999-12-31', 'クエリ実行', '埋め込み語句: クエリ実行'),
+('T0002', 'P115', '2026-01-01', '9999-12-31', 'レコード更新', '埋め込み語句: レコード更新'),
+('T0002', 'P116', '2026-01-01', '9999-12-31', 'レコード挿入', '埋め込み語句: レコード挿入'),
+('T0002', 'P117', '2026-01-01', '9999-12-31', 'バルクインサート', '埋め込み語句: バルクインサート'),
+('T0002', 'P118', '2026-01-01', '9999-12-31', 'SQL生成', '埋め込み語句: SQL生成');
+
+-- 固定値マスタ初期データ投入
+INSERT OR IGNORE INTO master_code_value (
+    tool_id, code_group_id, code_id, start_date, end_date, display_order, value_type, value_text, value_display_text, description
+) VALUES
+('T0000', 'APP_FONT', 'FONT_NAME', '2026-01-01', '9999-12-31', 1, 'str', 'Meiryo UI', '標準フォント名', '共通UI標準フォント名'),
+('T0000', 'APP_FONT', 'FONT_SIZE', '2026-01-01', '9999-12-31', 2, 'int', '9', '標準フォントサイズ', '共通UI標準フォントサイズ'),
+('T0000', 'APP_FONT', 'MIN_FONT_SIZE', '2026-01-01', '9999-12-31', 3, 'int', '6', '最小フォントサイズ', '共通UIフォントサイズ下限'),
+('T0000', 'APP_FONT', 'MAX_FONT_SIZE', '2026-01-01', '9999-12-31', 4, 'int', '32', '最大フォントサイズ', '共通UIフォントサイズ上限'),
+('T0002', 'UI_SETTINGS', 'WINDOW_MIN_WIDTH', '2026-01-01', '9999-12-31', 1, 'int', '600', 'ウィンドウ最小幅', 'メインウィンドウの最小幅（px）'),
+('T0002', 'UI_SETTINGS', 'WINDOW_MIN_HEIGHT', '2026-01-01', '9999-12-31', 2, 'int', '400', 'ウィンドウ最小高さ', 'メインウィンドウの最小高さ（px）'),
+('T0002', 'UI_SETTINGS', 'STATUS_MESSAGE_TIMEOUT_MS', '2026-01-01', '9999-12-31', 3, 'int', '3000', 'ステータス表示時間(ms)', 'ステータスバー一時メッセージ表示時間（ミリ秒）'),
+('T0002', 'UI_SETTINGS', 'DEFAULT_MAIN_GEOMETRY', '2026-01-01', '9999-12-31', 4, 'str', '1000x650', 'デフォルト画面サイズ', 'メイン画面デフォルトジオメトリ'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_01', '2026-01-01', '9999-12-31', 1, 'str', 'INTEGER', '', 'SQLデータ型: INTEGER'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_02', '2026-01-01', '9999-12-31', 2, 'str', 'INT', '', 'SQLデータ型: INT'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_03', '2026-01-01', '9999-12-31', 3, 'str', 'BIGINT', '', 'SQLデータ型: BIGINT'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_04', '2026-01-01', '9999-12-31', 4, 'str', 'SMALLINT', '', 'SQLデータ型: SMALLINT'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_05', '2026-01-01', '9999-12-31', 5, 'str', 'TINYINT', '', 'SQLデータ型: TINYINT'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_06', '2026-01-01', '9999-12-31', 6, 'str', 'BIT', '', 'SQLデータ型: BIT'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_07', '2026-01-01', '9999-12-31', 7, 'str', 'DECIMAL(18,2)', '', 'SQLデータ型: DECIMAL(18,2)'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_08', '2026-01-01', '9999-12-31', 8, 'str', 'FLOAT', '', 'SQLデータ型: FLOAT'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_09', '2026-01-01', '9999-12-31', 9, 'str', 'REAL', '', 'SQLデータ型: REAL'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_10', '2026-01-01', '9999-12-31', 10, 'str', 'NUMERIC', '', 'SQLデータ型: NUMERIC'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_11', '2026-01-01', '9999-12-31', 11, 'str', 'VARCHAR(50)', '', 'SQLデータ型: VARCHAR(50)'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_12', '2026-01-01', '9999-12-31', 12, 'str', 'VARCHAR(255)', '', 'SQLデータ型: VARCHAR(255)'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_13', '2026-01-01', '9999-12-31', 13, 'str', 'VARCHAR(MAX)', '', 'SQLデータ型: VARCHAR(MAX)'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_14', '2026-01-01', '9999-12-31', 14, 'str', 'NVARCHAR(50)', '', 'SQLデータ型: NVARCHAR(50)'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_15', '2026-01-01', '9999-12-31', 15, 'str', 'NVARCHAR(255)', '', 'SQLデータ型: NVARCHAR(255)'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_16', '2026-01-01', '9999-12-31', 16, 'str', 'NVARCHAR(MAX)', '', 'SQLデータ型: NVARCHAR(MAX)'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_17', '2026-01-01', '9999-12-31', 17, 'str', 'TEXT', '', 'SQLデータ型: TEXT'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_18', '2026-01-01', '9999-12-31', 18, 'str', 'DATE', '', 'SQLデータ型: DATE'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_19', '2026-01-01', '9999-12-31', 19, 'str', 'TIME', '', 'SQLデータ型: TIME'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_20', '2026-01-01', '9999-12-31', 20, 'str', 'DATETIME', '', 'SQLデータ型: DATETIME'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_21', '2026-01-01', '9999-12-31', 21, 'str', 'DATETIME2', '', 'SQLデータ型: DATETIME2'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_22', '2026-01-01', '9999-12-31', 22, 'str', 'UNIQUEIDENTIFIER', '', 'SQLデータ型: UNIQUEIDENTIFIER'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_23', '2026-01-01', '9999-12-31', 23, 'str', 'BLOB', '', 'SQLデータ型: BLOB'),
+('T0002', 'SQL_DATA_TYPES', 'TYPE_24', '2026-01-01', '9999-12-31', 24, 'str', 'VARBINARY(MAX)', '', 'SQLデータ型: VARBINARY(MAX)');
 <<<FWS_FILE_END path="data/init_db_data.sql" >>>
 <<<FWS_FILE_BEGIN path="fws_sqlite_viewer.pyw" sha256="bec1155b27b56e7ee898b708de979da78052e5202d073d5acbe6f41d8ec8c201" eof_nl="1" >>>
 """
@@ -2137,7 +2280,7 @@ def main() -> None:
 if __name__ == "__main__":
     main()
 <<<FWS_FILE_END path="fws_sqlite_viewer.pyw" >>>
-<<<FWS_FILE_BEGIN path="views/event/fws_event_sqlite_viewer.py" sha256="27a3a31375afb8489b270ad1757d1e3a5dce974bc9a824007ba44cc6608f30ea" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/event/fws_event_sqlite_viewer.py" sha256="bea15e6d511a0f9a5a2686b5556cec090779cf5a20335c2647b94e597fe26e76" eof_nl="1" >>>
 """
 Summary:
     SQLite Viewer メイン画面イベント処理モジュール。
@@ -2150,7 +2293,7 @@ ScreenName:
 Attachment:
     なし
 Version:
-    2.1.0.2
+    3.0.1.0
 """
 #region imports
 from functools import partial
@@ -3149,14 +3292,13 @@ class FwsEventSqliteViewer:
             on_execute_callback=self._on_insert_row_execute,
         )
 
-    @fws_const_sqlite_viewer.APP_EVENT_EXCEPTION.catch_exception
     def win_main_close(self) -> None:
         """
         Summary:
             メインウィンドウ終了時の処理を行います。
         Description:
-            保留中のステータスタイマーを解除し、ウィンドウサイズ・フォントサイズ・ダークモード・接続DB情報を
-            セッションへ保存した上で、データベース接続を閉じてウィンドウを破棄します。
+            保留中のステータスタイマーを解除し、通常状態時のウィンドウサイズ・フォントサイズ・
+            ダークモード・接続DB情報をセッションへ保存した上で、データベース接続を閉じてウィンドウを破棄します。
         Args:
             なし
         Returns:
@@ -3164,13 +3306,21 @@ class FwsEventSqliteViewer:
         UserAction:
             ウィンドウの閉じるボタンをクリック - セッション情報が保存されアプリが終了する。
         """
-        # ウィンドウ破棄後のafter発火によるTclErrorを防ぐため、先に待機中タイマーを解除
-        if self._status_timer_id is not None:
-            self._fws_view_sqlite_viewer_obj.after_cancel(self._status_timer_id)
-            self._status_timer_id = None
-        self._save_session()
-        self._fws_logic_sqlite_viewer_obj.close_db()
-        self._fws_view_sqlite_viewer_obj.destroy()
+        try:
+            # ウィンドウ破棄後のafter発火によるTclErrorを防ぐため、先に待機中タイマーを解除
+            if self._status_timer_id is not None:
+                try:
+                    self._fws_view_sqlite_viewer_obj.after_cancel(self._status_timer_id)
+                except tk.TclError:
+                    pass
+                self._status_timer_id = None
+            self._save_session()
+        finally:
+            # セッション保存やDBクローズで例外が発生しても、DB解放とウィンドウ破棄を確実に実行する
+            try:
+                self._close_db_on_exit()
+            finally:
+                self._fws_view_sqlite_viewer_obj.destroy()
     #endregion
 
     #region Private Methods
@@ -3215,22 +3365,29 @@ class FwsEventSqliteViewer:
                 is_error=True,
             )
 
+    @fws_const_sqlite_viewer.APP_EVENT_EXCEPTION.catch_exception
     def _save_session(self) -> None:
         """
         Summary:
             現在のウィンドウ状態・設定値・接続DB情報を session.json へ保存します。
         Description:
-            ウィンドウ幅・高さ、有効なフォントサイズ、ダークモード設定、および接続DB一覧を保存します。
+            通常状態時のウィンドウ幅・高さ、有効なフォントサイズ、ダークモード設定、および接続DB一覧を保存します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        if self._fws_view_sqlite_viewer_obj.winfo_exists():
+        window_size: tuple[int, int] | None = (
+            fws_gui_util_window.get_normal_window_size(
+                self._fws_view_sqlite_viewer_obj
+            )
+        )
+        if window_size is not None:
+            window_width, window_height = window_size
             fws_const_sqlite_viewer.save_window_geometry(
                 fws_const_sqlite_viewer.VIEW_NAME_FWS_VIEW_SQLITE_VIEWER,
-                self._fws_view_sqlite_viewer_obj.winfo_width(),
-                self._fws_view_sqlite_viewer_obj.winfo_height(),
+                window_width,
+                window_height,
             )
 
         raw_font_size: str = self._fws_view_sqlite_viewer_obj.ent_font_size.get().strip()
@@ -3240,6 +3397,21 @@ class FwsEventSqliteViewer:
 
         fws_const_sqlite_viewer.save_dark_mode(self._fws_view_sqlite_viewer_obj.var_dark_mode.get())
         self._fws_logic_sqlite_viewer_obj.save_connected_session()
+
+    @fws_const_sqlite_viewer.APP_EVENT_EXCEPTION.catch_exception
+    def _close_db_on_exit(self) -> None:
+        """
+        Summary:
+            アプリ終了時のデータベース接続クローズを実行します。
+        Description:
+            例外発生時は APP_EVENT_EXCEPTION で捕捉・通知しつつ、
+            呼び出し元の finally によるウィンドウ破棄を妨げないようにします。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._fws_logic_sqlite_viewer_obj.close_db()
 
     def _parse_valid_font_size(self, raw_text: str) -> int | None:
         """

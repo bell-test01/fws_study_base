@@ -1,14 +1,5 @@
--- 共通メッセージ・語句マスタテーブル
-CREATE TABLE IF NOT EXISTS fws_mst_common.mst_messages (
-    message_id TEXT PRIMARY KEY,
-    message_text TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
-    updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime'))
-);
-
 -- 機器機種マスタテーブル
-CREATE TABLE IF NOT EXISTS fws_mst_r.mst_device_models (
+CREATE TABLE IF NOT EXISTS fws_master_r.master_device_models (
     model_id TEXT PRIMARY KEY,
     model_name TEXT NOT NULL UNIQUE,
     sort_order INTEGER NOT NULL DEFAULT 0,
@@ -17,7 +8,7 @@ CREATE TABLE IF NOT EXISTS fws_mst_r.mst_device_models (
 );
 
 -- タスクテンプレートマスタテーブル
-CREATE TABLE IF NOT EXISTS fws_mst_r.mst_task_templates (
+CREATE TABLE IF NOT EXISTS fws_master_r.master_task_templates (
     task_template_id TEXT PRIMARY KEY,
     category_name TEXT NOT NULL,
     task_name TEXT NOT NULL,
@@ -27,7 +18,7 @@ CREATE TABLE IF NOT EXISTS fws_mst_r.mst_task_templates (
 );
 
 -- 交換パーツマスタテーブル
-CREATE TABLE IF NOT EXISTS fws_mst_r.mst_parts (
+CREATE TABLE IF NOT EXISTS fws_master_r.master_parts (
     part_id TEXT PRIMARY KEY,
     part_name TEXT NOT NULL UNIQUE,
     sort_order INTEGER NOT NULL DEFAULT 0,
@@ -36,7 +27,7 @@ CREATE TABLE IF NOT EXISTS fws_mst_r.mst_parts (
 );
 
 -- R指定予備品マスタテーブル
-CREATE TABLE IF NOT EXISTS fws_mst_r.mst_r_spares (
+CREATE TABLE IF NOT EXISTS fws_master_r.master_r_spares (
     rm_number TEXT NOT NULL,
     model_name TEXT NOT NULL DEFAULT '',
     item_name TEXT NOT NULL DEFAULT '',
@@ -45,15 +36,6 @@ CREATE TABLE IF NOT EXISTS fws_mst_r.mst_r_spares (
     created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
     updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
     PRIMARY KEY (rm_number, model_name)
-);
-
--- 画面定数・表示文言マスタテーブル
-CREATE TABLE IF NOT EXISTS code_const (
-    code TEXT PRIMARY KEY,
-    const TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
-    updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime'))
 );
 
 -- チケット基本情報テーブル（ヘッダ）

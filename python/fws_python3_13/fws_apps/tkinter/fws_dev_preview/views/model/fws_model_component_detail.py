@@ -7,7 +7,7 @@ Description:
 Attachment:
     docs_fws_dev_preview/implementation_plan.md
 Version:
-    1.0.0.0
+    1.1.0.0
 """
 
 from dataclasses import dataclass
@@ -24,8 +24,6 @@ class FwsModelComponentDetail:
         テキスト・タグ配列・デモ実行情報を不変で保持します。
     """
 
-    module_id: str
-    """str - 対象モジュールの識別キー"""
     title_text: str
     """str - ヘッダ部の見出し文字列"""
     module_path_text: str
@@ -36,8 +34,8 @@ class FwsModelComponentDetail:
     """str - 記述ソースコード枠のタイトル文字列"""
     source_code_text: str
     """str - 記述ソースコード欄へ表示するコード全文"""
-    api_spec_segments: tuple[tuple[str, str], ...]
-    """tuple[tuple[str, str], ...] - (表示文字列, タグ名) の連続タプル"""
+    api_spec_segments: tuple[tuple[str, str, str], ...]
+    """tuple[tuple[str, str, str], ...] - (表示文字列, タグ名, アンカー名) の連続タプル"""
     has_demo: bool
     """bool - 実行可能なデモモジュールの存在フラグ"""
     demo_file_path: Path | None

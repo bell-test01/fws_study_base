@@ -2,13 +2,14 @@
 Summary:
     fws_common_master 単体動作確認デモモジュール。
 Description:
-    本番の fws_mst_common.db には一切触れず、tempfile.TemporaryDirectory 内に
-    構築した一時マスタDBに対して initialize / get_message / get_str / get_int /
-    get_float / get_bool および一時レコード更新を安全に確認するデモUIを構築します。
+    本番の fws_master_common.db には一切触れず、tempfile.TemporaryDirectory 内に
+    init_master_common.sql から構築した一時マスタDBに対して tool_id 切替（T0000 / T0001）、
+    get_message、get_code_value（個別・グループ）、コンボボックス連動、KeyError 捕捉を
+    安全に確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    2.3.0.0
+    5.0.0.0
 """
 
 from collections.abc import Callable
@@ -20,65 +21,222 @@ from tkinter import ttk
 from typing import Any
 
 from fws_lib.general import fws_common_master
+from fws_lib.general import fws_file
 from fws_lib.general import fws_sqlite
 
-_SAMPLE_MESSAGES: tuple[tuple[str, str], ...] = (
-    (fws_common_master.MSG_INFO_READY, "待機中"),
-    (fws_common_master.MSG_INFO_ACTION_TARGET_DONE, "{0} [{1}] を{2}しました。"),
-    (fws_common_master.MSG_WARN_REQUIRED, "{0}は必須入力です。"),
-    (
-        fws_common_master.MSG_ERR_INVALID_FONT_SIZE,
-        "フォントサイズには {0}〜{1} の正の整数値を入力してください。",
-    ),
-    (fws_common_master.MSG_PARAM_SAVE, "保存"),
-    (fws_common_master.MSG_PARAM_UPDATE, "更新"),
+_SAMPLE_TOOLS: tuple[tuple[str, str, str, str, str, str], ...] = (
+    ("T0000", "2020-01-01", "9999-12-31", "COMMON", "全アプリ共通", "全アプリ共通マスタ"),
+    ("T0001", "2019-01-01", "2019-12-31", "DEMO_OLD", "旧デモアプリ", "過去期限切れレコード例"),
+    ("T0001", "2020-01-01", "9999-12-31", "DEMO_APP", "サンプルアプリ", "デモ用個別アプリ"),
 )
+"""tuple[tuple[str, str, str, str, str, str], ...] - デモ用ツールマスタサンプルレコード"""
 
-_SAMPLE_COMMON_VALUES: tuple[tuple[str, str], ...] = (
-    (fws_common_master.KEY_APP_FONT_NAME, "Meiryo UI"),
-    (fws_common_master.KEY_DEFAULT_APP_FONT_SIZE, "9"),
-    (fws_common_master.KEY_MIN_APP_FONT_SIZE, "8"),
-    (fws_common_master.KEY_MAX_APP_FONT_SIZE, "20"),
-    ("DEMO_SCALE_RATIO", "1.25"),
-    ("DEMO_FEATURE_ENABLED", "true"),
+_SAMPLE_MESSAGES: tuple[tuple[str, str, str, str, str, str], ...] = (
+    ("T0000", "I001", "2020-01-01", "9999-12-31", "旧世代: 共通待機中", "重複世代（旧）"),
+    ("T0000", "I001", "2025-01-01", "9999-12-31", "最新世代: 共通待機中", "重複世代（最新採用）"),
+    ("T0000", "I003", "2020-01-01", "9999-12-31", "{0} [{1}] を{2}しました。\\n対象: {3}", "改行・語句置換"),
+    ("T0000", "I999", "2020-01-01", "2020-12-31", "期限切れメッセージ", "過去期限切れ除外確認"),
+    ("T0000", "P001", "2020-01-01", "9999-12-31", "保存", "共通埋込語句"),
+    ("T0000", "P002", "2020-01-01", "9999-12-31", "共通ラベル", "T0001上書き確認対象"),
+    ("T0001", "P002", "2020-01-01", "9999-12-31", "T0001専用ラベル", "自アプリ上書き"),
+    ("T0001", "I002", "2020-01-01", "9999-12-31", "T0001固有メッセージ\\n2行目表示", "アプリ固有改行メッセージ"),
 )
+"""tuple[tuple[str, str, str, str, str, str], ...] - デモ用メッセージマスタサンプルレコード"""
+
+_SAMPLE_CODE_VALUES: tuple[tuple[str, str, str, str, str, int, str, str, str, str], ...] = (
+    ("T0000", "APP_SETTINGS", "FONT_NAME", "2020-01-01", "9999-12-31", 1, "str", "Meiryo UI", "メイリオUI", "文字列型"),
+    ("T0000", "APP_SETTINGS", "FONT_SIZE", "2020-01-01", "9999-12-31", 2, "int", "9", "", "重複世代（旧）"),
+    ("T0000", "APP_SETTINGS", "FONT_SIZE", "2025-01-01", "9999-12-31", 2, "int", "10", "", "重複世代（最新・空表示補完）"),
+    ("T0000", "APP_SETTINGS", "SCALE_RATIO", "2020-01-01", "9999-12-31", 3, "float", "1.25", "125%", "浮動小数点型"),
+    ("T0000", "APP_SETTINGS", "DARK_MODE", "2020-01-01", "9999-12-31", 4, "bool", "true", "有効", "真偽値型"),
+    ("T0000", "APP_SETTINGS", "EXPIRED_KEY", "2020-01-01", "2020-12-31", 9, "str", "old", "期限切れ", "過去期限切れ除外確認"),
+    ("T0001", "APP_SETTINGS", "FONT_SIZE", "2025-06-01", "9999-12-31", 2, "int", "12", "", "T0001個別上書き（空表示補完）"),
+    ("T0000", "EXPORT_FORMAT", "CSV", "2020-01-01", "9999-12-31", 10, "str", "csv", "CSV形式", "共通選択肢"),
+    ("T0000", "EXPORT_FORMAT", "JSON", "2020-01-01", "9999-12-31", 20, "str", "json", "JSON形式", "共通選択肢"),
+    ("T0000", "EXPORT_FORMAT", "TEXT", "2020-01-01", "9999-12-31", 30, "str", "txt\\nutf8", "", "改行・空表示補完確認"),
+    ("T0001", "EXPORT_FORMAT", "JSON", "2020-01-01", "9999-12-31", 5, "str", "json", "JSON形式 (T0001優先)", "同code_id上書き・表示順変更"),
+    ("T0001", "EXPORT_FORMAT", "XLSX", "2020-01-01", "9999-12-31", 15, "str", "xlsx", "Excel形式 (T0001追加)", "異code_id合算確認"),
+)
+"""tuple[tuple[str, str, str, str, str, int, str, str, str, str], ...] - デモ用固定値マスタサンプルレコード"""
 
 
 def _create_isolated_master_db(db_path: Path) -> None:
     """
     Summary:
-        隔離された一時ディレクトリ内にデモ用マスタDBを作成・初期投入します。
+        隔離された一時ディレクトリ内に init_master_common.sql を用いてデモ用マスタDBを構築します。
     Description:
-        一時DBファイルへ mst_messages および mst_common_values テーブルを作成し、
-        デモ参照用のサンプルレコードをトランザクション内で投入します。
+        SQLファイルから3テーブルを作成し、T0000 / T0001 上書き・マージ、改行エスケープ、
+        重複世代、過去期限切れ、4種の型、表示名空補完を網羅したサンプルレコードを投入します。
     Args:
         db_path: Path - 作成先の一時SQLiteデータベースファイルパス。
     Returns:
         None - 戻り値なし。
     """
+    init_sql_path: Path = (
+        Path(fws_common_master.__file__).resolve().parent / "sql" / "init_master_common.sql"
+    )
+    init_sql_text: str = fws_file.read_text_all(init_sql_path)
+
     with fws_sqlite.FwsSqlite(db_path) as fws_sqlite_obj:
+        fws_sqlite_obj.execute_script(init_sql_text)
         with fws_sqlite_obj.transaction():
-            fws_sqlite_obj.execute_non_query(
-                "CREATE TABLE IF NOT EXISTS mst_messages ("
-                "message_id TEXT PRIMARY KEY, "
-                "message_text TEXT NOT NULL)"
-            )
-            fws_sqlite_obj.execute_non_query(
-                "CREATE TABLE IF NOT EXISTS mst_common_values ("
-                "value_key TEXT PRIMARY KEY, "
-                "value_text TEXT NOT NULL)"
+            fws_sqlite_obj.execute_many(
+                "INSERT INTO master_tools "
+                "(tool_id, start_date, end_date, tool_code, tool_name, description) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                list(_SAMPLE_TOOLS),
             )
             fws_sqlite_obj.execute_many(
-                "INSERT OR REPLACE INTO mst_messages (message_id, message_text) VALUES (?, ?)",
+                "INSERT INTO master_messages "
+                "(tool_id, message_id, start_date, end_date, message_text, description) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
                 list(_SAMPLE_MESSAGES),
             )
             fws_sqlite_obj.execute_many(
-                "INSERT OR REPLACE INTO mst_common_values (value_key, value_text) VALUES (?, ?)",
-                list(_SAMPLE_COMMON_VALUES),
+                "INSERT INTO master_code_value "
+                "(tool_id, code_group_id, code_id, start_date, end_date, "
+                "display_order, value_type, value_text, value_display_text, description) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                list(_SAMPLE_CODE_VALUES),
             )
 
 
-def _on_resolve_message_click(
+def _refresh_format_combobox(cmb_format: ttk.Combobox) -> None:
+    """
+    Summary:
+        EXPORT_FORMAT グループ辞書の内容でコンボボックス選択肢を更新します。
+    Description:
+        get_code_value("EXPORT_FORMAT") の戻り値から選択肢をセットし、先頭項目を選択状態にします。
+    Args:
+        cmb_format: ttk.Combobox - 出力形式選択コンボボックス。
+    Returns:
+        None - 戻り値なし。
+    """
+    fmt_map: dict[Any, str] = fws_common_master.get_code_value("EXPORT_FORMAT")
+    cmb_format["values"] = list(fmt_map.values())
+    if fmt_map:
+        cmb_format.current(0)
+
+
+def _reload_master_tool(
+    temp_db_path: Path,
+    cmb_tool_id: ttk.Combobox,
+    cmb_format: ttk.Combobox,
+    lbl_output: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        選択された tool_id で initialize() を再実行し、グループ選択肢を更新します。
+    Description:
+        T0000 または T0001 でマスタを再ロードし、上書き・マージ結果をコンボボックスと結果ラベルに反映します。
+    Args:
+        temp_db_path: Path - 隔離一時マスタDBファイルパス。
+        cmb_tool_id: ttk.Combobox - tool_id 選択コンボボックス。
+        cmb_format: ttk.Combobox - 出力形式選択コンボボックス。
+        lbl_output: ttk.Label - 実行結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    selected_tool_id: str = cmb_tool_id.get()
+    fws_common_master.initialize(temp_db_path, selected_tool_id)
+    _refresh_format_combobox(cmb_format)
+    fmt_map: dict[Any, str] = fws_common_master.get_code_value("EXPORT_FORMAT")
+    lbl_output.configure(
+        text=f"initialize('{selected_tool_id}') 完了: EXPORT_FORMAT={list(fmt_map.items())}"
+    )
+    log_callback(
+        "fws_common_master",
+        f"initialize(tool_id='{selected_tool_id}') 実行 / 選択肢数={len(fmt_map)}",
+    )
+
+
+def _show_selected_format(
+    cmb_format: ttk.Combobox,
+    lbl_output: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        コンボボックス選択値から get_code_value グループ辞書の内部値を逆引きして表示します。
+    Description:
+        list(fmt_map.keys())[cmb.current()] パターンで選択中項目に対応する内部値を取得・表示します。
+    Args:
+        cmb_format: ttk.Combobox - 出力形式選択コンボボックス。
+        lbl_output: ttk.Label - 実行結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    fmt_map: dict[Any, str] = fws_common_master.get_code_value("EXPORT_FORMAT")
+    selected_idx: int = cmb_format.current()
+    selected_val: Any = list(fmt_map.keys())[selected_idx]
+    selected_disp: str = cmb_format.get()
+    lbl_output.configure(
+        text=f"グループ連動取得: 表示名={selected_disp!r} -> 内部値={selected_val!r}"
+    )
+    log_callback(
+        "fws_common_master",
+        f"コンボ選択内部値取得: index={selected_idx}, value={selected_val!r}",
+    )
+
+
+def _cmb_tool_id_select(
+    temp_db_path: Path,
+    cmb_tool_id: ttk.Combobox,
+    cmb_format: ttk.Combobox,
+    lbl_output: ttk.Label,
+    log_callback: Callable[[str, str], None],
+    event: tk.Event,
+) -> None:
+    """
+    Summary:
+        tool_id コンボボックス選択時のイベント処理を行います。
+    Description:
+        選択された tool_id でマスタ再読込ヘルパーを呼び出します。
+    Args:
+        temp_db_path: Path - 隔離一時マスタDBファイルパス。
+        cmb_tool_id: ttk.Combobox - tool_id 選択コンボボックス。
+        cmb_format: ttk.Combobox - 出力形式選択コンボボックス。
+        lbl_output: ttk.Label - 実行結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+        event: tk.Event - Tkinter ComboboxSelected イベントオブジェクト。
+    Returns:
+        None - 戻り値なし。
+    UserAction:
+        tool_id コンボボックス変更 - 選択した tool_id でマスタが再読込される。
+    """
+    _reload_master_tool(temp_db_path, cmb_tool_id, cmb_format, lbl_output, log_callback)
+
+
+def _btn_reload_click(
+    temp_db_path: Path,
+    cmb_tool_id: ttk.Combobox,
+    cmb_format: ttk.Combobox,
+    lbl_output: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        initialize 再読込ボタン押下時のイベント処理を行います。
+    Description:
+        選択中の tool_id でマスタ再読込ヘルパーを呼び出します。
+    Args:
+        temp_db_path: Path - 隔離一時マスタDBファイルパス。
+        cmb_tool_id: ttk.Combobox - tool_id 選択コンボボックス。
+        cmb_format: ttk.Combobox - 出力形式選択コンボボックス。
+        lbl_output: ttk.Label - 実行結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    UserAction:
+        initialize 再読込ボタンクリック - 現在の tool_id でマスタが再読込される。
+    """
+    _reload_master_tool(temp_db_path, cmb_tool_id, cmb_format, lbl_output, log_callback)
+
+
+def _btn_msg_click(
     ent_msg_id: ttk.Entry,
     ent_param: ttk.Entry,
     lbl_output: ttk.Label,
@@ -86,9 +244,9 @@ def _on_resolve_message_click(
 ) -> None:
     """
     Summary:
-        get_message() でメッセージIDとパラメータを解決します。
+        メッセージ解決ボタン押下時のイベント処理を行います。
     Description:
-        入力されたメッセージIDとカンマ区切りパラメータから表示文字列を解決し、ラベルとログを更新します。
+        入力されたメッセージIDとカンマ区切りパラメータから get_message() を実行し、結果を表示します。
     Args:
         ent_msg_id: ttk.Entry - メッセージID入力欄。
         ent_param: ttk.Entry - 置換パラメータ入力欄。
@@ -96,81 +254,161 @@ def _on_resolve_message_click(
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
+    UserAction:
+        メッセージ解決ボタンクリック - 改行展開・語句置換済みのメッセージが表示される。
     """
-    message_id: str = ent_msg_id.get().strip() or fws_common_master.MSG_INFO_ACTION_TARGET_DONE
+    message_id: str = ent_msg_id.get().strip()
     raw_params: str = ent_param.get().strip()
-    params: list[str] = [p.strip() for p in raw_params.split(",") if p.strip()]
-    resolved: str = fws_common_master.get_message(message_id, params=params or None)
-    lbl_output.configure(text=f"解決メッセージ: {resolved}")
-    log_callback("fws_common_master", f"get_message('{message_id}') -> {resolved}")
+    params: list[str] = [part.strip() for part in raw_params.split(",") if part.strip()]
+    resolved: str = fws_common_master.get_message(message_id, params=params)
+    lbl_output.configure(text=f"解決メッセージ:\n{resolved}")
+    log_callback("fws_common_master", f"get_message('{message_id}') -> {resolved!r}")
 
 
-def _on_read_typed_values_click(
+def _btn_code_single_click(
     lbl_output: ttk.Label,
     log_callback: Callable[[str, str], None],
 ) -> None:
     """
     Summary:
-        get_str / get_int / get_float / get_bool の型別取得を実行します。
+        個別値取得ボタン押下時のイベント処理を行います。
     Description:
-        一時マスタDBからロード済みの設定値を各種型別取得関数で読み出し、ラベルとログへ出力します。
+        APP_SETTINGS の各型（str/int/float/bool）を get_code_value() で取得し、値と型名を表示します。
     Args:
         lbl_output: ttk.Label - 実行結果表示ラベル。
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
+    UserAction:
+        個別値取得ボタンクリック - str/int/float/bool 型の変換結果と型名が表示される。
     """
-    font_name: str = fws_common_master.get_str(fws_common_master.KEY_APP_FONT_NAME)
-    font_size: int = fws_common_master.get_int(fws_common_master.KEY_DEFAULT_APP_FONT_SIZE)
-    scale_ratio: float = fws_common_master.get_float("DEMO_SCALE_RATIO")
-    is_enabled: bool = fws_common_master.get_bool("DEMO_FEATURE_ENABLED")
+    font_name: str = fws_common_master.get_code_value("APP_SETTINGS", "FONT_NAME")
+    font_size: int = fws_common_master.get_code_value("APP_SETTINGS", "FONT_SIZE")
+    scale_ratio: float = fws_common_master.get_code_value("APP_SETTINGS", "SCALE_RATIO")
+    is_dark: bool = fws_common_master.get_code_value("APP_SETTINGS", "DARK_MODE")
     summary: str = (
-        f"str={font_name}, int={font_size}, float={scale_ratio}, bool={is_enabled}"
+        f"FONT_NAME={font_name!r} ({type(font_name).__name__}), "
+        f"FONT_SIZE={font_size!r} ({type(font_size).__name__}), "
+        f"SCALE_RATIO={scale_ratio!r} ({type(scale_ratio).__name__}), "
+        f"DARK_MODE={is_dark!r} ({type(is_dark).__name__})"
     )
-    lbl_output.configure(text=f"型別取得結果: {summary}")
-    log_callback("fws_common_master", f"型別取得完了: {summary}")
+    lbl_output.configure(text=f"個別取得結果 (APP_SETTINGS):\n{summary}")
+    log_callback("fws_common_master", f"個別取得完了: {summary}")
 
 
-def _on_upsert_temp_value_click(
-    temp_db_path: Path,
-    counter_state: dict[str, int],
+def _cmb_format_select(
+    cmb_format: ttk.Combobox,
+    lbl_output: ttk.Label,
+    log_callback: Callable[[str, str], None],
+    event: tk.Event,
+) -> None:
+    """
+    Summary:
+        グループ連動コンボボックス選択時のイベント処理を行います。
+    Description:
+        選択項目の内部値を逆引きして表示する共通ヘルパーを呼び出します。
+    Args:
+        cmb_format: ttk.Combobox - 出力形式選択コンボボックス。
+        lbl_output: ttk.Label - 実行結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+        event: tk.Event - Tkinter ComboboxSelected イベントオブジェクト。
+    Returns:
+        None - 戻り値なし。
+    UserAction:
+        出力形式コンボボックス選択 - 選択した表示名に対応する内部値が表示される。
+    """
+    _show_selected_format(cmb_format, lbl_output, log_callback)
+
+
+def _btn_code_group_click(
+    cmb_format: ttk.Combobox,
     lbl_output: ttk.Label,
     log_callback: Callable[[str, str], None],
 ) -> None:
     """
     Summary:
-        一時DB上のレコードを更新し、initialize() でキャッシュを再読み込みします。
+        コンボ内部値取得ボタン押下時のイベント処理を行います。
     Description:
-        隔離一時DB内の DEFAULT_APP_FONT_SIZE を更新した上で initialize() を再実行し、最新値を反映します。
+        選択中項目の内部値を逆引きして表示する共通ヘルパーを呼び出します。
     Args:
-        temp_db_path: Path - 隔離一時マスタDBファイルパス。
-        counter_state: dict[str, int] - 更新回数カウンタ保持辞書。
+        cmb_format: ttk.Combobox - 出力形式選択コンボボックス。
         lbl_output: ttk.Label - 実行結果表示ラベル。
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
+    UserAction:
+        コンボ内部値取得ボタンクリック - 選択中の出力形式に対応する内部値が表示される。
     """
-    counter_state["count"] += 1
-    new_size: int = 9 + (counter_state["count"] % 5)
-    with fws_sqlite.FwsSqlite(temp_db_path) as fws_sqlite_obj:
-        with fws_sqlite_obj.transaction():
-            fws_sqlite_obj.execute_non_query(
-                "INSERT OR REPLACE INTO mst_common_values (value_key, value_text) VALUES (?, ?)",
-                (fws_common_master.KEY_DEFAULT_APP_FONT_SIZE, str(new_size)),
-            )
-    fws_common_master.initialize(temp_db_path)
-    loaded_size: int = fws_common_master.get_int(fws_common_master.KEY_DEFAULT_APP_FONT_SIZE)
+    _show_selected_format(cmb_format, lbl_output, log_callback)
+
+
+def _btn_restore_fmt_click(
+    cmb_format: ttk.Combobox,
+    lbl_output: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        保存値復元ボタン押下時のイベント処理を行います。
+    Description:
+        保存済み内部値（'json'）に対し val in fmt_map 判定と cmb.set(fmt_map[saved_val]) を実演します。
+    Args:
+        cmb_format: ttk.Combobox - 出力形式選択コンボボックス。
+        lbl_output: ttk.Label - 実行結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    UserAction:
+        保存値 'json' 復元ボタンクリック - コンボボックスが 'json' に対応する表示名へ復元される。
+    """
+    fmt_map: dict[Any, str] = fws_common_master.get_code_value("EXPORT_FORMAT")
+    saved_val: str = "json"
+    if saved_val in fmt_map:
+        cmb_format.set(fmt_map[saved_val])
     lbl_output.configure(
-        text=f"一時DB更新・再読込完了: DEFAULT_APP_FONT_SIZE={loaded_size}"
+        text=f"保存値復元確認: saved_val={saved_val!r} -> 表示={cmb_format.get()!r}"
     )
     log_callback(
         "fws_common_master",
-        f"一時DB更新 + initialize() 完了: DEFAULT_APP_FONT_SIZE={loaded_size}",
+        f"cmb.set(fmt_map[{saved_val!r}]) -> {cmb_format.get()!r}",
     )
 
 
-def _on_container_destroy(
-    container: ttk.Frame,
+def _btn_key_error_click(
+    lbl_output: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        未登録キー KeyError 確認ボタン押下時のイベント処理を行います。
+    Description:
+        期限切れ個別キーおよび未登録グループに対する KeyError 送出を捕捉し、結果ラベルとログへ記録します。
+    Args:
+        lbl_output: ttk.Label - 実行結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    UserAction:
+        未登録キー KeyError 確認ボタンクリック - 例外が安全に捕捉され結果が表示される。
+    """
+    captured_messages: list[str] = []
+    try:
+        fws_common_master.get_code_value("APP_SETTINGS", "EXPIRED_KEY")
+    except KeyError as exc:
+        captured_messages.append(f"期限切れ個別取得 KeyError: {exc}")
+
+    try:
+        fws_common_master.get_code_value("UNKNOWN_GROUP")
+    except KeyError as exc:
+        captured_messages.append(f"未登録グループ取得 KeyError: {exc}")
+
+    result_text: str = "\n".join(captured_messages)
+    lbl_output.configure(text=f"例外捕捉確認:\n{result_text}")
+    log_callback("fws_common_master", f"KeyError捕捉確認完了: {captured_messages}")
+
+
+def _frm_root_destroy(
+    frm_root: ttk.Frame,
     sandbox_state: dict[str, Any],
     event: tk.Event,
 ) -> None:
@@ -180,13 +418,13 @@ def _on_container_destroy(
     Description:
         ルートコンテナ破棄時に保持している TemporaryDirectory を解放・削除します。
     Args:
-        container: ttk.Frame - デモルートコンテナフレーム。
+        frm_root: ttk.Frame - デモルートコンテナフレーム。
         sandbox_state: dict[str, Any] - 一時ディレクトリ参照保持辞書。
         event: tk.Event - Tkinter Destroy イベントオブジェクト。
     Returns:
         None - 戻り値なし。
     """
-    if event.widget is container:
+    if event.widget is frm_root:
         temp_dir_obj: tempfile.TemporaryDirectory[str] | None = sandbox_state.get(
             "temp_dir"
         )
@@ -203,13 +441,16 @@ def build_demo(
     Summary:
         fws_common_master の隔離一時DB動作確認ステージを構築します。
     Description:
-        一時ディレクトリ上にテスト用マスタDBを構築して initialize() を実行し、
-        メッセージ解決・型別取得・一時DB更新を確認できるデモUIを構築します。
+        一時ディレクトリ上に init_master_common.sql からテスト用マスタDBを構築し、
+        tool_id 切替・メッセージ解決・固定値個別/グループ取得・コンボ連動・KeyError 捕捉を
+        対話的に確認できるデモUIを構築します。
     Args:
         parent: ttk.Frame - デモウィジェット配置先の親フレーム。
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
+    Example:
+        fws_common_master_demo.build_demo(parent_frame, log_func)
     """
     parent.columnconfigure(0, weight=1)
     parent.rowconfigure(0, weight=1)
@@ -221,16 +462,16 @@ def build_demo(
     temp_dir_obj: tempfile.TemporaryDirectory[str] = tempfile.TemporaryDirectory(
         prefix="fws_common_master_demo_"
     )
-    temp_db_path: Path = Path(temp_dir_obj.name) / "fws_mst_common_temp.db"
+    temp_db_path: Path = Path(temp_dir_obj.name) / "fws_master_common_temp.db"
     sandbox_state: dict[str, Any] = {"temp_dir": temp_dir_obj}
     frm_root.bind(
         "<Destroy>",
-        partial(_on_container_destroy, frm_root, sandbox_state),
+        partial(_frm_root_destroy, frm_root, sandbox_state),
         add="+",
     )
 
     _create_isolated_master_db(temp_db_path)
-    fws_common_master.initialize(temp_db_path)
+    fws_common_master.initialize(temp_db_path, "T0001")
 
     lbl_db: ttk.Label = ttk.Label(
         frm_root,
@@ -238,56 +479,112 @@ def build_demo(
     )
     lbl_db.grid(row=0, column=0, columnspan=2, pady=(0, 8), sticky=tk.W)
 
+    lbl_tool: ttk.Label = ttk.Label(frm_root, text="対象 tool_id:")
+    lbl_tool.grid(row=1, column=0, padx=(0, 8), pady=4, sticky=tk.W)
+    frm_tool: ttk.Frame = ttk.Frame(frm_root)
+    frm_tool.grid(row=1, column=1, pady=4, sticky=tk.EW)
+    cmb_tool_id: ttk.Combobox = ttk.Combobox(
+        frm_tool,
+        state="readonly",
+        values=["T0000", "T0001"],
+        width=12,
+    )
+    cmb_tool_id.set("T0001")
+    cmb_tool_id.pack(side=tk.LEFT, padx=(0, 6))
+
     lbl_msg_id: ttk.Label = ttk.Label(frm_root, text="メッセージID:")
-    lbl_msg_id.grid(row=1, column=0, padx=(0, 8), pady=4, sticky=tk.W)
+    lbl_msg_id.grid(row=2, column=0, padx=(0, 8), pady=4, sticky=tk.W)
     ent_msg_id: ttk.Entry = ttk.Entry(frm_root)
-    ent_msg_id.insert(0, fws_common_master.MSG_INFO_ACTION_TARGET_DONE)
-    ent_msg_id.grid(row=1, column=1, pady=4, sticky=tk.EW)
+    ent_msg_id.insert(0, "I003")
+    ent_msg_id.grid(row=2, column=1, pady=4, sticky=tk.EW)
 
     lbl_param: ttk.Label = ttk.Label(frm_root, text="置換パラメータ(カンマ区切り):")
-    lbl_param.grid(row=2, column=0, padx=(0, 8), pady=4, sticky=tk.W)
+    lbl_param.grid(row=3, column=0, padx=(0, 8), pady=4, sticky=tk.W)
     ent_param: ttk.Entry = ttk.Entry(frm_root)
-    ent_param.insert(0, f"設定ファイル,sample.json,{fws_common_master.MSG_PARAM_SAVE}")
-    ent_param.grid(row=2, column=1, pady=4, sticky=tk.EW)
+    ent_param.insert(0, "設定ファイル,sample.json,P001,P002")
+    ent_param.grid(row=3, column=1, pady=4, sticky=tk.EW)
+
+    lbl_format: ttk.Label = ttk.Label(frm_root, text="グループ連動コンボ (EXPORT_FORMAT):")
+    lbl_format.grid(row=4, column=0, padx=(0, 8), pady=4, sticky=tk.W)
+    frm_format: ttk.Frame = ttk.Frame(frm_root)
+    frm_format.grid(row=4, column=1, pady=4, sticky=tk.EW)
+    cmb_format: ttk.Combobox = ttk.Combobox(frm_format, state="readonly", width=28)
+    _refresh_format_combobox(cmb_format)
+    cmb_format.pack(side=tk.LEFT, padx=(0, 6))
 
     frm_buttons: ttk.Frame = ttk.Frame(frm_root)
-    frm_buttons.grid(row=3, column=0, columnspan=2, pady=8, sticky=tk.W)
+    frm_buttons.grid(row=5, column=0, columnspan=2, pady=8, sticky=tk.W)
 
     lbl_output: ttk.Label = ttk.Label(
         frm_root,
-        text="状態: 一時マスタDBの初期化完了（ボタンで参照・更新を確認できます）",
-        wraplength=720,
+        text="状態: 一時マスタDBの初期化完了 (tool_id=T0001)",
+        wraplength=760,
         justify=tk.LEFT,
     )
-    lbl_output.grid(row=4, column=0, columnspan=2, sticky=tk.W)
+    lbl_output.grid(row=6, column=0, columnspan=2, sticky=tk.W)
 
-    counter_state: dict[str, int] = {"count": 0}
+    cmb_tool_id.bind(
+        "<<ComboboxSelected>>",
+        partial(
+            _cmb_tool_id_select,
+            temp_db_path,
+            cmb_tool_id,
+            cmb_format,
+            lbl_output,
+            log_callback,
+        ),
+    )
+    btn_reload: ttk.Button = ttk.Button(
+        frm_tool,
+        text="initialize 再読込",
+        command=partial(
+            _btn_reload_click,
+            temp_db_path,
+            cmb_tool_id,
+            cmb_format,
+            lbl_output,
+            log_callback,
+        ),
+    )
+    btn_reload.pack(side=tk.LEFT)
+
+    cmb_format.bind(
+        "<<ComboboxSelected>>",
+        partial(_cmb_format_select, cmb_format, lbl_output, log_callback),
+    )
+    btn_restore_fmt: ttk.Button = ttk.Button(
+        frm_format,
+        text="保存値 'json' 復元",
+        command=partial(_btn_restore_fmt_click, cmb_format, lbl_output, log_callback),
+    )
+    btn_restore_fmt.pack(side=tk.LEFT)
 
     btn_msg: ttk.Button = ttk.Button(
         frm_buttons,
         text="メッセージ解決 (get_message)",
         command=partial(
-            _on_resolve_message_click, ent_msg_id, ent_param, lbl_output, log_callback
+            _btn_msg_click, ent_msg_id, ent_param, lbl_output, log_callback
         ),
     )
     btn_msg.pack(side=tk.LEFT, padx=(0, 6))
 
-    btn_typed: ttk.Button = ttk.Button(
+    btn_code_single: ttk.Button = ttk.Button(
         frm_buttons,
-        text="型別設定取得 (str/int/float/bool)",
-        command=partial(_on_read_typed_values_click, lbl_output, log_callback),
+        text="個別値取得 (str/int/float/bool)",
+        command=partial(_btn_code_single_click, lbl_output, log_callback),
     )
-    btn_typed.pack(side=tk.LEFT, padx=(0, 6))
+    btn_code_single.pack(side=tk.LEFT, padx=(0, 6))
 
-    btn_update: ttk.Button = ttk.Button(
+    btn_code_group: ttk.Button = ttk.Button(
         frm_buttons,
-        text="一時DB更新＋再読込 (initialize)",
-        command=partial(
-            _on_upsert_temp_value_click,
-            temp_db_path,
-            counter_state,
-            lbl_output,
-            log_callback,
-        ),
+        text="コンボ内部値取得",
+        command=partial(_btn_code_group_click, cmb_format, lbl_output, log_callback),
     )
-    btn_update.pack(side=tk.LEFT)
+    btn_code_group.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_key_error: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="未登録キー KeyError 確認",
+        command=partial(_btn_key_error_click, lbl_output, log_callback),
+    )
+    btn_key_error.pack(side=tk.LEFT)

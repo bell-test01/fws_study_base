@@ -2,13 +2,14 @@
 Summary:
     fws_dev_preview メイン画面 View モジュール。
 Description:
-    対象ソース/デモパスバー、左ペインのカテゴリ階層ツリー、右ペインの
-    「記述ソースコード」「API仕様 (JSDoc形式)」「画面構成（動的デモステージ）」、
+    対象ソース/デモパスバー、左ペインのカテゴリ/モジュール/メンバーツリー、
+    中央ペインの「選択中の部品情報」「API仕様 (MSDN風)」、
+    右ペインの「ライブデモステージ」「記述ソースコード」、
     および下部簡易イベントログを構築・描画します。
 Attachment:
     docs_fws_dev_preview/implementation_plan.md
 Version:
-    1.0.0.1
+    1.1.0.0
 """
 
 from collections.abc import Callable
@@ -32,7 +33,7 @@ class FwsViewDevPreview(tk.Tk):
     Summary:
         部品カタログ・仕様ビューアのメインウィンドウ View クラス。
     Description:
-        tk.Tk を継承し、左右および上下の PanedWindow レイアウトと、
+        tk.Tk を継承し、水平3ペイン(tree/doc/demo)の PanedWindow レイアウトと、
         外部デモモジュールの動的ロード実行および安全破棄機能を提供します。
     """
 
@@ -42,7 +43,7 @@ class FwsViewDevPreview(tk.Tk):
         Summary:
             メインウィンドウと全常設ウィジェットを構築します。
         Description:
-            上部パスバー、左右2ペイン、右ペインの3領域（コード・API仕様・ステージ）、
+            上部パスバー、水平3ペイン（ツリー・API仕様・デモ/コード）、
             下部イベントログおよび静的タグ設定・ツールチップを初期化します。
         Args:
             なし
@@ -66,6 +67,12 @@ class FwsViewDevPreview(tk.Tk):
 
         self._demo_load_counter: int = 0
         """int - 動的デモモジュールの一意名採番カウンタ"""
+        self._anchor_marks: list[str] = []
+        """list[str] - API仕様テキストへ登録済みのアンカーマーク名一覧"""
+        self._is_main_sash_manual: bool = False
+        """bool - 水平3ペインのサッシュがユーザー操作で調整済みかのフラグ"""
+        self._is_demo_sash_manual: bool = False
+        """bool - 右ペイン縦分割のサッシュがユーザー操作で調整済みかのフラグ"""
         self.var_show_private: tk.BooleanVar = tk.BooleanVar(value=False)
         """tk.BooleanVar - 非公開メンバー(_)表示切替フラグ"""
 
@@ -80,14 +87,14 @@ class FwsViewDevPreview(tk.Tk):
         """ttk.Entry - 自動検出デモルート表示欄"""
         self.chk_show_private: ttk.Checkbutton
         """ttk.Checkbutton - 非公開メンバー表示切替チェックボタン"""
+        self._pnw_main: ttk.PanedWindow
+        """ttk.PanedWindow - 水平3ペイン分割コンテナ"""
+        self._pnw_demo_vertical: ttk.PanedWindow
+        """ttk.PanedWindow - 右ペイン上下分割コンテナ"""
         self.trv_components: ttk.Treeview
-        """ttk.Treeview - 左ペインカテゴリ・モジュールツリー"""
-        self.lbl_component_title: ttk.Label
-        """ttk.Label - 選択中部品の見出しラベル"""
-        self.lbl_component_module: ttk.Label
-        """ttk.Label - 選択中部品のモジュールパス・バージョンラベル"""
-        self.lbl_component_summary: ttk.Label
-        """ttk.Label - 選択中部品の概要ラベル"""
+        """ttk.Treeview - 左ペインカテゴリ・モジュール・メンバーツリー"""
+        self.txt_component_info: tk.Text
+        """tk.Text - 選択中部品情報表示テキストエリア"""
         self.frm_code_box: ttk.LabelFrame
         """ttk.LabelFrame - 記述ソースコード表示枠"""
         self.btn_copy_code: ttk.Button
@@ -169,10 +176,10 @@ class FwsViewDevPreview(tk.Tk):
     def _build_main_panes(self) -> None:
         """
         Summary:
-            左右2ペインおよび右ペイン内の3分割 PanedWindow を構築します。
+            水平3ペイン（ツリー・API仕様・デモ/コード）PanedWindow を構築します。
         Description:
-            左ペインにカテゴリ/モジュールツリー、右ペインにヘッダ・記述ソースコード・
-            API仕様・画面構成ステージを配置します。
+            左ペインにカテゴリ/モジュール/メンバーツリー、中央ペインにヘッダとAPI仕様、
+            右ペイン上下にライブデモステージと記述ソースコードを配置します。
         Args:
             なし
         Returns:
@@ -183,13 +190,15 @@ class FwsViewDevPreview(tk.Tk):
         frm_main.columnconfigure(0, weight=1)
         frm_main.rowconfigure(0, weight=1)
 
-        # 左ペイン(固定幅寄り: weight=0)と右ペイン(伸縮: weight=1)でメイン領域を分割
-        pnw_main: ttk.PanedWindow = ttk.PanedWindow(frm_main, orient=tk.HORIZONTAL)
-        pnw_main.grid(row=0, column=0, sticky=tk.NSEW)
+        # 水平3ペイン (左: ツリー[weight=0] / 中央: API仕様[weight=1] / 右: デモ&コード[weight=1])
+        self._pnw_main = ttk.PanedWindow(frm_main, orient=tk.HORIZONTAL)
+        self._pnw_main.grid(row=0, column=0, sticky=tk.NSEW)
+        self._pnw_main.bind("<B1-Motion>", self._on_main_pane_manual_drag)
+        self._pnw_main.bind("<Configure>", self._on_main_pane_configure)
 
-        # 左ペイン: カテゴリ / モジュールツリー
+        # 左ペイン: カテゴリ / モジュール / メンバーツリー
         frm_catalog_box: ttk.LabelFrame = ttk.LabelFrame(
-            pnw_main, text="カテゴリ / モジュール", padding=6
+            self._pnw_main, text="カテゴリ / モジュール / メンバー", padding=6
         )
         frm_catalog_box.columnconfigure(0, weight=1)
         frm_catalog_box.rowconfigure(0, weight=1)
@@ -197,61 +206,128 @@ class FwsViewDevPreview(tk.Tk):
         self.trv_components = ttk.Treeview(
             frm_catalog_box, show="tree", selectmode="browse"
         )
-        self.trv_components.column("#0", width=260, stretch=True)
+        self.trv_components.column("#0", width=250, stretch=True)
         self.trv_components.grid(row=0, column=0, sticky=tk.NSEW)
 
-        scb_components: ttk.Scrollbar = ttk.Scrollbar(
+        scb_components_y: ttk.Scrollbar = ttk.Scrollbar(
             frm_catalog_box,
             orient=tk.VERTICAL,
             command=self.trv_components.yview,
         )
-        scb_components.grid(row=0, column=1, sticky=tk.NS)
-        self.trv_components.configure(yscrollcommand=scb_components.set)
-        pnw_main.add(frm_catalog_box, weight=0)
+        scb_components_y.grid(row=0, column=1, sticky=tk.NS)
 
-        # 右ペイン: 選択中1部品の詳細表示
-        frm_detail_pane: ttk.Frame = ttk.Frame(pnw_main)
-        frm_detail_pane.columnconfigure(0, weight=1)
-        frm_detail_pane.rowconfigure(1, weight=1)
-        pnw_main.add(frm_detail_pane, weight=1)
+        scb_components_x: ttk.Scrollbar = ttk.Scrollbar(
+            frm_catalog_box,
+            orient=tk.HORIZONTAL,
+            command=self.trv_components.xview,
+        )
+        scb_components_x.grid(row=1, column=0, sticky=tk.EW)
+        self.trv_components.configure(
+            yscrollcommand=scb_components_y.set,
+            xscrollcommand=scb_components_x.set,
+        )
+        self._pnw_main.add(frm_catalog_box, weight=0)
 
-        # 右ペイン上部ヘッダ
+        # 中央ペイン: 上下分割 (上: モジュール情報ヘッダ / 下: MSDN風API仕様ドキュメント)
+        pnw_doc_vertical: ttk.PanedWindow = ttk.PanedWindow(
+            self._pnw_main, orient=tk.VERTICAL
+        )
+        self._pnw_main.add(pnw_doc_vertical, weight=1)
+
         frm_detail_header: ttk.LabelFrame = ttk.LabelFrame(
-            frm_detail_pane, text="選択中の部品情報", padding=8
+            pnw_doc_vertical, text="選択中の部品情報", padding=6
         )
-        frm_detail_header.grid(row=0, column=0, pady=(0, 6), sticky=tk.EW)
         frm_detail_header.columnconfigure(0, weight=1)
+        frm_detail_header.rowconfigure(0, weight=1)
 
-        self.lbl_component_title = ttk.Label(
-            frm_detail_header, text="", font=("Meiryo UI", 10, "bold")
+        self.txt_component_info = tk.Text(
+            frm_detail_header,
+            height=4,
+            width=1,
+            wrap=tk.NONE,
+            font=("Meiryo UI", 9),
+            undo=True,
+            state=tk.DISABLED,
         )
-        self.lbl_component_title.grid(row=0, column=0, sticky=tk.W)
+        self.txt_component_info.grid(row=0, column=0, sticky=tk.NSEW)
 
-        self.lbl_component_module = ttk.Label(
-            frm_detail_header, text="", font=("Consolas", 9)
+        scb_info_y: ttk.Scrollbar = ttk.Scrollbar(
+            frm_detail_header,
+            orient=tk.VERTICAL,
+            command=self.txt_component_info.yview,
         )
-        self.lbl_component_module.grid(row=1, column=0, pady=(2, 2), sticky=tk.W)
+        scb_info_y.grid(row=0, column=1, sticky=tk.NS)
 
-        self.lbl_component_summary = ttk.Label(
-            frm_detail_header, text="", wraplength=860, justify=tk.LEFT
+        scb_info_x: ttk.Scrollbar = ttk.Scrollbar(
+            frm_detail_header,
+            orient=tk.HORIZONTAL,
+            command=self.txt_component_info.xview,
         )
-        self.lbl_component_summary.grid(row=2, column=0, sticky=tk.W)
-
-        # 垂直 PanedWindow（上: コード＋API仕様 / 下: 画面構成ステージ）
-        pnw_detail_vertical: ttk.PanedWindow = ttk.PanedWindow(
-            frm_detail_pane, orient=tk.VERTICAL
+        scb_info_x.grid(row=1, column=0, sticky=tk.EW)
+        self.txt_component_info.configure(
+            yscrollcommand=scb_info_y.set,
+            xscrollcommand=scb_info_x.set,
         )
-        pnw_detail_vertical.grid(row=1, column=0, sticky=tk.NSEW)
+        pnw_doc_vertical.add(frm_detail_header, weight=0)
 
-        # 水平 PanedWindow（左: 記述ソースコード / 右: API仕様）
-        pnw_docs_horizontal: ttk.PanedWindow = ttk.PanedWindow(
-            pnw_detail_vertical, orient=tk.HORIZONTAL
+        frm_api_box: ttk.LabelFrame = ttk.LabelFrame(
+            pnw_doc_vertical, text="API仕様 (MSDN風)", padding=6
         )
-        pnw_detail_vertical.add(pnw_docs_horizontal, weight=1)
+        frm_api_box.columnconfigure(0, weight=1)
+        frm_api_box.rowconfigure(0, weight=1)
 
-        # 記述ソースコード枠
+        self.txt_api_spec = tk.Text(
+            frm_api_box,
+            height=12,
+            width=1,
+            wrap=tk.NONE,
+            font=("Meiryo UI", 9),
+            undo=True,
+            state=tk.DISABLED,
+        )
+        self.txt_api_spec.grid(row=0, column=0, sticky=tk.NSEW)
+
+        scb_api_y: ttk.Scrollbar = ttk.Scrollbar(
+            frm_api_box,
+            orient=tk.VERTICAL,
+            command=self.txt_api_spec.yview,
+        )
+        scb_api_y.grid(row=0, column=1, sticky=tk.NS)
+
+        scb_api_x: ttk.Scrollbar = ttk.Scrollbar(
+            frm_api_box,
+            orient=tk.HORIZONTAL,
+            command=self.txt_api_spec.xview,
+        )
+        scb_api_x.grid(row=1, column=0, sticky=tk.EW)
+        self.txt_api_spec.configure(
+            yscrollcommand=scb_api_y.set,
+            xscrollcommand=scb_api_x.set,
+        )
+        pnw_doc_vertical.add(frm_api_box, weight=1)
+
+        # 右ペイン: 上下分割 (上: ライブデモステージ / 下: 記述ソースコード)
+        self._pnw_demo_vertical = ttk.PanedWindow(
+            self._pnw_main, orient=tk.VERTICAL
+        )
+        self._pnw_demo_vertical.bind("<B1-Motion>", self._on_demo_pane_manual_drag)
+        self._pnw_demo_vertical.bind("<Configure>", self._on_demo_pane_configure)
+        self._pnw_main.add(self._pnw_demo_vertical, weight=1)
+
+        self.frm_stage_box = ttk.LabelFrame(
+            self._pnw_demo_vertical, text="ライブデモステージ", padding=8
+        )
+        self.frm_stage_box.columnconfigure(0, weight=1)
+        self.frm_stage_box.rowconfigure(0, weight=1)
+
+        self.frm_widget_stage = ttk.Frame(self.frm_stage_box)
+        self.frm_widget_stage.grid(row=0, column=0, sticky=tk.NSEW)
+        self.frm_widget_stage.columnconfigure(0, weight=1)
+        self.frm_widget_stage.rowconfigure(0, weight=1)
+        self._pnw_demo_vertical.add(self.frm_stage_box, weight=7)
+
         self.frm_code_box = ttk.LabelFrame(
-            pnw_docs_horizontal, text="記述ソースコード", padding=6
+            self._pnw_demo_vertical, text="記述ソースコード", padding=6
         )
         self.frm_code_box.columnconfigure(0, weight=1)
         self.frm_code_box.rowconfigure(1, weight=1)
@@ -266,8 +342,8 @@ class FwsViewDevPreview(tk.Tk):
 
         self.txt_source_code = tk.Text(
             self.frm_code_box,
-            height=12,
-            width=52,
+            height=6,
+            width=1,
             wrap=tk.NONE,
             font=("Consolas", 9),
             undo=True,
@@ -292,47 +368,7 @@ class FwsViewDevPreview(tk.Tk):
             yscrollcommand=scb_code_y.set,
             xscrollcommand=scb_code_x.set,
         )
-        pnw_docs_horizontal.add(self.frm_code_box, weight=1)
-
-        # API仕様 (JSDoc形式) 枠
-        frm_api_box: ttk.LabelFrame = ttk.LabelFrame(
-            pnw_docs_horizontal, text="API仕様 (JSDoc形式)", padding=6
-        )
-        frm_api_box.columnconfigure(0, weight=1)
-        frm_api_box.rowconfigure(0, weight=1)
-
-        self.txt_api_spec = tk.Text(
-            frm_api_box,
-            height=12,
-            width=52,
-            wrap=tk.WORD,
-            font=("Meiryo UI", 9),
-            undo=True,
-            state=tk.DISABLED,
-        )
-        self.txt_api_spec.grid(row=0, column=0, sticky=tk.NSEW)
-
-        scb_api_y: ttk.Scrollbar = ttk.Scrollbar(
-            frm_api_box,
-            orient=tk.VERTICAL,
-            command=self.txt_api_spec.yview,
-        )
-        scb_api_y.grid(row=0, column=1, sticky=tk.NS)
-        self.txt_api_spec.configure(yscrollcommand=scb_api_y.set)
-        pnw_docs_horizontal.add(frm_api_box, weight=1)
-
-        # 下部: 画面構成（ウィジェット）ステージ枠
-        self.frm_stage_box = ttk.LabelFrame(
-            pnw_detail_vertical, text="画面構成（ウィジェット）", padding=8
-        )
-        self.frm_stage_box.columnconfigure(0, weight=1)
-        self.frm_stage_box.rowconfigure(0, weight=1)
-
-        self.frm_widget_stage = ttk.Frame(self.frm_stage_box)
-        self.frm_widget_stage.grid(row=0, column=0, sticky=tk.NSEW)
-        self.frm_widget_stage.columnconfigure(0, weight=1)
-        self.frm_widget_stage.rowconfigure(0, weight=1)
-        pnw_detail_vertical.add(self.frm_stage_box, weight=1)
+        self._pnw_demo_vertical.add(self.frm_code_box, weight=3)
 
     def _build_event_log_panel(self) -> None:
         """
@@ -372,14 +408,25 @@ class FwsViewDevPreview(tk.Tk):
     def _configure_api_text_tags(self) -> None:
         """
         Summary:
-            API仕様テキストエリアの装飾タグを静的設定します。
+            部品情報およびAPI仕様テキストエリアの装飾タグを静的設定します。
         Description:
-            見出し・シグネチャ・ラベル・本文・補足・エラーのフォントと色を定義します。
+            選択中の部品情報見出し・パス・概要タグ、およびAPI仕様の見出し・
+            シグネチャ・コードブロック・アクティブ行ハイライトを定義します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
+        self.txt_component_info.tag_configure(
+            "info_title", font=("Meiryo UI", 10, "bold"), foreground="#1f1f1f"
+        )
+        self.txt_component_info.tag_configure(
+            "info_module", font=("Consolas", 9), foreground="#2b2b2b"
+        )
+        self.txt_component_info.tag_configure(
+            "info_summary", font=("Meiryo UI", 9), foreground="#1f1f1f"
+        )
+
         self.txt_api_spec.tag_configure(
             "h1", font=("Meiryo UI", 10, "bold"), foreground="#1a3a6b"
         )
@@ -401,6 +448,19 @@ class FwsViewDevPreview(tk.Tk):
         self.txt_api_spec.tag_configure(
             "error", font=("Meiryo UI", 9, "bold"), foreground="#b00020"
         )
+        self.txt_api_spec.tag_configure(
+            "code_block",
+            font=("Consolas", 9),
+            foreground="#1e1e1e",
+            background="#f0f4f8",
+            lmargin1=24,
+            lmargin2=24,
+            rmargin=12,
+            spacing1=2,
+            spacing3=2,
+        )
+        # ジャンプ先ハイライトが他タグの背景色に覆われないよう最上位優先度として最後に定義
+        self.txt_api_spec.tag_configure("active_section", background="#fff3cd")
 
     def _attach_static_tooltips(self) -> None:
         """
@@ -427,7 +487,7 @@ class FwsViewDevPreview(tk.Tk):
         )
         fws_gui_util_tooltip.attach_tooltip(
             self.trv_components,
-            "確認したいモジュールを選択すると右側にコード・API仕様・デモUIが表示されます。",
+            "確認したいモジュールやクラス・メソッド・関数を選択すると、中央にAPI仕様、右側にライブデモとコードが表示されます。",
         )
         fws_gui_util_tooltip.attach_tooltip(
             self.btn_copy_code,
@@ -477,19 +537,21 @@ class FwsViewDevPreview(tk.Tk):
     def populate_component_catalog(
         self,
         nodes: list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode],
+        preserved_open_ids: frozenset[str] = frozenset(),
     ) -> str:
         """
         Summary:
-            左ペインのカテゴリ・モジュールツリーへノード一覧を投入します。
+            左ペインのカタログツリーへノード一覧を投入します。
         Description:
-            既存ノードをクリアした後、カテゴリを展開状態で挿入し、
+            既存ノードをクリアした後、カテゴリ・クラスおよび維持対象ノードを展開状態で挿入し、
             最初に見つかったモジュールノードの iid を返却します。
         Args:
             nodes: list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode] - ツリーノード一覧。
+            preserved_open_ids: frozenset[str] - 再構築後も展開状態を維持するノードID集合。
         Returns:
             str - 先頭モジュールノードの iid（モジュール0件時は空文字）。
         """
-        # 既存ツリーを全消去してから、カテゴリを展開済み状態で順次登録
+        # 既存ツリーを全消去してから、カテゴリ・クラスと維持対象ノードを展開状態で順次登録
         item_id: str
         for item_id in self.trv_components.get_children(""):
             self.trv_components.delete(item_id)
@@ -497,7 +559,10 @@ class FwsViewDevPreview(tk.Tk):
         first_module_node_id: str = ""
         fws_model_catalog_tree_node_obj: fws_model_catalog_tree_node.FwsModelCatalogTreeNode
         for fws_model_catalog_tree_node_obj in nodes:
-            is_open: bool = fws_model_catalog_tree_node_obj.node_kind == "category"
+            is_open: bool = (
+                fws_model_catalog_tree_node_obj.node_kind in ("category", "class")
+                or fws_model_catalog_tree_node_obj.node_id in preserved_open_ids
+            )
             self.trv_components.insert(
                 fws_model_catalog_tree_node_obj.parent_id,
                 tk.END,
@@ -512,29 +577,54 @@ class FwsViewDevPreview(tk.Tk):
                 first_module_node_id = fws_model_catalog_tree_node_obj.node_id
         return first_module_node_id
 
+    def get_open_tree_node_ids(self) -> frozenset[str]:
+        """
+        Summary:
+            左ペインのツリー内で現在展開されている全アイテムIDを収集します。
+        Description:
+            ルート配下の全ノードを再帰的に走査し、open 状態の iid 集合を返却します。
+        Args:
+            なし
+        Returns:
+            frozenset[str] - 展開状態にあるノードIDの不変集合。
+        """
+        open_ids: set[str] = set()
+        pending_ids: list[str] = list(self.trv_components.get_children(""))
+        while pending_ids:
+            item_id: str = pending_ids.pop()
+            if self.trv_components.item(item_id, "open"):
+                open_ids.add(item_id)
+            pending_ids.extend(self.trv_components.get_children(item_id))
+        return frozenset(open_ids)
+
     def set_component_detail(
         self,
         fws_model_component_detail_obj: fws_model_component_detail.FwsModelComponentDetail,
     ) -> None:
         """
         Summary:
-            右ペインのヘッダ・記述ソースコード・API仕様表示を更新します。
+            中央ペインのヘッダ・API仕様および右ペイン下段の記述ソースコード表示を更新します。
         Description:
-            ViewModel に整形済みのテキストおよびタグ付きセグメントをそのまま描画します。
+            ViewModel に整形済みのテキスト・タグ・アンカー情報に従って描画とマーク登録を行います。
         Args:
-            fws_model_component_detail_obj: fws_model_component_detail.FwsModelComponentDetail - 右ペイン表示ViewModel。
+            fws_model_component_detail_obj: fws_model_component_detail.FwsModelComponentDetail - 表示ViewModel。
         Returns:
             None - 戻り値なし。
         """
-        self.lbl_component_title.configure(
-            text=fws_model_component_detail_obj.title_text
+        self.txt_component_info.configure(state=tk.NORMAL)
+        self.txt_component_info.delete("1.0", tk.END)
+        self.txt_component_info.insert(
+            tk.END, f"{fws_model_component_detail_obj.title_text}\n", "info_title"
         )
-        self.lbl_component_module.configure(
-            text=fws_model_component_detail_obj.module_path_text
+        self.txt_component_info.insert(
+            tk.END, f"{fws_model_component_detail_obj.module_path_text}\n", "info_module"
         )
-        self.lbl_component_summary.configure(
-            text=fws_model_component_detail_obj.summary_text
+        self.txt_component_info.insert(
+            tk.END, fws_model_component_detail_obj.summary_text, "info_summary"
         )
+        self.txt_component_info.edit_reset()
+        self.txt_component_info.configure(state=tk.DISABLED)
+
         self.frm_code_box.configure(
             text=fws_model_component_detail_obj.code_frame_title
         )
@@ -548,12 +638,23 @@ class FwsViewDevPreview(tk.Tk):
         self.txt_source_code.edit_reset()
         self.txt_source_code.configure(state=tk.DISABLED)
 
-        # タグ付きAPI仕様セグメントを順次挿入し、編集履歴を初期化
+        # 旧アンカーマークと選択ハイライトを消去してからアンカー付きセグメントを順次挿入
+        self._clear_api_anchors()
         self.txt_api_spec.configure(state=tk.NORMAL)
         self.txt_api_spec.delete("1.0", tk.END)
         text_chunk: str
         tag_name: str
-        for text_chunk, tag_name in fws_model_component_detail_obj.api_spec_segments:
+        anchor_name: str
+        for (
+            text_chunk,
+            tag_name,
+            anchor_name,
+        ) in fws_model_component_detail_obj.api_spec_segments:
+            if anchor_name:
+                start_index: str = self.txt_api_spec.index("end-1c")
+                self.txt_api_spec.mark_set(anchor_name, start_index)
+                self.txt_api_spec.mark_gravity(anchor_name, tk.LEFT)
+                self._anchor_marks.append(anchor_name)
             self.txt_api_spec.insert(tk.END, text_chunk, tag_name)
         self.txt_api_spec.edit_reset()
         self.txt_api_spec.configure(state=tk.DISABLED)
@@ -561,7 +662,7 @@ class FwsViewDevPreview(tk.Tk):
     def clear_component_detail(self) -> None:
         """
         Summary:
-            右ペインのヘッダ・記述ソースコード・API仕様表示を初期状態へクリアします。
+            ヘッダ・記述ソースコード・API仕様表示およびアンカー情報を初期状態へクリアします。
         Description:
             解析対象モジュールが0件のフォルダへ切り替えた際などに、
             直前選択モジュールの表示情報が残留しないよう初期化します。
@@ -570,9 +671,11 @@ class FwsViewDevPreview(tk.Tk):
         Returns:
             None - 戻り値なし。
         """
-        self.lbl_component_title.configure(text="")
-        self.lbl_component_module.configure(text="")
-        self.lbl_component_summary.configure(text="")
+        self.txt_component_info.configure(state=tk.NORMAL)
+        self.txt_component_info.delete("1.0", tk.END)
+        self.txt_component_info.edit_reset()
+        self.txt_component_info.configure(state=tk.DISABLED)
+
         self.frm_code_box.configure(text="記述ソースコード")
 
         self.txt_source_code.configure(state=tk.NORMAL)
@@ -580,10 +683,36 @@ class FwsViewDevPreview(tk.Tk):
         self.txt_source_code.edit_reset()
         self.txt_source_code.configure(state=tk.DISABLED)
 
+        self._clear_api_anchors()
         self.txt_api_spec.configure(state=tk.NORMAL)
         self.txt_api_spec.delete("1.0", tk.END)
         self.txt_api_spec.edit_reset()
         self.txt_api_spec.configure(state=tk.DISABLED)
+
+    def scroll_to_anchor(self, anchor_name: str) -> None:
+        """
+        Summary:
+            API仕様テキストエリアを指定アンカー位置へスクロールし対象行をハイライトします。
+        Description:
+            既存の選択ハイライトを解除した上で、登録済みアンカーが存在すれば該当見出し行へ
+            スクロールして active_section タグを付与します。未登録時は先頭へ戻します。
+        Args:
+            anchor_name: str - ジャンプ先のアンカーマーク名。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.txt_api_spec.tag_remove("active_section", "1.0", tk.END)
+        if anchor_name and anchor_name in self._anchor_marks:
+            # テキスト挿入直後でも正確な行位置へ移動できるようレイアウト計算を確定してからスクロール
+            self.txt_api_spec.update_idletasks()
+            self.txt_api_spec.yview(anchor_name)
+            self.txt_api_spec.tag_add(
+                "active_section",
+                f"{anchor_name} linestart",
+                f"{anchor_name} lineend",
+            )
+            return
+        self.txt_api_spec.yview_moveto(0.0)
 
     def clear_widget_stage(self) -> None:
         """
@@ -624,7 +753,7 @@ class FwsViewDevPreview(tk.Tk):
             str - 正常時は空文字、エラー発生時はエラーメッセージ文字列。
         """
         self.clear_widget_stage()
-        self.frm_stage_box.configure(text="画面構成（ウィジェット）")
+        self.frm_stage_box.configure(text="ライブデモステージ")
 
         # 再読込時に旧モジュールキャッシュと衝突しないよう連番で一意なモジュール名を採番
         self._demo_load_counter += 1
@@ -654,12 +783,12 @@ class FwsViewDevPreview(tk.Tk):
             # デモ側エラーでプレビュー本体が落ちないようステージをクリアしてエラー表示へ切替
             error_message: str = f"デモの実行に失敗しました ({demo_file_path.name}): {err}"
             self.clear_widget_stage()
-            self.frm_stage_box.configure(text="画面構成（デモ実行エラー）")
+            self.frm_stage_box.configure(text="ライブデモステージ（デモ実行エラー）")
             lbl_error: ttk.Label = ttk.Label(
                 self.frm_widget_stage,
                 text=error_message,
                 foreground="#b00020",
-                wraplength=760,
+                wraplength=420,
                 justify=tk.LEFT,
             )
             lbl_error.grid(row=0, column=0, padx=12, pady=12, sticky=tk.NW)
@@ -668,7 +797,7 @@ class FwsViewDevPreview(tk.Tk):
     def render_demo_unavailable(self, notice_text: str) -> None:
         """
         Summary:
-            デモ未定義モジュール選択時の案内を画面構成ステージへ表示します。
+            デモ未定義モジュール選択時の案内をライブデモステージへ表示します。
         Description:
             既存ステージを安全破棄し、案内メッセージラベルを中央配置します。
         Args:
@@ -677,11 +806,12 @@ class FwsViewDevPreview(tk.Tk):
             None - 戻り値なし。
         """
         self.clear_widget_stage()
-        self.frm_stage_box.configure(text="画面構成（デモ未定義）")
+        self.frm_stage_box.configure(text="ライブデモステージ（デモ未定義）")
         lbl_notice: ttk.Label = ttk.Label(
             self.frm_widget_stage,
             text=notice_text,
             foreground="#555555",
+            wraplength=420,
             justify=tk.CENTER,
         )
         lbl_notice.grid(row=0, column=0, padx=16, pady=24)
@@ -728,6 +858,79 @@ class FwsViewDevPreview(tk.Tk):
     #endregion
 
     #region Private Methods
+    def _on_main_pane_manual_drag(self, _event: tk.Event) -> None:
+        """
+        Summary:
+            水平3ペインのユーザーによるサッシュ手動ドラッグを検知し記録します。
+        Description:
+            手動調整後はウィンドウリサイズ時に初期均等配分で上書きしないようフラグを立てます。
+        Args:
+            _event: tk.Event - マウスドラッグイベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._is_main_sash_manual = True
+
+    def _on_main_pane_configure(self, event: tk.Event) -> None:
+        """
+        Summary:
+            水平3ペインの初期表示・リサイズ時に中央ペインと右ペインの幅を均等配分します。
+        Description:
+            手動操作前かつ有効幅がある場合のみ、左ペインを最大260px・残余を2等分する位置へサッシュを設定します。
+        Args:
+            event: tk.Event - Configure イベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        if not self._is_main_sash_manual and event.width > 300:
+            left_width: int = min(260, event.width // 3)
+            second_sash: int = left_width + (event.width - left_width) // 2
+            self._pnw_main.sashpos(0, left_width)
+            self._pnw_main.sashpos(1, second_sash)
+
+    def _on_demo_pane_manual_drag(self, _event: tk.Event) -> None:
+        """
+        Summary:
+            右ペイン上下分割のユーザーによるサッシュ手動ドラッグを検知し記録します。
+        Description:
+            手動調整後はウィンドウリサイズ時に初期7:3比率で上書きしないようフラグを立てます。
+        Args:
+            _event: tk.Event - マウスドラッグイベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._is_demo_sash_manual = True
+
+    def _on_demo_pane_configure(self, event: tk.Event) -> None:
+        """
+        Summary:
+            右ペインの初期表示・リサイズ時にライブデモステージの初期高さを約7割へ設定します。
+        Description:
+            手動操作前かつ有効高さがある場合のみ、全体高さの70%位置へサッシュを設定します。
+        Args:
+            event: tk.Event - Configure イベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        if not self._is_demo_sash_manual and event.height > 100:
+            self._pnw_demo_vertical.sashpos(0, int(event.height * 0.7))
+
+    def _clear_api_anchors(self) -> None:
+        """
+        Summary:
+            API仕様テキストに登録されているアンカーマークおよび選択ハイライトを解除します。
+        Description:
+            管理中の全マークを mark_unset で解放し、active_section タグ範囲を消去します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.txt_api_spec.tag_remove("active_section", "1.0", tk.END)
+        if self._anchor_marks:
+            self.txt_api_spec.mark_unset(*self._anchor_marks)
+            self._anchor_marks.clear()
+
     def _set_readonly_entry_text(self, entry_widget: ttk.Entry, text: str) -> None:
         """
         Summary:

@@ -7,14 +7,14 @@ Description:
 Attachment:
     docs_fws_dev_preview/implementation_plan.md
 Version:
-    1.0.0.1
+    1.1.1.0
 """
 
 from pathlib import Path
 from typing import Any
 
 # バージョン情報
-APP_VERSION: str = "1.0.0.1"
+APP_VERSION: str = "1.1.1.0"
 
 # アプリケーション識別情報
 APP_NAME_JP: str = "fws_lib 部品カタログ・仕様ビューア"

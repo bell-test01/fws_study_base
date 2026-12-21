@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.4.0.0
+    2.5.0.1
 """
 
 import tkinter as tk
@@ -26,6 +26,9 @@ def scroll_to_bottom(text_widget: tk.Text) -> None:
         text_widget: tk.Text - 対象のテキストウィジェット。
     Returns:
         None - 戻り値なし。
+    Example:
+        scroll_to_bottom(txt_log)
+        # -> None（末尾行までスクロール）
     """
     text_widget.see(tk.END)
 
@@ -40,6 +43,9 @@ def insert_text_at_cursor(text_widget: tk.Text, insert_text: str) -> None:
         insert_text: str - 挿入する文字列。
     Returns:
         None - 戻り値なし。
+    Example:
+        insert_text_at_cursor(txt_editor, "サンプル文字列")
+        # -> None（カーソル位置に文字列を挿入）
     """
     text_widget.insert(tk.INSERT, insert_text)
 
@@ -53,6 +59,9 @@ def clear_text_widget(text_widget: tk.Text) -> None:
         text_widget: tk.Text - 対象のテキストウィジェット。
     Returns:
         None - 戻り値なし。
+    Example:
+        clear_text_widget(txt_editor)
+        # -> None（テキスト内容を全消去）
     """
     text_widget.delete("1.0", tk.END)
 
@@ -66,6 +75,10 @@ def get_all_text(text_widget: tk.Text) -> str:
         text_widget: tk.Text - 対象のテキストウィジェット。
     Returns:
         str - 取得した文字列。
+    Example:
+        content = get_all_text(txt_editor)
+        print(content)
+        # -> 入力済みテキスト
     """
     return text_widget.get("1.0", "end-1c")
 
@@ -80,6 +93,9 @@ def set_state(widget: tk.Widget | ttk.Widget, is_enabled: bool) -> None:
         is_enabled: bool - 活性化する場合は True。
     Returns:
         None - 戻り値なし。
+    Example:
+        set_state(btn_run, False)
+        # -> None（ウィジェットを "disabled" に設定）
     """
     state: str = "normal" if is_enabled else "disabled"
     widget["state"] = state
@@ -94,6 +110,9 @@ def clear_treeview(treeview: ttk.Treeview) -> None:
         treeview: ttk.Treeview - 対象の Treeview ウィジェット。
     Returns:
         None - 戻り値なし。
+    Example:
+        clear_treeview(tree)
+        # -> None（全行アイテムを削除）
     """
     treeview.delete(*treeview.get_children())
 
@@ -108,6 +127,9 @@ def update_combobox(combobox: ttk.Combobox, values: list[Any]) -> None:
         values: list[Any] - セットする新しい選択肢のリスト。
     Returns:
         None - 戻り値なし。
+    Example:
+        update_combobox(cmb_mode, ["標準", "高速", "詳細"])
+        # -> None（選択値をクリアし選択肢リストを更新）
     """
     combobox.set("")
     combobox["values"] = values
@@ -122,6 +144,10 @@ def get_treeview_selected_items(treeview: ttk.Treeview) -> list[dict[str, Any]]:
         treeview: ttk.Treeview - 対象の Treeview ウィジェット。
     Returns:
         list[dict[str, Any]] - 選択行のデータ辞書のリスト。
+    Example:
+        selected = get_treeview_selected_items(tree)
+        print(selected)
+        # -> [{'text': '', 'image': '', 'values': ['row1', 'OK'], 'open': 0, 'tags': ''}]
     """
     selected_iids: tuple[str, ...] = treeview.selection()
     return [treeview.item(iid) for iid in selected_iids]
@@ -137,6 +163,9 @@ def insert_treeview_items(treeview: ttk.Treeview, items_list: list[list[Any]]) -
         items_list: list[list[Any]] - 挿入する行データのリスト（各行の表示値のリスト）。
     Returns:
         None - 戻り値なし。
+    Example:
+        insert_treeview_items(tree, [["001", "完了"], ["002", "待機中"]])
+        # -> None（2行を Treeview 末尾へ一括挿入）
     """
     for values in items_list:
         treeview.insert("", tk.END, values=values)
@@ -151,6 +180,10 @@ def has_focus(widget: tk.Widget | ttk.Widget) -> bool:
         widget: tk.Widget | ttk.Widget - 対象のウィジェット。
     Returns:
         bool - フォーカスがある場合は True。
+    Example:
+        focused = has_focus(entry_name)
+        print(focused)
+        # -> True
     """
     return widget.focus_displayof() == widget
 
@@ -169,6 +202,9 @@ def enable_mousewheel_scroll_chain(target_window: tk.Misc) -> None:
         target_window: tk.Misc - イベントをバインドする対象ウィンドウまたはウィジェット。
     Returns:
         None - 戻り値なし。
+    Example:
+        enable_mousewheel_scroll_chain(root)
+        # -> None（ウィンドウ全体へマウスホイールスクロール連動をバインド）
     """
     # TCombobox 上のホイール操作による誤った選択値変更を防ぎつつ、親コンテナへのスクロール伝播を有効化
     target_window.unbind_class("TCombobox", "<MouseWheel>")
@@ -187,6 +223,9 @@ def copy_to_clipboard(widget: tk.Misc, text: str) -> None:
         text: str - クリップボードへコピーする文字列。
     Returns:
         None - 戻り値なし。
+    Example:
+        copy_to_clipboard(root, "コピー対象テキスト")
+        # -> None（クリップボードへ文字列を格納）
     """
     widget.clipboard_clear()
     widget.clipboard_append(text)
@@ -205,6 +244,10 @@ def get_from_clipboard(widget: tk.Misc) -> str:
         widget: tk.Misc - クリップボード操作の基準となるウィジェット。
     Returns:
         str - 取得したクリップボード文字列。取得できない場合は空文字。
+    Example:
+        clip_text = get_from_clipboard(root)
+        print(clip_text)
+        # -> コピー対象テキスト
     """
     try:
         return str(widget.clipboard_get())

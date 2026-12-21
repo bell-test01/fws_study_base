@@ -7,109 +7,21 @@ Description:
 Attachment:
     なし
 Version:
-    2.3.0.0
+    2.7.0.0
 """
 
+#region imports
 from collections.abc import Callable
-from datetime import datetime
 from functools import partial
 import tkinter as tk
 from tkinter import ttk
 from typing import get_args
 
 from fws_lib.general import fws_string
+#endregion
 
 
-def _on_check_empty_click(
-    ent_empty: ttk.Entry,
-    lbl_empty_result: ttk.Label,
-    log_callback: Callable[[str, str], None],
-) -> None:
-    """
-    Summary:
-        is_empty_or_whitespace() の判定結果を表示・記録します。
-    Description:
-        入力文字列に対して空文字・空白判定を実行し、結果ラベルとログを更新します。
-    Args:
-        ent_empty: ttk.Entry - 判定対象文字列の入力欄。
-        lbl_empty_result: ttk.Label - 判定結果表示ラベル。
-        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
-    Returns:
-        None - 戻り値なし。
-    """
-    text_value: str = ent_empty.get()
-    is_empty: bool = fws_string.is_empty_or_whitespace(text_value)
-    lbl_empty_result.configure(text=f"判定結果: {is_empty}")
-    log_callback("fws_string", f"is_empty_or_whitespace({text_value!r}) -> {is_empty}")
-
-
-def _on_format_datetime_click(
-    cmb_format: ttk.Combobox,
-    lbl_dt_result: ttk.Label,
-    log_callback: Callable[[str, str], None],
-) -> None:
-    """
-    Summary:
-        選択フォーマットで現在日時を文字列化します。
-    Description:
-        コンボボックスで選択された書式を指定して現在日時をフォーマットし、ラベルとログへ出力します。
-    Args:
-        cmb_format: ttk.Combobox - 日時フォーマット選択用コンボボックス。
-        lbl_dt_result: ttk.Label - フォーマット結果表示ラベル。
-        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
-    Returns:
-        None - 戻り値なし。
-    """
-    fmt: fws_string.DateTimeFormatType = cmb_format.get()  # type: ignore[assignment]
-    formatted: str = fws_string.get_datetime_to_format_string(fmt, datetime.now())
-    lbl_dt_result.configure(text=f"出力: {formatted}")
-    log_callback("fws_string", f"get_datetime_to_format_string('{fmt}') -> {formatted}")
-
-
-def _on_escape_click(
-    txt_newlines: tk.Text,
-    log_callback: Callable[[str, str], None],
-) -> None:
-    """
-    Summary:
-        テキスト欄の文字列を escape_newlines() で可逆エスケープします。
-    Description:
-        テキスト欄の内容を取得してバックスラッシュと改行コードをエスケープ表現へ変換し、欄内へ反映します。
-    Args:
-        txt_newlines: tk.Text - 変換対象テキストウィジェット。
-        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
-    Returns:
-        None - 戻り値なし。
-    """
-    raw_text: str = txt_newlines.get("1.0", "end-1c")
-    escaped: str = fws_string.escape_newlines(raw_text)
-    txt_newlines.delete("1.0", tk.END)
-    txt_newlines.insert("1.0", escaped)
-    log_callback("fws_string", f"escape_newlines() 完了: {escaped!r}")
-
-
-def _on_unescape_click(
-    txt_newlines: tk.Text,
-    log_callback: Callable[[str, str], None],
-) -> None:
-    """
-    Summary:
-        テキスト欄のエスケープ済み文字列を unescape_newlines() で復元します。
-    Description:
-        エスケープ表現から元の改行およびバックスラッシュへ復元し、テキスト欄へ再表示します。
-    Args:
-        txt_newlines: tk.Text - 復元対象テキストウィジェット。
-        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
-    Returns:
-        None - 戻り値なし。
-    """
-    escaped_text: str = txt_newlines.get("1.0", "end-1c")
-    restored: str = fws_string.unescape_newlines(escaped_text)
-    txt_newlines.delete("1.0", tk.END)
-    txt_newlines.insert("1.0", restored)
-    log_callback("fws_string", f"unescape_newlines() 完了: {restored!r}")
-
-
+#region Public Functions
 def build_demo(
     parent: ttk.Frame,
     log_callback: Callable[[str, str], None],
@@ -124,6 +36,9 @@ def build_demo(
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
+    Example:
+        build_demo(frm_stage, log_callback)
+        # -> None (デモUIを指定フレーム内へ構築)
     """
     parent.columnconfigure(0, weight=1)
     parent.rowconfigure(0, weight=1)
@@ -214,3 +129,100 @@ def build_demo(
         command=partial(_on_unescape_click, txt_newlines, log_callback),
     )
     btn_unescape.pack(side=tk.LEFT)
+#endregion
+
+
+#region Private Functions
+def _on_check_empty_click(
+    ent_empty: ttk.Entry,
+    lbl_empty_result: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        is_empty_or_whitespace() の判定結果を表示・記録します。
+    Description:
+        入力文字列に対して空文字・空白判定を実行し、結果ラベルとログを更新します。
+    Args:
+        ent_empty: ttk.Entry - 判定対象文字列の入力欄。
+        lbl_empty_result: ttk.Label - 判定結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    text_value: str = ent_empty.get()
+    is_empty: bool = fws_string.is_empty_or_whitespace(text_value)
+    lbl_empty_result.configure(text=f"判定結果: {is_empty}")
+    log_callback("fws_string", f"is_empty_or_whitespace({text_value!r}) -> {is_empty}")
+
+
+def _on_format_datetime_click(
+    cmb_format: ttk.Combobox,
+    lbl_dt_result: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        選択フォーマットで現在日時を文字列化します。
+    Description:
+        コンボボックスで選択された書式を指定し、target_datetime 省略で
+        呼び出し時点の現在日時をフォーマットしてラベルとログへ出力します。
+    Args:
+        cmb_format: ttk.Combobox - 日時フォーマット選択用コンボボックス。
+        lbl_dt_result: ttk.Label - フォーマット結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    fmt: fws_string.DateTimeFormatType = cmb_format.get()  # type: ignore[assignment]
+    formatted: str = fws_string.get_datetime_to_format_string(fmt)
+    lbl_dt_result.configure(text=f"出力 (target_datetime 省略): {formatted}")
+    log_callback(
+        "fws_string",
+        f"get_datetime_to_format_string('{fmt}') [target_datetime 省略] -> {formatted}",
+    )
+
+
+def _on_escape_click(
+    txt_newlines: tk.Text,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        テキスト欄の文字列を escape_newlines() で可逆エスケープします。
+    Description:
+        テキスト欄の内容を取得してバックスラッシュと改行コードをエスケープ表現へ変換し、欄内へ反映します。
+    Args:
+        txt_newlines: tk.Text - 変換対象テキストウィジェット。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    raw_text: str = txt_newlines.get("1.0", "end-1c")
+    escaped: str = fws_string.escape_newlines(raw_text)
+    txt_newlines.delete("1.0", tk.END)
+    txt_newlines.insert("1.0", escaped)
+    log_callback("fws_string", f"escape_newlines() 完了: {escaped!r}")
+
+
+def _on_unescape_click(
+    txt_newlines: tk.Text,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        テキスト欄のエスケープ済み文字列を unescape_newlines() で復元します。
+    Description:
+        エスケープ表現から元の改行およびバックスラッシュへ復元し、テキスト欄へ再表示します。
+    Args:
+        txt_newlines: tk.Text - 復元対象テキストウィジェット。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    escaped_text: str = txt_newlines.get("1.0", "end-1c")
+    restored: str = fws_string.unescape_newlines(escaped_text)
+    txt_newlines.delete("1.0", tk.END)
+    txt_newlines.insert("1.0", restored)
+    log_callback("fws_string", f"unescape_newlines() 完了: {restored!r}")
+#endregion

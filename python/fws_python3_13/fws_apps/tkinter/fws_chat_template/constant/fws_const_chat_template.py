@@ -2,24 +2,24 @@
 Summary:
     fws_const_chat_template 定数定義および初期設定モジュール。
 Description:
-    fws_chat_template アプリ全体で使用する定数、パス管理変数、およびロガー・セッション・メッセージ・画面定数の初期設定関数を提供します。
+    fws_chat_template アプリ全体で使用する定数、パス管理変数、およびロガー・セッション・メッセージ・固定値（master_code_value）マスタの初期設定関数を提供します。
 Attachment:
     docs_fws_chat_template/implementation_plan.md
 todo:
     initDBの機能は別ツールとして単独起動できるようにしたい。
 Version:
-    0.66.0.3
+    0.69.1.0
 """
 #region imports
 from pathlib import Path
 from typing import Any
 
 from fws_lib.general import (
+    fws_common_master,
     fws_file,
     fws_json,
     fws_log,
     fws_sqlite,
-    fws_string,
 )
 from fws_lib.gui.utils import fws_gui_util_event_exception
 #endregion
@@ -28,30 +28,70 @@ from fws_lib.gui.utils import fws_gui_util_event_exception
 #------------------------------------------------------------------------------
 # アプリケーション管理値
 #------------------------------------------------------------------------------
-APP_VERSION: str = "0.66.0.3"
+APP_VERSION: str = "0.69.1.0"
 """str - アプリケーションバージョン"""
 APP_NAME_ENGLISH: str = "fws_chat_template"
 """str - アプリケーション英語名称"""
-APP_FONT_NAME: str = "Meiryo UI"
+APP_TOOL_ID: str = "T0003"
+"""str - 共通マスタ上の自アプリツールID"""
+APP_FONT_NAME: str = ""
 """str - アプリケーション標準フォント名"""
-TICKET_URL_TEMPLATE: str = "https://example.com/tickets/{ticket_number}"
+TICKET_URL_TEMPLATE: str = ""
 """str - チケット番号埋め込み用URLテンプレート"""
-ONSITE_BEHAVIOR_NOTICE_URL: str = "https://example.com/onsite_behavior_notice"
+ONSITE_BEHAVIOR_NOTICE_URL: str = ""
 """str - 現地対応行動注意事項参照URL"""
-WORK_FOLDER_ROOT_PATH: str = r"C:\Users\bell\FugashiWorkShop\tools\develop\fws_develop_python\fws_python3_13\fws_apps\tkinter\fws_chat_template\BehaviorVerification\work_folders"
+WORK_FOLDER_ROOT_PATH: str = ""
 """str - 作業フォルダ検索起点パス"""
-MANUAL_FOLDER_ROOT_PATH: str = r"C:\Users\bell\FugashiWorkShop\tools\develop\fws_develop_python\fws_python3_13\fws_apps\tkinter\fws_chat_template\BehaviorVerification\manuals"
+MANUAL_FOLDER_ROOT_PATH: str = ""
 """str - 手順書フォルダ検索起点パス"""
-CHECKSHEET_FOLDER_ROOT_PATH: str = r"C:\Users\bell\FugashiWorkShop\tools\develop\fws_develop_python\fws_python3_13\fws_apps\tkinter\fws_chat_template\BehaviorVerification\checksheets"
+CHECKSHEET_FOLDER_ROOT_PATH: str = ""
 """str - チェックシートフォルダ検索起点パス"""
-DEVICE_NOTES_FOLDER_ROOT_PATH: str = r"C:\Users\bell\FugashiWorkShop\tools\develop\fws_develop_python\fws_python3_13\fws_apps\tkinter\fws_chat_template\BehaviorVerification\device_notes"
+DEVICE_NOTES_FOLDER_ROOT_PATH: str = ""
 """str - 機種注意事項画像フォルダ検索起点パス"""
-DEVICE_NOTE_IMAGE_EXTENSIONS: tuple[str, ...] = (".png", ".gif", ".ppm", ".pgm")
+DEVICE_NOTE_IMAGE_EXTENSIONS: tuple[str, ...] = ()
 """tuple[str, ...] - 機種注意事項画像として読み込む対応拡張子"""
-CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE: str = (
-    rf"{CHECKSHEET_FOLDER_ROOT_PATH}\{{model_name}}_チェックシート"
-)
+CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE: str = ""
 """str - 機種名を検索条件に埋め込んだチェックシートフォルダパス固定テンプレート"""
+
+#------------------------------------------------------------------------------
+# 固定値マスタ（master_code_value）グループ・コードID定数
+#------------------------------------------------------------------------------
+CODE_GROUP_APP_FONT: str = "APP_FONT"
+"""str - 共通UIフォント設定コードグループID"""
+CODE_ID_FONT_NAME: str = "FONT_NAME"
+"""str - 標準フォント名コードID"""
+CODE_ID_FONT_SIZE: str = "FONT_SIZE"
+"""str - 標準フォントサイズコードID"""
+CODE_ID_MIN_FONT_SIZE: str = "MIN_FONT_SIZE"
+"""str - 最小フォントサイズコードID"""
+CODE_ID_MAX_FONT_SIZE: str = "MAX_FONT_SIZE"
+"""str - 最大フォントサイズコードID"""
+CODE_GROUP_UI_SETTINGS: str = "UI_SETTINGS"
+"""str - UI設定コードグループID"""
+CODE_ID_DEFAULT_MAIN_GEOMETRY: str = "DEFAULT_MAIN_GEOMETRY"
+"""str - メイン画面デフォルトジオメトリコードID"""
+CODE_GROUP_APP_SETTINGS: str = "APP_SETTINGS"
+"""str - アプリ設定コードグループID"""
+CODE_ID_TICKET_URL_TEMPLATE: str = "TICKET_URL_TEMPLATE"
+"""str - チケット番号埋め込み用URLテンプレートコードID"""
+CODE_ID_ONSITE_BEHAVIOR_NOTICE_URL: str = "ONSITE_BEHAVIOR_NOTICE_URL"
+"""str - 現地対応行動注意事項参照URLコードID"""
+CODE_ID_WORK_FOLDER_ROOT_PATH: str = "WORK_FOLDER_ROOT_PATH"
+"""str - 作業フォルダ検索起点パスコードID"""
+CODE_ID_MANUAL_FOLDER_ROOT_PATH: str = "MANUAL_FOLDER_ROOT_PATH"
+"""str - 手順書フォルダ検索起点パスコードID"""
+CODE_ID_CHECKSHEET_FOLDER_ROOT_PATH: str = "CHECKSHEET_FOLDER_ROOT_PATH"
+"""str - チェックシートフォルダ検索起点パスコードID"""
+CODE_ID_DEVICE_NOTES_FOLDER_ROOT_PATH: str = "DEVICE_NOTES_FOLDER_ROOT_PATH"
+"""str - 機種注意事項画像フォルダ検索起点パスコードID"""
+CODE_ID_DEFAULT_WINMERGE_PATH: str = "DEFAULT_WINMERGE_PATH"
+"""str - 64bit WinMergeデフォルトパスコードID"""
+CODE_ID_DEFAULT_WINMERGE_PATH_X86: str = "DEFAULT_WINMERGE_PATH_X86"
+"""str - 32bit WinMergeデフォルトパスコードID"""
+CODE_GROUP_DEVICE_NOTE_IMAGE_EXTENSIONS: str = "DEVICE_NOTE_IMAGE_EXTENSIONS"
+"""str - 機種注意事項画像対応拡張子コードグループID"""
+CODE_GROUP_CODE_CONST: str = "CODE_CONST"
+"""str - 画面定数・表示文言コードグループID"""
 
 
 def resolve_checksheet_folder_path(model_name: str) -> str:
@@ -78,7 +118,7 @@ def initialize_application(project_dir: Path, app_dir: Path) -> None:
         アプリケーションの全体初期化を実行します。
     Description:
         ルートディレクトリ設定、ロギング設定、イベント例外ハンドラ設定、セッションファイル読み込み、
-        データベース初期化、共通メッセージマスタ読み込み、および画面定数・表示文言マスタ読み込みを順次実行します。
+        データベース初期化、共通メッセージマスタ読み込み、および固定値（master_code_value）マスタ読み込みを順次実行します。
     Args:
         project_dir: Path - プロジェクトのルートディレクトリパス。
         app_dir: Path - アプリケーションのルートディレクトリパス。
@@ -91,7 +131,7 @@ def initialize_application(project_dir: Path, app_dir: Path) -> None:
     _setup_session_file_data()
     _create_init_db_file()
     _setup_messages()
-    _setup_code_consts()
+    _setup_code_values()
 
 #region PathSetting
 #region Setting
@@ -129,14 +169,16 @@ DIR_DB: Path = Path()
 """Path - データベース共通ディレクトリ"""
 PATH_APP_DB_FILE: Path = Path()
 """Path - アプリケーション専用DBファイルパス"""
-PATH_MST_R_DB_FILE: Path = Path()
+PATH_MASTER_R_DB_FILE: Path = Path()
 """Path - マスタDBファイルパス"""
-DB_NAME_MST_R: str = "fws_mst_r"
+DB_NAME_MASTER_R: str = "fws_master_r"
 """str - マスタデータベース名称（兼ATTACHスキーマエイリアス名）"""
-PATH_MST_COMMON_DB_FILE: Path = Path()
+PATH_MASTER_COMMON_DB_FILE: Path = Path()
 """Path - 共通マスタDBファイルパス"""
-DB_NAME_MST_COMMON: str = "fws_mst_common"
+DB_NAME_MASTER_COMMON: str = "fws_master_common"
 """str - 共通マスタデータベース名称（兼ATTACHスキーマエイリアス名）"""
+PATH_INIT_MASTER_COMMON_SQL: Path = Path()
+"""Path - 共通マスタDBスキーマ初期化SQLファイルパス"""
 ATTACHE_DB_PATHS: dict[str, str | Path] = {}
 """dict[str, str | Path] - アタッチデータベースパス辞書"""
 
@@ -156,8 +198,9 @@ def _setup_app_dir(project_dir: Path, app_dir: Path) -> None:
         ,DIR_APP \
         ,DIR_DB \
         ,PATH_APP_DB_FILE \
-        ,PATH_MST_R_DB_FILE \
-        ,PATH_MST_COMMON_DB_FILE \
+        ,PATH_MASTER_R_DB_FILE \
+        ,PATH_MASTER_COMMON_DB_FILE \
+        ,PATH_INIT_MASTER_COMMON_SQL \
         ,ATTACHE_DB_PATHS \
         ,DIR_APP_DATA \
         ,PATH_APP_SESSION_FILE \
@@ -191,12 +234,15 @@ def _setup_app_dir(project_dir: Path, app_dir: Path) -> None:
     DIR_DB = DIR_APP.parent.parent / "DB"
     #DBファイルパス
     PATH_APP_DB_FILE = DIR_DB / f"{APP_NAME_ENGLISH}.db"
-    PATH_MST_R_DB_FILE = DIR_DB / f"{DB_NAME_MST_R}.db"
-    PATH_MST_COMMON_DB_FILE = DIR_DB / f"{DB_NAME_MST_COMMON}.db"
+    PATH_MASTER_R_DB_FILE = DIR_DB / f"{DB_NAME_MASTER_R}.db"
+    PATH_MASTER_COMMON_DB_FILE = DIR_DB / f"{DB_NAME_MASTER_COMMON}.db"
+    PATH_INIT_MASTER_COMMON_SQL = (
+        DIR_PROJECT / "fws_lib" / "general" / "sql" / "init_master_common.sql"
+    )
     # メインDB接続時にマスタDB群を自動ATTACHするためのエイリアス定義
     ATTACHE_DB_PATHS = {
-        DB_NAME_MST_R: PATH_MST_R_DB_FILE,
-        DB_NAME_MST_COMMON: PATH_MST_COMMON_DB_FILE,
+        DB_NAME_MASTER_R: PATH_MASTER_R_DB_FILE,
+        DB_NAME_MASTER_COMMON: PATH_MASTER_COMMON_DB_FILE,
     }
 #endregion
 #endregion
@@ -258,7 +304,7 @@ SESSION_DATA: dict[str, Any] = {}
 """dict[str, Any] - セッションデータメモリ保持用辞書"""
 SESSION_KEY_GEOMETRY: str = "geometry"
 """str - ウィンドウジオメトリのキー"""
-DEFAULT_MAIN_GEOMETRY: str = "780x480"
+DEFAULT_MAIN_GEOMETRY: str = ""
 """str - メイン画面デフォルトジオメトリ"""
 SESSION_KEY_FONT_SIZE: str = "font_size"
 """str - 画面フォントサイズのセッションキー"""
@@ -266,15 +312,15 @@ SESSION_KEY_DARK_MODE: str = "dark_mode"
 """str - ダークモード有効状態のセッションキー"""
 SESSION_KEY_WINMERGE_PATH: str = "winmerge_path"
 """str - WinMerge実行ファイルパスのセッションキー"""
-DEFAULT_WINMERGE_PATH: str = "C:\\Program Files\\WinMerge\\WinMergeU.exe"
+DEFAULT_WINMERGE_PATH: str = ""
 """str - 64bit WinMergeデフォルトパス"""
-DEFAULT_WINMERGE_PATH_X86: str = "C:\\Program Files (x86)\\WinMerge\\WinMergeU.exe"
+DEFAULT_WINMERGE_PATH_X86: str = ""
 """str - 32bit WinMergeデフォルトパス"""
-DEFAULT_APP_FONT_SIZE: int = 9
+DEFAULT_APP_FONT_SIZE: int = 0
 """int - アプリケーション標準フォントサイズ（デフォルト値）"""
-MIN_APP_FONT_SIZE: int = 6
+MIN_APP_FONT_SIZE: int = 0
 """int - アプリケーション標準フォントサイズ（最小値）"""
-MAX_APP_FONT_SIZE: int = 32
+MAX_APP_FONT_SIZE: int = 0
 """int - アプリケーション標準フォントサイズ（最大値）"""
 VIEW_NAME_FWS_VIEW_CHAT_TEMPLATE: str = "fws_view_chat_template"
 """str - メイン画面ビュー識別名"""
@@ -300,20 +346,22 @@ def _setup_session_file_data() -> None:
     SESSION_DATA = fws_json.load_json(PATH_APP_SESSION_FILE)
 #endregion
 #region PublicMethod
-def load_window_geometry(window_key: str, default_geometry: str = DEFAULT_MAIN_GEOMETRY) -> str:
+def load_window_geometry(window_key: str, default_geometry: str = "") -> str:
     """
     Summary:
         ウィンドウサイズをセッションデータから取得します。
     Description:
-        指定された画面キーのサイズを取得し、未設定の場合はデフォルト値（default_geometry）を返却します。
+        指定された画面キーのサイズを取得し、未設定の場合は default_geometry
+        （空文字の場合は初期化後の DEFAULT_MAIN_GEOMETRY）を返却します。
     Args:
         window_key: str - 画面識別キー。
-        default_geometry: str - 未設定時のデフォルトジオメトリ文字列。デフォルトは DEFAULT_MAIN_GEOMETRY。
+        default_geometry: str - 未設定時のデフォルトジオメトリ文字列（空文字時は DEFAULT_MAIN_GEOMETRY）。
     Returns:
         str - 復元対象のジオメトリ文字列。
     """
     geometry_dict: dict[str, Any] = SESSION_DATA.get(SESSION_KEY_GEOMETRY, {})
-    return str(geometry_dict.get(window_key, default_geometry))
+    resolved_default: str = default_geometry or DEFAULT_MAIN_GEOMETRY
+    return str(geometry_dict.get(window_key, resolved_default))
 
 def save_window_geometry(window_key: str, window_width: int, window_height: int) -> None:
     """
@@ -475,8 +523,6 @@ def _save_session_file_data() -> None:
 
 #region MsgSetting
 #region Setting
-MESSAGES_DATA: dict[str, str] = {}
-"""dict[str, str] - メッセージデータメモリ保持用辞書"""
 #------------------------------------------------------------------------------
 # メッセージID・語句ID定数
 #------------------------------------------------------------------------------
@@ -555,18 +601,14 @@ def _setup_messages() -> None:
     Summary:
         共通メッセージ・語句マスタをデータベースから読み込みます。
     Description:
-        fws_mst_common.mst_messages テーブルからメッセージIDおよびメッセージ文字列を全件取得し、
-        メモリ上の MESSAGES_DATA に展開します。
+        fws_common_master.initialize() を呼び出し、共通（T0000）および自アプリ（APP_TOOL_ID）の
+        有効世代メッセージを共通マスタキャッシュへ読み込みます。
     Args:
         なし
     Returns:
         None - 戻り値なし。
     """
-    global MESSAGES_DATA
-    sql_text: str = "SELECT message_id, message_text FROM fws_mst_common.mst_messages;"
-    with fws_sqlite.FwsSqlite(PATH_APP_DB_FILE, ATTACHE_DB_PATHS) as fws_sqlite_obj:
-        rows: list[Any] = fws_sqlite_obj.execute_fetch_all(sql_text)
-    MESSAGES_DATA = {str(row["message_id"]): str(row["message_text"]) for row in rows}
+    fws_common_master.initialize(PATH_MASTER_COMMON_DB_FILE, APP_TOOL_ID)
 #endregion
 #region PublicMethod
 def get_message(message_id: str, params: list[Any] | tuple[Any, ...] | None = None) -> str:
@@ -574,30 +616,23 @@ def get_message(message_id: str, params: list[Any] | tuple[Any, ...] | None = No
     Summary:
         メッセージIDに対応する文言を取得し、プレースホルダーを置換します。
     Description:
-        MESSAGES_DATA からメッセージIDに対応する文言を取得し、未定義時は message_id をそのまま使用します。
-        params が指定された場合は {0}, {1}... のプレースホルダーを順次置換して返却します。
-        params 内の要素が MESSAGES_DATA に登録済みのコードである場合はDB定義文言へ解決し、
-        未登録の場合は str(param) をそのまま埋め込みます。
+        fws_common_master.get_message() へ処理を委譲し、共通マスタキャッシュから
+        メッセージ文言の取得およびパラメータ置換を行います。
     Args:
         message_id: str - メッセージIDまたは語句ID。
         params: list[Any] | tuple[Any, ...] | None - プレースホルダー置換用パラメータ（省略時はNone）。
     Returns:
         str - 整形済みメッセージ文言。
+    Example:
+        msg = get_message("I007", ["P011", "P012"])
+        # -> "カラーモードを [ダークモード] に切り替えました。"
     """
-    message_text: str = MESSAGES_DATA.get(message_id, message_id)
-    if params is not None:
-        for idx, param in enumerate(params):
-            # パラメータ自体がメッセージ/語句コードであればDB定義文言へ解決して埋め込む
-            resolved_param: str = MESSAGES_DATA.get(str(param), str(param))
-            message_text = message_text.replace(f"{{{idx}}}", resolved_param)
-    return message_text
+    return fws_common_master.get_message(message_id, params)
 #endregion
 #endregion
 
 #region CodeConstSetting
 #region Setting
-CODE_CONSTS_DATA: dict[str, str] = {}
-"""dict[str, str] - 画面定数・表示文言データメモリ保持用辞書"""
 #------------------------------------------------------------------------------
 # 画面定数・表示文言コード定数
 #------------------------------------------------------------------------------
@@ -924,27 +959,99 @@ CODE_CONST_T0015_COMPLETE_DONE_PREPEND_MEMO: str = "T0015_064"
 CODE_CONST_T0015_WORK_FIELD_CONFIRM_ITEM: str = "T0015_065"
 """str - T0015 確認事項項目名コード"""
 
-def _setup_code_consts() -> None:
+def _setup_code_values() -> None:
     """
     Summary:
-        画面定数・表示文言マスタをデータベースから読み込みます。
+        固定値マスタ（master_code_value）を共通マスタキャッシュからモジュール定数へ反映します。
     Description:
-        code_const テーブルからコードおよび表示文言を全件取得し、
-        改行エスケープを復元した上でメモリ上の CODE_CONSTS_DATA に展開します。
+        fws_common_master.initialize() 実行後に呼び出し、共通（T0000）および自アプリ（APP_TOOL_ID）の
+        固定値設定値を取得して各モジュールグローバル変数へ代入します。
     Args:
         なし
     Returns:
         None - 戻り値なし。
     """
-    global CODE_CONSTS_DATA
-    sql_text: str = "SELECT code, const FROM code_const;"
-    with fws_sqlite.FwsSqlite(PATH_APP_DB_FILE, ATTACHE_DB_PATHS) as fws_sqlite_obj:
-        rows: list[Any] = fws_sqlite_obj.execute_fetch_all(sql_text)
-    CODE_CONSTS_DATA = {
-        # DBには "\n" リテラルで格納されているため、展開用に実改行へ復元して保持
-        str(row["code"]): fws_string.unescape_newlines(str(row["const"]))
-        for row in rows
-    }
+    global APP_FONT_NAME \
+        , TICKET_URL_TEMPLATE \
+        , ONSITE_BEHAVIOR_NOTICE_URL \
+        , WORK_FOLDER_ROOT_PATH \
+        , MANUAL_FOLDER_ROOT_PATH \
+        , CHECKSHEET_FOLDER_ROOT_PATH \
+        , DEVICE_NOTES_FOLDER_ROOT_PATH \
+        , DEVICE_NOTE_IMAGE_EXTENSIONS \
+        , CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE \
+        , DEFAULT_MAIN_GEOMETRY \
+        , DEFAULT_WINMERGE_PATH \
+        , DEFAULT_WINMERGE_PATH_X86 \
+        , DEFAULT_APP_FONT_SIZE \
+        , MIN_APP_FONT_SIZE \
+        , MAX_APP_FONT_SIZE
+    APP_FONT_NAME = str(
+        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_FONT_NAME)
+    )
+    DEFAULT_APP_FONT_SIZE = int(
+        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_FONT_SIZE)
+    )
+    MIN_APP_FONT_SIZE = int(
+        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_MIN_FONT_SIZE)
+    )
+    MAX_APP_FONT_SIZE = int(
+        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_MAX_FONT_SIZE)
+    )
+    DEFAULT_MAIN_GEOMETRY = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_UI_SETTINGS, CODE_ID_DEFAULT_MAIN_GEOMETRY
+        )
+    )
+    TICKET_URL_TEMPLATE = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_APP_SETTINGS, CODE_ID_TICKET_URL_TEMPLATE
+        )
+    )
+    ONSITE_BEHAVIOR_NOTICE_URL = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_APP_SETTINGS, CODE_ID_ONSITE_BEHAVIOR_NOTICE_URL
+        )
+    )
+    WORK_FOLDER_ROOT_PATH = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_APP_SETTINGS, CODE_ID_WORK_FOLDER_ROOT_PATH
+        )
+    )
+    MANUAL_FOLDER_ROOT_PATH = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_APP_SETTINGS, CODE_ID_MANUAL_FOLDER_ROOT_PATH
+        )
+    )
+    CHECKSHEET_FOLDER_ROOT_PATH = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_APP_SETTINGS, CODE_ID_CHECKSHEET_FOLDER_ROOT_PATH
+        )
+    )
+    DEVICE_NOTES_FOLDER_ROOT_PATH = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_APP_SETTINGS, CODE_ID_DEVICE_NOTES_FOLDER_ROOT_PATH
+        )
+    )
+    DEFAULT_WINMERGE_PATH = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_APP_SETTINGS, CODE_ID_DEFAULT_WINMERGE_PATH
+        )
+    )
+    DEFAULT_WINMERGE_PATH_X86 = str(
+        fws_common_master.get_code_value(
+            CODE_GROUP_APP_SETTINGS, CODE_ID_DEFAULT_WINMERGE_PATH_X86
+        )
+    )
+    DEVICE_NOTE_IMAGE_EXTENSIONS = tuple(
+        str(value)
+        for value in fws_common_master.get_code_value(
+            CODE_GROUP_DEVICE_NOTE_IMAGE_EXTENSIONS
+        ).keys()
+    )
+    CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE = (
+        rf"{CHECKSHEET_FOLDER_ROOT_PATH}\{{model_name}}_チェックシート"
+    )
 #endregion
 #region PublicMethod
 def get_code_const(code: str) -> str:
@@ -952,14 +1059,21 @@ def get_code_const(code: str) -> str:
     Summary:
         画面定数コードに対応する表示文言を取得します。
     Description:
-        CODE_CONSTS_DATA から画面定数コードに対応する表示文言を取得して返却します。
-        未定義時は code をそのまま返却します。
+        共通マスタキャッシュ（CODE_GROUP_CODE_CONST）から画面定数コードに対応する
+        表示文言を取得して返却します。
     Args:
         code: str - 画面定数コード。
     Returns:
         str - 表示文言文字列。
+    Raises:
+        KeyError: code が空文字の場合、または対象コードが共通マスタに未登録の場合。
+    Example:
+        text = get_code_const("C0000_001")
+        # -> "スキップする。"
     """
-    return CODE_CONSTS_DATA.get(code, code)
+    if not code:
+        raise KeyError("画面定数コードが空文字です。")
+    return str(fws_common_master.get_code_value(CODE_GROUP_CODE_CONST, code))
 #endregion
 #endregion
 
@@ -1012,12 +1126,21 @@ def _create_init_db_file() -> None:
     Summary:
         初期データベースファイルを生成し初期化SQLを実行します。
     Description:
-        DBディレクトリとDBファイルを生成・初期化し、data/init_db.sql を読み込んでテーブルスキーマを構築します。
+        DBディレクトリを作成し、まず共通マスタDBへ init_master_common.sql（3テーブル構築）を実行します。
+        続いて data/init_db.sql および data/init_db_data.sql を ATTACHE_DB_PATHS 経由で実行します。
     Args:
         なし
     Returns:
         None - 戻り値なし。
     """
+    if not fws_file.is_dir(DIR_DB):
+        fws_file.create_dir(DIR_DB)
+
+    # 共通マスタDBへ直接接続し、3テーブルスキーマを先に構築する
+    init_master_common_sql_text: str = fws_file.read_text_all(PATH_INIT_MASTER_COMMON_SQL)
+    with fws_sqlite.FwsSqlite(PATH_MASTER_COMMON_DB_FILE) as fws_sqlite_obj:
+        fws_sqlite_obj.execute_script(init_master_common_sql_text)
+
     sql_path: Path = DIR_APP_DATA / FILE_NAME_INIT_DB_SQL
     if not fws_file.is_file(sql_path):
         return
@@ -1025,11 +1148,8 @@ def _create_init_db_file() -> None:
     if not fws_file.is_file(PATH_APP_DB_FILE):
         fws_file.create_empty_file(PATH_APP_DB_FILE)
 
-    if not fws_file.is_file(PATH_MST_R_DB_FILE):
-        fws_file.create_empty_file(PATH_MST_R_DB_FILE)
-
-    if not fws_file.is_file(PATH_MST_COMMON_DB_FILE):
-        fws_file.create_empty_file(PATH_MST_COMMON_DB_FILE)
+    if not fws_file.is_file(PATH_MASTER_R_DB_FILE):
+        fws_file.create_empty_file(PATH_MASTER_R_DB_FILE)
 
     sql_text: str = fws_file.read_text_all(sql_path)
     # ATTACHE_DB_PATHS を渡して接続することで、init_db.sql 内の外部DBスキーマ向けDDL/DMLも一括実行する

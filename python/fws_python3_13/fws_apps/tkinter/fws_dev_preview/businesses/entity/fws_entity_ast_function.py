@@ -7,7 +7,7 @@ Description:
 Attachment:
     docs_fws_dev_preview/implementation_plan.md
 Version:
-    1.0.0.0
+    1.1.0.0
 """
 
 from dataclasses import dataclass
@@ -55,3 +55,5 @@ class FwsEntityAstFunction:
     """bool - 非公開メソッド・関数フラグ（ダンダーはFalse）"""
     line_number: int
     """int - 定義開始行番号"""
+    example: str
+    """str - 実行例コード文字列"""

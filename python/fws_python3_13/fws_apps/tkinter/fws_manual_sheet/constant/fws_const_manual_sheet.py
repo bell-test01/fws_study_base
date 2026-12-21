@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    0.5.0.0
+    0.8.2.0
 """
 #region imports
 from pathlib import Path
@@ -19,7 +19,7 @@ from fws_lib.gui.utils import fws_gui_util_event_exception
 #endregion
 
 #region constants
-APP_VERSION: str = "0.5.0.0"
+APP_VERSION: str = "0.8.2.0"
 """str - アプリケーションバージョン"""
 APP_NAME_ENGLISH: str = "fws_manual_sheet"
 """str - アプリケーション英語名称"""
@@ -40,18 +40,10 @@ DEFAULT_SESSION: dict[str, Any] = {
     "window_height": DEFAULT_WINDOW_HEIGHT,
 }
 """dict[str, Any] - セッション設定ファイルの既定値"""
-SHEET_TYPE_ALL: str = "ALL"
-"""str - シート種別フィルタ定数（すべて）"""
 SHEET_TYPE_TEMPLATE: str = "TEMPLATE"
 """str - シート種別定数（原本）"""
 SHEET_TYPE_EXECUTION: str = "EXECUTION"
 """str - シート種別定数（実行記録）"""
-SHEET_TYPE_LABELS: dict[str, str] = {
-    SHEET_TYPE_ALL: "すべて",
-    SHEET_TYPE_TEMPLATE: "原本",
-    SHEET_TYPE_EXECUTION: "実行記録",
-}
-"""dict[str, str] - シート種別コードと表示名の対応辞書"""
 DEFAULT_ROW_COUNT: int = 40
 """int - 方眼紙シートの初期行数"""
 DEFAULT_COL_COUNT: int = 20
@@ -90,6 +82,9 @@ def initialize_application(project_dir: Path, app_dir: Path) -> fws_app_paths.Fw
         app_dir: Path - アプリケーションルートディレクトリ。
     Returns:
         fws_app_paths.FwsAppPaths - 解決済みのアプリケーションパス集約オブジェクト。
+    Example:
+        app_paths = initialize_application(Path("fws_python3_13"), Path("fws_manual_sheet"))
+        # -> <FwsAppPaths initialized>
     """
     global APP_PATHS, APP_LOGGER, APP_EVENT_EXCEPTION
     APP_PATHS = fws_app_paths.create_app_paths(project_dir, app_dir, APP_NAME_ENGLISH)

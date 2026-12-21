@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.3.0.1
+    4.0.0.0
 """
 #region imports
 from dataclasses import dataclass
@@ -25,6 +25,14 @@ class FwsAppPaths:
         アプリケーションの各種ディレクトリおよびファイルパスを保持する不変データクラス。
     Description:
         プロジェクトルート、アプリデータ、出力、一時、ログ、および共通DB関連の解決済みパスを保持します。
+    Example:
+        fws_app_paths_obj = create_app_paths(
+            Path("project"),
+            Path("project/fws_apps/my_app"),
+            "my_app",
+        )
+        fws_app_paths_obj.path_app_db_file.as_posix()
+        # -> 'project/DB/my_app.db'
     """
 
     dir_project: Path
@@ -47,7 +55,7 @@ class FwsAppPaths:
     """Path - 共通データベースディレクトリ"""
     path_app_db_file: Path
     """Path - アプリケーション専用DBファイルパス"""
-    path_mst_common_db: Path
+    path_master_common_db: Path
     """Path - 共通マスタDBファイルパス"""
 #endregion
 
@@ -66,6 +74,14 @@ def create_app_paths(project_dir: Path, app_dir: Path, app_name: str) -> FwsAppP
         app_name: str - アプリケーション英語名称。
     Returns:
         FwsAppPaths - 解決済みのアプリケーションパス集約オブジェクト。
+    Example:
+        fws_app_paths_obj = create_app_paths(
+            Path("project"),
+            Path("project/fws_apps/my_app"),
+            "my_app",
+        )
+        fws_app_paths_obj.path_app_log_file.as_posix()
+        # -> 'project/fws_apps/my_app/log/my_app.log'
     """
     dir_app_data: Path = app_dir / fws_const_lib.DIR_NAME_DATA
     dir_app_output: Path = app_dir / fws_const_lib.DIR_NAME_OUTPUT
@@ -84,6 +100,6 @@ def create_app_paths(project_dir: Path, app_dir: Path, app_name: str) -> FwsAppP
         path_app_log_file=dir_app_log / f"{app_name}.log",
         dir_db=dir_db,
         path_app_db_file=dir_db / f"{app_name}.db",
-        path_mst_common_db=dir_db / fws_const_lib.FILE_NAME_MST_COMMON_DB,
+        path_master_common_db=dir_db / fws_const_lib.FILE_NAME_MASTER_COMMON_DB,
     )
 #endregion

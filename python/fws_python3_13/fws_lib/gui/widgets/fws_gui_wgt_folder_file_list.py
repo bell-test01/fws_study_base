@@ -9,7 +9,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.3.0.1
+    2.6.0.0
 """
 #region imports
 from collections.abc import Callable
@@ -32,6 +32,10 @@ class FwsFolderFileList(ttk.Frame):
         階層表示や親フォルダ列を持たず、指定されたフォルダ直下のファイルのみをファイル名で一覧表示します。
         縦横スクロールバーを備え、リスト項目のダブルクリック時にOS関連付けアプリケーション
         （fws_process.open_by_os）または差し替えられたコールバックへ実ファイルパスを通知します。
+    Example:
+        fws_folder_file_list_obj = FwsFolderFileList(parent_frame, folder_path="C:/work/docs")
+        fws_folder_file_list_obj.get_file_names()
+        # -> ['manual.pdf', 'readme.txt']
     """
 
     #region Constructor
@@ -59,6 +63,9 @@ class FwsFolderFileList(ttk.Frame):
             **kwargs: Any - ttk.Frame に渡す追加オプション。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_folder_file_list_obj = FwsFolderFileList(parent_frame, folder_path="C:/work/docs", height=5)
+            # -> <FwsFolderFileList object>
         """
         super().__init__(parent, **kwargs)
         self._folder_path: str = ""
@@ -113,6 +120,9 @@ class FwsFolderFileList(ttk.Frame):
             on_file_double_click: Callable[[str], None] | None - 実ファイルパスを受け取るコールバック関数。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_folder_file_list_obj.set_callbacks(on_open_file)
+            # -> None (ダブルクリック時の起動先をカスタムコールバックへ設定)
         """
         self._on_file_double_click = on_file_double_click
 
@@ -127,6 +137,10 @@ class FwsFolderFileList(ttk.Frame):
             folder_path: str - 表示対象のフォルダパス。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_folder_file_list_obj.set_folder_path("C:/work/docs")
+            fws_folder_file_list_obj.get_file_names()
+            # -> ['manual.pdf', 'readme.txt']
         """
         self._folder_path = folder_path.strip()
         self.refresh()
@@ -142,6 +156,10 @@ class FwsFolderFileList(ttk.Frame):
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_folder_file_list_obj.refresh()
+            fws_folder_file_list_obj.get_file_names()
+            # -> ['manual.pdf', 'readme.txt']
         """
         entries: list[Path] = self._collect_folder_files(self._folder_path)
         self._file_paths = [str(entry) for entry in entries]
@@ -162,6 +180,9 @@ class FwsFolderFileList(ttk.Frame):
             なし
         Returns:
             list[str] - 表示中ファイル名文字列のリスト。
+        Example:
+            file_names = fws_folder_file_list_obj.get_file_names()
+            # -> ['manual.pdf', 'readme.txt']
         """
         return [str(item) for item in self.lst_files.get(0, tk.END)]
 
@@ -173,8 +194,34 @@ class FwsFolderFileList(ttk.Frame):
             なし
         Returns:
             list[str] - 実ファイルパス文字列のリスト。
+        Example:
+            file_paths = fws_folder_file_list_obj.get_file_paths()
+            # -> ['C:\\work\\docs\\manual.pdf', 'C:\\work\\docs\\readme.txt']
         """
         return list(self._file_paths)
+
+    def get_selected_file_path(self) -> str | None:
+        """
+        Summary:
+            現在リストボックスで選択されているファイルの実パスを取得します。
+        Description:
+            Listbox の現在選択インデックスに対応する実ファイルパスを返却します。
+            未選択状態またはインデックス範囲外の場合は None を返します。
+        Args:
+            なし
+        Returns:
+            str | None - 選択中ファイルの実パス文字列。未選択時は None。
+        Example:
+            selected_path = fws_folder_file_list_obj.get_selected_file_path()
+            # -> 'C:\\work\\docs\\manual.pdf'
+        """
+        selection: tuple[int, ...] = self.lst_files.curselection()
+        if not selection:
+            return None
+        index: int = selection[0]
+        if 0 <= index < len(self._file_paths):
+            return self._file_paths[index]
+        return None
 
     def set_disabled(self, is_disabled: bool) -> None:
         """
@@ -187,12 +234,30 @@ class FwsFolderFileList(ttk.Frame):
             is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_folder_file_list_obj.set_disabled(True)
+            fws_folder_file_list_obj.lst_files.cget("state")
+            # -> 'disabled'
         """
         self._is_disabled = bool(is_disabled)
         self.lst_files.configure(state="disabled" if self._is_disabled else "normal")
     #endregion
 
     #region Private Methods
+    @staticmethod
+    def _extract_sort_key(path_obj: Path) -> str:
+        """
+        Summary:
+            ファイルパスから大文字小文字を無視したソートキーを抽出します。
+        Description:
+            OS間のソート差異を抑えるため、ファイル名文字列を小文字化して返却します。
+        Args:
+            path_obj: Path - ソート対象のファイルパスオブジェクト。
+        Returns:
+            str - 小文字化されたファイル名文字列。
+        """
+        return path_obj.name.lower()
+
     def _collect_folder_files(self, folder_path: str) -> list[Path]:
         """
         Summary:
@@ -221,7 +286,7 @@ class FwsFolderFileList(ttk.Frame):
             return []
 
         # OS間のソート差異を抑えるため大文字小文字を無視したファイル名昇順に揃える
-        entries.sort(key=lambda p: p.name.lower())
+        entries.sort(key=self._extract_sort_key)
         return entries
 
     def _on_double_click(self, event: tk.Event) -> None:
@@ -246,8 +311,6 @@ class FwsFolderFileList(ttk.Frame):
         if bbox is None or not (bbox[1] <= event.y < bbox[1] + bbox[3]):
             return
         file_path: str = self._file_paths[index]
-        if not file_path:
-            return
         # 外部コールバック優先、未指定時はOS標準アプリケーションで起動する
         if self._on_file_double_click is not None:
             self._on_file_double_click(file_path)

@@ -6,12 +6,14 @@ Description:
 Attachment:
     なし
 Version:
-    2.3.0.1
+    2.6.0.0
 """
 #region imports
 import copy
 import json
+import os
 from pathlib import Path
+import tempfile
 from typing import Any
 
 from fws_lib.constant import fws_const_lib
@@ -36,6 +38,9 @@ def load_json(
         defaults: dict[str, Any] | None - ファイル未存在時やキー不足時に補完するデフォルト設定辞書。
     Returns:
         dict[str, Any] - パースおよび補完された JSON データ。
+    Example:
+        load_json("config.json", defaults={"timeout": 30, "theme": "light"})
+        # -> {'timeout': 30, 'theme': 'light'}
     """
     if not fws_file.is_exists_path(path):
         # 呼び出し元によるデフォルト辞書破壊を防ぐためディープコピーを返却
@@ -61,22 +66,49 @@ def load_json(
 def save_json(path: str | Path, data: dict[str, Any], indent: int = 4) -> None:
     """
     Summary:
-        辞書データを JSON ファイルとして保存します。
+        辞書データを JSON ファイルとしてアトミックに保存します。
     Description:
-        与えられた辞書データをJSON形式で整形し、親ディレクトリを自動作成した上でファイルに書き出します。
+        与えられた辞書データをJSON形式で整形し、親ディレクトリを自動作成した上で
+        保存先と同一ディレクトリに一時ファイルを作成・フラッシュ・fsync し、
+        クローズ確定後に os.replace() で置換することで書き込み途中の破損を防止します。
     Args:
         path: str | Path - 保存先のファイルパス。
         data: dict[str, Any] - 保存するデータ。
         indent: int - JSON のインデント (デフォルト: 4)。
     Returns:
         None - 戻り値なし。
+    Example:
+        save_json("config.json", {"timeout": 30, "theme": "dark"})
+        # -> None (JSONファイルへアトミック保存)
     """
+    target_path: Path = Path(path).resolve()
     content: str = json.dumps(data, indent=indent, ensure_ascii=False)
+    tmp_path: Path | None = None
     try:
-        Path(path).resolve().parent.mkdir(parents=True, exist_ok=True)
-        fws_file.write_text_all(path, content)
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        # 同一ファイルシステム上で原子置換(os.replace)を行うため、保存先と同階層に一時ファイルを生成する
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding=fws_const_lib.ENCODING_TYPE_UTF_8,
+            dir=target_path.parent,
+            prefix=f".{target_path.stem}_",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp_file:
+            tmp_path = Path(tmp_file.name)
+            tmp_file.write(content)
+            tmp_file.flush()
+            os.fsync(tmp_file.fileno())
+        # Windows環境でファイルロック競合を防ぐため、withブロックを抜けてクローズ確定後に置換する
+        os.replace(tmp_path, target_path)
     except OSError as e:
-        raise OSError(f"{fws_const_lib.ERROR_PREFIX} Failed to write file at {path}: {e}")
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+        raise OSError(f"{fws_const_lib.ERROR_PREFIX} Failed to write file at {path}: {e}") from e
+    except Exception:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def update_json_value(path: str | Path, key: str, value: Any, indent: int = 4) -> None:
@@ -92,6 +124,9 @@ def update_json_value(path: str | Path, key: str, value: Any, indent: int = 4) -
         indent: int - JSON のインデント (デフォルト: 4)。
     Returns:
         None - 戻り値なし。
+    Example:
+        update_json_value("config.json", "timeout", 60)
+        # -> None (timeout キーを 60 に更新して保存)
     """
     data: dict[str, Any] = load_json(path)
     data[key] = value

@@ -43,10 +43,10 @@ python fws_apps/tkinter/fws_sqlite_viewer/fws_sqlite_viewer.pyw
 1. **データベースを開く**
     - 画面上部の「Open DB」ボタンをクリックし、閲覧したい `.db` や `.sqlite` ファイルを選択します。
     - または、直接テキストボックスにパスを入力してEnterキーを押します。
-2. **テーブルとスキーマの確認**
+1. **テーブルとスキーマの確認**
     - 左側のリストにテーブル一覧が表示されます。
     - テーブル名をクリックすると、右上のパネルにそのテーブルの構造（スキーマ）が表示され、同時に「全件取得（SELECT *）」のクエリがSQL入力エリアに自動セットされます。
-3. **SQLの実行**
+1. **SQLの実行**
     - 画面中央のテキストボックスにSQLを記述し、「Run Query」ボタン（または `Alt + X`）を押すと、結果が下部のデータグリッドに表示されます。
 
 ## 更新履歴
@@ -64,6 +64,46 @@ python fws_apps/tkinter/fws_sqlite_viewer/fws_sqlite_viewer.pyw
 - **v1.0.0.0 (2026/09/21)**: 初回リリース、バージョン管理導入。
 
 ## バージョン別更新ファイル履歴
+
+### 3.0.1.0
+- `README.md`
+- `constant/fws_const_sqlite_viewer.py`
+- `docs_fws_sqlite_viewer/01_architecture_and_spec.md`
+- `docs_fws_sqlite_viewer/02_active_tasks_and_handover.md`
+- `docs_fws_sqlite_viewer/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
+- `views/event/fws_event_sqlite_viewer.py`
+
+### 3.0.0.0
+- `README.md`
+- `constant/fws_const_sqlite_viewer.py`
+- `data/init_db_data.sql`
+- `docs_fws_sqlite_viewer/01_architecture_and_spec.md`
+- `docs_fws_sqlite_viewer/02_active_tasks_and_handover.md`
+- `docs_fws_sqlite_viewer/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
+
+### 2.3.0.0
+- `README.md`
+- `constant/fws_const_sqlite_viewer.py`
+- `data/init_db_data.sql`
+- `docs_fws_sqlite_viewer/01_architecture_and_spec.md`
+- `docs_fws_sqlite_viewer/02_active_tasks_and_handover.md`
+- `docs_fws_sqlite_viewer/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
+
+### 2.2.0.0
+- `README.md`
+- `constant/fws_const_sqlite_viewer.py`
+- `data/init_db_data.sql`
+- `docs_fws_sqlite_viewer/01_architecture_and_spec.md`
+- `docs_fws_sqlite_viewer/02_active_tasks_and_handover.md`
+- `docs_fws_sqlite_viewer/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_structure.txt`
 
 ### 2.1.0.2
 - `constant/fws_const_sqlite_viewer.py`

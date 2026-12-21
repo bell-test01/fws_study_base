@@ -9,13 +9,15 @@ ScreenName:
 Attachment:
     docs_fws_dev_preview/implementation_plan.md
 Version:
-    1.0.0.1
+    1.1.1.0
 """
 
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog
 from tkinter import messagebox
+
+from fws_lib.gui.utils import fws_gui_util_window
 
 from fws_apps.tkinter.fws_dev_preview.views.logic import fws_logic_dev_preview
 from fws_apps.tkinter.fws_dev_preview.views.model import fws_model_catalog_tree_node
@@ -56,9 +58,13 @@ class FwsEventDevPreview:
         self._current_source_root: Path = Path()
         """Path - 現在表示中の対象ソースルートパス"""
         self._current_module_id: str = ""
-        """str - 現在右ペインへ表示中のモジュールID"""
-        self._node_module_map: dict[str, str] = {}
-        """dict[str, str] - TreeviewアイテムIDからモジュールIDへの対応マップ"""
+        """str - 現在中央ペインへ表示中のモジュールID"""
+        self._current_node_id: str = ""
+        """str - 現在左ペインツリーで選択中のノードID"""
+        self._node_info_map: dict[str, tuple[str, str]] = {}
+        """dict[str, tuple[str, str]] - TreeviewアイテムIDから(モジュールID, アンカー名)への対応マップ"""
+        self._is_updating_tree: bool = False
+        """bool - プログラムによるツリー更新・選択復元中のイベント再入防止フラグ"""
 
         self._bind_events()
 
@@ -147,7 +153,9 @@ class FwsEventDevPreview:
         """
         try:
             self._load_source_root(
-                self._current_source_root, preferred_module_id=self._current_module_id
+                self._current_source_root,
+                preferred_module_id=self._current_module_id,
+                preferred_node_id=self._current_node_id,
             )
         except Exception as err:
             self._handle_event_error("Reload", err)
@@ -155,63 +163,105 @@ class FwsEventDevPreview:
     def chk_show_private_click(self) -> None:
         """
         Summary:
-            非公開メンバー（_始まり）のAPI仕様表示を切り替えます。
+            非公開メンバー（_始まり）のツリーおよびAPI仕様表示を切り替えます。
         Description:
-            選択中モジュールのAPI仕様表示のみを即時再描画し、ステージ状態は維持します。
+            キャッシュ済みAST情報からツリーノードとAPI仕様のみを再構築し、
+            展開状態と選択メンバーを復元した上でライブデモステージは維持します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         UserAction:
-            非公開(_)も表示チェックボタン切替 - 選択中モジュールのAPI仕様が即時更新される。
+            非公開(_)も表示チェックボタン切替 - ツリーとAPI仕様が即時更新される。
         """
-        # モジュール未選択時はガードし、選択中のみデモステージを維持したまま仕様欄を再構築
-        if not self._current_module_id:
-            return
         try:
             show_private: bool = bool(
                 self._fws_view_dev_preview_obj.var_show_private.get()
             )
-            fws_model_component_detail_obj: fws_model_component_detail.FwsModelComponentDetail = (
-                self._fws_logic_dev_preview_obj.build_component_detail(
-                    self._current_module_id, show_private
+            preserved_open_ids: frozenset[str] = (
+                self._fws_view_dev_preview_obj.get_open_tree_node_ids()
+            )
+            nodes: list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode] = (
+                self._fws_logic_dev_preview_obj.build_catalog_tree_nodes(show_private)
+            )
+            self._update_tree_catalog(nodes, preserved_open_ids)
+
+            if self._current_module_id:
+                # 選択中メンバーが非公開フィルタで消えた場合は親モジュールノードへフォールバック
+                fallback_node_id: str = f"mod:{self._current_module_id}"
+                target_node_id: str = (
+                    self._current_node_id
+                    if self._current_node_id in self._node_info_map
+                    else (
+                        fallback_node_id
+                        if fallback_node_id in self._node_info_map
+                        else ""
+                    )
                 )
-            )
-            self._fws_view_dev_preview_obj.set_component_detail(
-                fws_model_component_detail_obj
-            )
+                target_anchor: str = ""
+                if target_node_id:
+                    self._select_tree_node_programmatically(target_node_id)
+                    self._current_node_id = target_node_id
+                    target_anchor = self._node_info_map[target_node_id][1]
+
+                fws_model_component_detail_obj: fws_model_component_detail.FwsModelComponentDetail = (
+                    self._fws_logic_dev_preview_obj.build_component_detail(
+                        self._current_module_id, show_private
+                    )
+                )
+                self._fws_view_dev_preview_obj.set_component_detail(
+                    fws_model_component_detail_obj
+                )
+                self._fws_view_dev_preview_obj.scroll_to_anchor(target_anchor)
+
             mode_label: str = "表示" if show_private else "非表示"
             self._append_log("ApiSpec", f"非公開メンバー表示を「{mode_label}」へ切替")
         except Exception as err:
             self._handle_event_error("ApiSpec", err)
 
-    def trv_components_select(self, _event: tk.Event | None = None) -> None:
+    def trv_components_select(self, _event: tk.Event) -> None:
         """
         Summary:
-            左ペインのツリー選択変更に応じて右ペインの表示を切り替えます。
+            左ペインのツリー選択変更に応じて中央ペインの仕様・アンカー位置およびデモを切り替えます。
         Description:
-            モジュールノード選択時のみ右ペインとデモステージを更新し、カテゴリノードは無視します。
+            別モジュール選択時はdocとdemoを再構築し、同一モジュール内メンバー選択時は
+            docの該当アンカー位置へ高速スクロール＆ハイライトのみ実行します。
         Args:
-            _event: tk.Event | None - Tkinterツリー選択イベントオブジェクト。
+            _event: tk.Event - Tkinterツリー選択イベントオブジェクト。
         Returns:
             None - 戻り値なし。
         UserAction:
-            左ペインのモジュールノードをクリック - 右ペインのコード・API仕様・画面構成ステージが切り替わる。
+            左ペインのモジュールまたはメンバーを選択 - 対象仕様へジャンプまたは表示切替する。
         """
+        # プログラムによるツリー再投入・選択復元中の <<TreeviewSelect>> 再入発火を抑止
+        if self._is_updating_tree:
+            return
         selected_items: tuple[str, ...] = (
             self._fws_view_dev_preview_obj.trv_components.selection()
         )
         if not selected_items:
             return
 
-        module_id: str = self._node_module_map.get(selected_items[0], "")
-        # カテゴリノード選択(module_id空)および同一モジュールの再選択は無視して再描画を防止
-        if not module_id or module_id == self._current_module_id:
+        node_id: str = selected_items[0]
+        node_info: tuple[str, str] | None = self._node_info_map.get(node_id)
+        # カテゴリノード(マップ未登録)は無視
+        if node_info is None:
             return
 
+        module_id: str
+        anchor_name: str
+        module_id, anchor_name = node_info
+
         try:
-            self._select_module(module_id)
-            self._append_log("Catalog", f"表示切替: {module_id}")
+            if module_id != self._current_module_id:
+                self._select_module(module_id, anchor_name)
+                self._current_node_id = node_id
+                self._append_log("Catalog", f"表示切替: {module_id}")
+                return
+
+            # 同一モジュール内の別メンバー選択時はdoc再描画・demo再構築を行わずアンカージャンプのみ実行
+            self._fws_view_dev_preview_obj.scroll_to_anchor(anchor_name)
+            self._current_node_id = node_id
         except Exception as err:
             self._handle_event_error("Catalog", err)
 
@@ -266,12 +316,16 @@ class FwsEventDevPreview:
             ウィンドウの閉じるボタン押下 - ウィンドウサイズと対象パスを保存して終了する。
         """
         try:
-            width: int = self._fws_view_dev_preview_obj.winfo_width()
-            height: int = self._fws_view_dev_preview_obj.winfo_height()
-            # 未描画時の極小サイズ(1x1)や無効ディレクトリでの誤上書きを防止
-            if width > 1 and height > 1 and self._current_source_root.is_dir():
+            window_size: tuple[int, int] | None = (
+                fws_gui_util_window.get_normal_window_size(
+                    self._fws_view_dev_preview_obj
+                )
+            )
+            # 通常状態かつ有効ディレクトリの場合のみ保存し、最大化・最小化・未描画時の誤上書きを防止
+            if window_size is not None and self._current_source_root.is_dir():
+                window_width, window_height = window_size
                 self._fws_logic_dev_preview_obj.save_session(
-                    width, height, self._current_source_root
+                    window_width, window_height, self._current_source_root
                 )
         except Exception as err:
             self._handle_event_error("Close", err)
@@ -303,58 +357,69 @@ class FwsEventDevPreview:
         self._append_log("System", f"ビューアを起動しました ({width}x{height})")
 
     def _load_source_root(
-        self, source_root: Path, preferred_module_id: str = ""
+        self,
+        source_root: Path,
+        preferred_module_id: str = "",
+        preferred_node_id: str = "",
     ) -> None:
         """
         Summary:
-            指定されたソースルートを再解析し左ペインおよび右ペインを更新します。
+            指定されたソースルートを再解析しツリー・仕様ペイン・デモペインを更新します。
         Description:
-            Logic層でAST解析とデモ解決を行い、カテゴリツリーを構築したうえで
-            指定モジュール（未指定または不在時は先頭モジュール）を選択表示します。
-            モジュール0件時は右ペイン詳細をクリアしデモ未定義案内を表示します。
+            Logic層でAST解析とデモ解決を行い、カタログツリーを構築したうえで
+            指定ノード（不在時は指定モジュールまたは先頭モジュール）を選択表示します。
+            モジュール0件時は詳細表示をクリアしデモ未定義案内を表示します。
         Args:
             source_root: Path - 解析対象のソースルートディレクトリパス。
             preferred_module_id: str - 再読込後に維持したいモジュールID。
+            preferred_node_id: str - 再読込後に維持したいツリーノードID。
         Returns:
             None - 戻り値なし。
         """
+        resolved_root: Path = source_root.resolve()
+        show_private: bool = bool(self._fws_view_dev_preview_obj.var_show_private.get())
+        preserved_open_ids: frozenset[str] = (
+            self._fws_view_dev_preview_obj.get_open_tree_node_ids()
+            if resolved_root == self._current_source_root
+            else frozenset()
+        )
+
         nodes: list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode]
         demo_root: Path
         total_count: int
         demo_count: int
         nodes, demo_root, total_count, demo_count = (
-            self._fws_logic_dev_preview_obj.reload_catalog(source_root)
+            self._fws_logic_dev_preview_obj.reload_catalog(resolved_root, show_private)
         )
 
-        self._current_source_root = source_root.resolve()
-        # TreeviewノードIDからモジュールIDを引く逆引きマップを構築
-        self._node_module_map = {
-            fws_model_catalog_tree_node_obj.node_id: fws_model_catalog_tree_node_obj.module_id
-            for fws_model_catalog_tree_node_obj in nodes
-            if fws_model_catalog_tree_node_obj.module_id
-        }
+        self._current_source_root = resolved_root
         self._fws_view_dev_preview_obj.set_root_paths(
             self._current_source_root, demo_root
         )
-        first_node_id: str = self._fws_view_dev_preview_obj.populate_component_catalog(
-            nodes
-        )
+        first_node_id: str = self._update_tree_catalog(nodes, preserved_open_ids)
 
-        # 再読込時は直前選択モジュールを優先復元し、不在時は先頭モジュールを選択
-        preferred_node_id: str = f"mod:{preferred_module_id}"
+        # 再読込時は直前選択メンバー -> 直前選択モジュール -> 先頭モジュールの優先順で復元
+        preferred_mod_node_id: str = f"mod:{preferred_module_id}"
         target_node_id: str = (
             preferred_node_id
-            if preferred_node_id in self._node_module_map
-            else first_node_id
+            if preferred_node_id in self._node_info_map
+            else (
+                preferred_mod_node_id
+                if preferred_mod_node_id in self._node_info_map
+                else first_node_id
+            )
         )
 
-        # 再読込による強制再描画のため現在選択IDをリセットしてから選択処理を実行
+        # 再読込による強制再描画のため現在選択状態をリセットしてから選択処理を実行
         self._current_module_id = ""
+        self._current_node_id = ""
         if target_node_id:
-            self._fws_view_dev_preview_obj.trv_components.selection_set(target_node_id)
-            self._fws_view_dev_preview_obj.trv_components.focus(target_node_id)
-            self._fws_view_dev_preview_obj.trv_components.see(target_node_id)
-            self._select_module(self._node_module_map[target_node_id])
+            self._select_tree_node_programmatically(target_node_id)
+            target_module_id: str
+            target_anchor_name: str
+            target_module_id, target_anchor_name = self._node_info_map[target_node_id]
+            self._select_module(target_module_id, target_anchor_name)
+            self._current_node_id = target_node_id
         else:
             self._fws_view_dev_preview_obj.clear_component_detail()
             self._fws_view_dev_preview_obj.render_demo_unavailable(
@@ -367,15 +432,70 @@ class FwsEventDevPreview:
             f"{self._current_source_root}",
         )
 
-    def _select_module(self, module_id: str) -> None:
+    def _update_tree_catalog(
+        self,
+        nodes: list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode],
+        preserved_open_ids: frozenset[str],
+    ) -> str:
         """
         Summary:
-            指定モジュールIDの詳細仕様と画面構成ステージを右ペインへ描画します。
+            逆引きマップを更新し、再入防止ガード付きで左ペインツリーへノードを投入します。
+        Description:
+            ノードIDから(モジュールID, アンカー名)を引く内部マップを再構築し、
+            Treeview更新中の選択イベント抑止フラグを有効化した状態で投入します。
+        Args:
+            nodes: list[fws_model_catalog_tree_node.FwsModelCatalogTreeNode] - ツリーノード一覧。
+            preserved_open_ids: frozenset[str] - 展開状態を維持するノードID集合。
+        Returns:
+            str - 先頭モジュールノードの iid（0件時は空文字）。
+        """
+        self._node_info_map = {
+            fws_model_catalog_tree_node_obj.node_id: (
+                fws_model_catalog_tree_node_obj.module_id,
+                fws_model_catalog_tree_node_obj.anchor_name,
+            )
+            for fws_model_catalog_tree_node_obj in nodes
+            if fws_model_catalog_tree_node_obj.module_id
+        }
+        self._is_updating_tree = True
+        try:
+            return self._fws_view_dev_preview_obj.populate_component_catalog(
+                nodes, preserved_open_ids
+            )
+        finally:
+            self._is_updating_tree = False
+
+    def _select_tree_node_programmatically(self, node_id: str) -> None:
+        """
+        Summary:
+            再入防止ガード付きで左ペインツリーの指定ノードを選択・表示位置調整します。
+        Description:
+            _is_updating_tree フラグを有効にした状態で選択状態・フォーカス・表示位置を更新し、
+            プログラム操作に伴う選択イベントの多重発火を防ぎます。
+        Args:
+            node_id: str - 選択する Treeview アイテムID。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._is_updating_tree = True
+        try:
+            self._fws_view_dev_preview_obj.trv_components.selection_set(node_id)
+            self._fws_view_dev_preview_obj.trv_components.focus(node_id)
+            self._fws_view_dev_preview_obj.trv_components.see(node_id)
+            self._fws_view_dev_preview_obj.update_idletasks()
+        finally:
+            self._is_updating_tree = False
+
+    def _select_module(self, module_id: str, anchor_name: str = "") -> None:
+        """
+        Summary:
+            指定モジュールIDの詳細仕様とライブデモステージを更新し指定アンカーへスクロールします。
         Description:
             Logic層からViewModelを取得してヘッダ・コード・API仕様を更新し、
             デモが存在する場合は動的実行、未定義の場合は案内を表示します。
         Args:
             module_id: str - 表示対象のモジュールID。
+            anchor_name: str - API仕様ペインの初期スクロール先アンカー名。
         Returns:
             None - 戻り値なし。
         """
@@ -388,6 +508,7 @@ class FwsEventDevPreview:
         self._fws_view_dev_preview_obj.set_component_detail(
             fws_model_component_detail_obj
         )
+        self._fws_view_dev_preview_obj.scroll_to_anchor(anchor_name)
 
         # 仕様・コード更新後、デモ有無に応じて動的ステージ実行または未定義案内へ分岐
         if (

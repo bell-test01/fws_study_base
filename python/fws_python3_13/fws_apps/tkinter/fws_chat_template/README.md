@@ -28,6 +28,68 @@ python fws_chat_template.pyw
 
 バージョン `0.43.0.0` 以降で新規作成・更新したファイルをバージョンごとに記録します（今後のバージョンアップ時は新しいバージョン見出しを追記してください）。
 
+### 0.69.1.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_source/git_source_02.txt`
+- `git_source/git_source_03.txt`
+- `git_source/git_source_04.txt`
+- `git_structure.txt`
+- `views/event/fws_event_chat_template.py`
+
+### 0.69.0.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `data/init_db_data.sql`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_source/git_source_02.txt`
+- `git_source/git_source_03.txt`
+- `git_source/git_source_04.txt`
+- `git_structure.txt`
+
+### 0.68.0.0
+
+- `README.md`
+- `businesses/business/fws_business_chat_template.py`
+- `businesses/database_access/fws_database_access_chat_template_common_reference.py`
+- `businesses/entity/fws_entity_chat_template_r_spare_master.py`
+- `businesses/entity/fws_entity_chat_template_task_template.py`
+- `constant/fws_const_chat_template.py`
+- `data/init_db.sql`
+- `data/init_db_data.sql`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_source/git_source_02.txt`
+- `git_source/git_source_03.txt`
+- `git_source/git_source_04.txt`
+- `git_structure.txt`
+
+### 0.67.0.0
+
+- `README.md`
+- `constant/fws_const_chat_template.py`
+- `data/init_db.sql`
+- `data/init_db_data.sql`
+- `docs_fws_chat_template/01_architecture_and_spec.md`
+- `docs_fws_chat_template/02_active_tasks_and_handover.md`
+- `docs_fws_chat_template/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_source/git_source_02.txt`
+- `git_source/git_source_03.txt`
+- `git_source/git_source_04.txt`
+- `git_structure.txt`
+
 ### 0.66.0.3
 
 - `README.md`

@@ -6,7 +6,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.4.0.0
+    2.5.0.1
 """
 from collections.abc import Iterator, Sequence
 from datetime import datetime
@@ -49,6 +49,9 @@ def is_exists_path(target_path:str|Path) -> bool:
         target_path: str|Path - 検証対象のパス（文字列またはPathオブジェクト）
     Returns:
         bool - 存在していれば True、存在しない（または権限不足等でアクセス不能な）場合は False
+    Example:
+        is_exists_path("data/config.json")
+        # -> True
     """
     return Path(target_path).exists()
 
@@ -62,6 +65,9 @@ def is_file(target_file_path:str|Path) -> bool:
         target_file_path: str|Path - 検証対象のパス（文字列またはPathオブジェクト）
     Returns:
         bool - ファイルであれば True、それ以外は False
+    Example:
+        is_file("data/config.json")
+        # -> True
     """
     return Path(target_file_path).is_file()
 
@@ -75,6 +81,9 @@ def is_dir(target_dir_path:str|Path) -> bool:
         target_dir_path: str|Path - 検証対象のパス（文字列またはPathオブジェクト）
     Returns:
         bool - ディレクトリであれば True、それ以外は False
+    Example:
+        is_dir("data")
+        # -> True
     """
     return Path(target_dir_path).is_dir()
 
@@ -88,6 +97,9 @@ def get_absolute_path(target_path:str|Path) -> str:
         target_path: str|Path - 対象のパス（文字列またはPathオブジェクト）
     Returns:
         str - 絶対パスの文字列
+    Example:
+        get_absolute_path("data/config.json")
+        # -> 'C:\\project\\data\\config.json'
     """
     return str(Path(target_path).resolve())
 
@@ -102,6 +114,11 @@ def get_file_name(target_file_path:str|Path,is_with_extension:bool=True) -> str:
         is_with_extension: bool - 拡張子を含むかどうか
     Returns:
         str - ファイル名
+    Example:
+        get_file_name("data/config.json")
+        # -> 'config.json'
+        get_file_name("data/config.json", is_with_extension=False)
+        # -> 'config'
     """
     file_name:str = ""
     if is_with_extension:
@@ -122,6 +139,9 @@ def read_text_all(target_file_path:str|Path,encoding_type:EncodingType="utf-8") 
         encoding_type: EncodingType - 文字エンコーディング種別（デフォルト: "utf-8"）。
     Returns:
         str - ファイルの内容
+    Example:
+        read_text_all("data/sample.txt")
+        # -> 'hello world'
     """
     return Path(target_file_path).read_text(encoding_type)
 
@@ -137,6 +157,9 @@ def write_text_all(target_file_path:str|Path,text:str,encoding_type:EncodingType
         encoding_type: EncodingType - 文字エンコーディング種別（デフォルト: "utf-8"）。
     Returns:
         None - 戻り値なし。
+    Example:
+        write_text_all("data/sample.txt", "hello world")
+        # -> None (ファイルへテキストを書き込み)
     """
     Path(target_file_path).write_text(text,encoding_type)
 
@@ -151,6 +174,9 @@ def copy_file(source_file_path:str|Path,destination_file_path:str|Path)-> None:
         destination_file_path: str|Path - コピー先のファイルパス（文字列またはPathオブジェクト）
     Returns:
         None - 戻り値なし。
+    Example:
+        copy_file("data/src.txt", "data/dst.txt")
+        # -> None (src.txt を dst.txt へコピー)
     """
     shutil.copy2(source_file_path, destination_file_path)
 
@@ -165,6 +191,9 @@ def move_file(source_file_path:str|Path,destination_file_path:str|Path)-> None:
         destination_file_path: str|Path - 移動先のファイルパス（文字列またはPathオブジェクト）
     Returns:
         None - 戻り値なし。
+    Example:
+        move_file("data/src.txt", "archive/src.txt")
+        # -> None (src.txt を archive/src.txt へ移動)
     """
     shutil.move(source_file_path, destination_file_path)
 
@@ -178,6 +207,9 @@ def execute_file_or_dir_for_win(target_file_path: str | Path) -> bool:
         target_file_path: str|Path - 対象のファイルパス（文字列またはPathオブジェクト）
     Returns:
         bool - True(ファイル実行を試みる)/False(実行失敗)
+    Example:
+        execute_file_or_dir_for_win("data/report.pdf")
+        # -> True
     """
     if not is_exists_path(target_file_path):
         return False
@@ -199,6 +231,9 @@ def create_dir(target_dir_path:str|Path,is_create_parents:bool=True,is_exist_ok:
         is_exist_ok: bool - ディレクトリが既に存在する場合にエラーとしないかどうか
     Returns:
         None - 戻り値なし。
+    Example:
+        create_dir("output/logs")
+        # -> None (ディレクトリ output/logs を作成)
     """
     Path(target_dir_path).mkdir(parents=is_create_parents,exist_ok=is_exist_ok)
 
@@ -212,6 +247,9 @@ def create_empty_file(target_file_path:str|Path)-> None:
         target_file_path: str|Path - ファイルパス（文字列またはPathオブジェクト）
     Returns:
         None - 戻り値なし。
+    Example:
+        create_empty_file("output/ready.flag")
+        # -> None (空ファイルを作成)
     """
     Path(target_file_path).touch(exist_ok=True)
 
@@ -225,6 +263,9 @@ def string_to_path(target_path: str | Path) -> Path:
         target_path: str | Path - 対象のパス
     Returns:
         Path - 正規化された Path オブジェクト
+    Example:
+        string_to_path('  "data/config.json"  ')
+        # -> Path('data/config.json')
     """
     # 前後の空白、ダブルクォーテーション、シングルクォーテーションを除去
     cleaned_str: str = str(target_path).strip().strip('"\'')
@@ -250,6 +291,9 @@ def search_dirs_by_keyword(
         max_depth: int - 探索する最大階層数（起点直下が 1）。デフォルトは 1。
     Returns:
         list[Path] - 条件に一致したディレクトリの昇順ソート済み Path リスト。
+    Example:
+        search_dirs_by_keyword("fws_apps", "data", max_depth=2)
+        # -> [Path('fws_apps/app_a/data'), Path('fws_apps/app_b/data')]
     """
     # Windows/POSIX双方の区切り文字を統一し、空セグメントを除外して大文字小文字無視で比較する
     patterns: list[str] = [
@@ -301,6 +345,9 @@ def find_first_dir_by_path_segments(
         segment_keywords: Sequence[str] - 上位階層から順に指定するディレクトリ名検索パターン列。
     Returns:
         Path | None - 最終階層で一致したディレクトリの Path。見つからない場合は None。
+    Example:
+        find_first_dir_by_path_segments("fws_apps", ["app_a", "data"])
+        # -> Path('fws_apps/app_a/data')
     """
     # 各階層パターンを前後空白除去・小文字化し、空配列または空セグメントを含む場合は無効として即終了する
     patterns: list[str] = [part.strip().lower() for part in segment_keywords]
@@ -344,6 +391,9 @@ def copy_file_with_timestamp(source_file_path: str | Path, dest_dir: str | Path)
         dest_dir: str | Path - コピー先のディレクトリパス。
     Returns:
         Path - 作成されたコピー先ファイルの Path オブジェクト。
+    Example:
+        copy_file_with_timestamp("data/config.json", "backup")
+        # -> Path('backup/config_20260401_120000_123.json')
     """
     dest_dir_path: Path = Path(dest_dir)
     dest_dir_path.mkdir(parents=True, exist_ok=True)
@@ -372,6 +422,11 @@ def sanitize_filename(name: str, replacement: str = "_") -> str:
         replacement: str - 禁止文字置換および予約語回避用の文字。デフォルトは "_"。
     Returns:
         str - 無害化された安全なファイル名文字列。
+    Example:
+        sanitize_filename("report:2026/04.txt")
+        # -> 'report_2026_04.txt'
+        sanitize_filename("CON.txt")
+        # -> '_CON.txt'
     """
     cleaned: str = _INVALID_FILENAME_PATTERN.sub(replacement, name).strip(" .")
     if not cleaned:
@@ -395,6 +450,9 @@ def make_unique_path(target_path: str | Path) -> Path:
         target_path: str | Path - 基準となるファイルパス。
     Returns:
         Path - 既存エントリと重複しない Path オブジェクト。
+    Example:
+        make_unique_path("output/result.csv")
+        # -> Path('output/result_1.csv')
     """
     path: Path = Path(target_path)
     if not path.exists():

@@ -10,7 +10,7 @@ ScreenName:
 Attachment:
     なし
 Version:
-    2.1.0.2
+    3.0.1.0
 """
 #region imports
 from functools import partial
@@ -1009,14 +1009,13 @@ class FwsEventSqliteViewer:
             on_execute_callback=self._on_insert_row_execute,
         )
 
-    @fws_const_sqlite_viewer.APP_EVENT_EXCEPTION.catch_exception
     def win_main_close(self) -> None:
         """
         Summary:
             メインウィンドウ終了時の処理を行います。
         Description:
-            保留中のステータスタイマーを解除し、ウィンドウサイズ・フォントサイズ・ダークモード・接続DB情報を
-            セッションへ保存した上で、データベース接続を閉じてウィンドウを破棄します。
+            保留中のステータスタイマーを解除し、通常状態時のウィンドウサイズ・フォントサイズ・
+            ダークモード・接続DB情報をセッションへ保存した上で、データベース接続を閉じてウィンドウを破棄します。
         Args:
             なし
         Returns:
@@ -1024,13 +1023,21 @@ class FwsEventSqliteViewer:
         UserAction:
             ウィンドウの閉じるボタンをクリック - セッション情報が保存されアプリが終了する。
         """
-        # ウィンドウ破棄後のafter発火によるTclErrorを防ぐため、先に待機中タイマーを解除
-        if self._status_timer_id is not None:
-            self._fws_view_sqlite_viewer_obj.after_cancel(self._status_timer_id)
-            self._status_timer_id = None
-        self._save_session()
-        self._fws_logic_sqlite_viewer_obj.close_db()
-        self._fws_view_sqlite_viewer_obj.destroy()
+        try:
+            # ウィンドウ破棄後のafter発火によるTclErrorを防ぐため、先に待機中タイマーを解除
+            if self._status_timer_id is not None:
+                try:
+                    self._fws_view_sqlite_viewer_obj.after_cancel(self._status_timer_id)
+                except tk.TclError:
+                    pass
+                self._status_timer_id = None
+            self._save_session()
+        finally:
+            # セッション保存やDBクローズで例外が発生しても、DB解放とウィンドウ破棄を確実に実行する
+            try:
+                self._close_db_on_exit()
+            finally:
+                self._fws_view_sqlite_viewer_obj.destroy()
     #endregion
 
     #region Private Methods
@@ -1075,22 +1082,29 @@ class FwsEventSqliteViewer:
                 is_error=True,
             )
 
+    @fws_const_sqlite_viewer.APP_EVENT_EXCEPTION.catch_exception
     def _save_session(self) -> None:
         """
         Summary:
             現在のウィンドウ状態・設定値・接続DB情報を session.json へ保存します。
         Description:
-            ウィンドウ幅・高さ、有効なフォントサイズ、ダークモード設定、および接続DB一覧を保存します。
+            通常状態時のウィンドウ幅・高さ、有効なフォントサイズ、ダークモード設定、および接続DB一覧を保存します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        if self._fws_view_sqlite_viewer_obj.winfo_exists():
+        window_size: tuple[int, int] | None = (
+            fws_gui_util_window.get_normal_window_size(
+                self._fws_view_sqlite_viewer_obj
+            )
+        )
+        if window_size is not None:
+            window_width, window_height = window_size
             fws_const_sqlite_viewer.save_window_geometry(
                 fws_const_sqlite_viewer.VIEW_NAME_FWS_VIEW_SQLITE_VIEWER,
-                self._fws_view_sqlite_viewer_obj.winfo_width(),
-                self._fws_view_sqlite_viewer_obj.winfo_height(),
+                window_width,
+                window_height,
             )
 
         raw_font_size: str = self._fws_view_sqlite_viewer_obj.ent_font_size.get().strip()
@@ -1100,6 +1114,21 @@ class FwsEventSqliteViewer:
 
         fws_const_sqlite_viewer.save_dark_mode(self._fws_view_sqlite_viewer_obj.var_dark_mode.get())
         self._fws_logic_sqlite_viewer_obj.save_connected_session()
+
+    @fws_const_sqlite_viewer.APP_EVENT_EXCEPTION.catch_exception
+    def _close_db_on_exit(self) -> None:
+        """
+        Summary:
+            アプリ終了時のデータベース接続クローズを実行します。
+        Description:
+            例外発生時は APP_EVENT_EXCEPTION で捕捉・通知しつつ、
+            呼び出し元の finally によるウィンドウ破棄を妨げないようにします。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._fws_logic_sqlite_viewer_obj.close_db()
 
     def _parse_valid_font_size(self, raw_text: str) -> int | None:
         """
