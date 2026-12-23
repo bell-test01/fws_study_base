@@ -6,7 +6,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.5.0.1
+    5.8.0.0
 """
 #region imports
 import tkinter as tk
@@ -119,11 +119,7 @@ class FwsResizeGrip(ttk.Frame):
             None - 戻り値なし。
         """
         self._drag_start_y = event.y_root
-        try:
-            self._drag_start_height = int(self._target_widget.cget("height"))
-        except (ValueError, TypeError, tk.TclError):
-            # 対象ウィジェットから高さ取得できない場合は最小行数でフォールバック保護する
-            self._drag_start_height = self._min_lines
+        self._drag_start_height = int(self._target_widget.cget("height"))
 
     def _on_drag(self, event: Any) -> None:
         """

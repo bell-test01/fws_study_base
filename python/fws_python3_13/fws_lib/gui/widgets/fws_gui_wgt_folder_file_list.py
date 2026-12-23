@@ -9,7 +9,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.6.0.0
+    5.8.0.0
 """
 #region imports
 from collections.abc import Callable
@@ -273,17 +273,14 @@ class FwsFolderFileList(ttk.Frame):
         if not folder_path:
             return []
         dir_obj: Path = Path(folder_path)
-        try:
-            if not dir_obj.is_dir():
-                return []
-            # サブディレクトリは辿らず、対象フォルダ直下の通常ファイル（除外プレフィックス以外）のみ収集する
-            entries: list[Path] = [
-                entry
-                for entry in dir_obj.iterdir()
-                if entry.is_file() and not any(entry.name.startswith(prefix) for prefix in self._ignore_prefixes)
-            ]
-        except OSError:
+        if not dir_obj.is_dir():
             return []
+        # サブディレクトリは辿らず、対象フォルダ直下の通常ファイル（除外プレフィックス以外）のみ収集する
+        entries: list[Path] = [
+            entry
+            for entry in dir_obj.iterdir()
+            if entry.is_file() and not any(entry.name.startswith(prefix) for prefix in self._ignore_prefixes)
+        ]
 
         # OS間のソート差異を抑えるため大文字小文字を無視したファイル名昇順に揃える
         entries.sort(key=self._extract_sort_key)

@@ -5,12 +5,12 @@ Description:
     4領域固定ヘッダ（コーナー・列ヘッダ・行ヘッダ・データ本体）の tk.Canvas と
     単一セル重ね合わせ ttk.Entry を用いた方眼紙シートの描画、スクロール同期、
     列幅のドラッグ変更、Excel 準拠 2 モード操作、矩形範囲選択、選択範囲の一括消去、
-    TSV 範囲コピー・カット＆ペースト、現在日付・時刻ショートカット入力、Undo / Redo、
+    TSV 範囲コピー・カット＆ペースト、現在日付・時刻ショートカット入力、セル罫線設定、Undo / Redo、
     インデント左側セルロック、行の挿入・削除、およびインデント階層に基づく行折り畳み・一括開閉機能を提供します。
 Attachment:
     なし
 Version:
-    0.8.1.0
+    0.10.0.0
 """
 #region imports
 import bisect
@@ -34,7 +34,7 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
     Description:
         4領域固定ヘッダ付き方眼紙グリッドの描画・スクロール同期・列幅ドラッグ変更・
         セル編集・キーボード移動・矩形範囲選択・選択範囲の一括消去・TSV 範囲コピー＆ペースト・
-        Undo / Redo・インデントロック・右クリック行操作・インデント階層に基づく行折り畳み・一括開閉を自律カプセル化して提供します。
+        セル罫線設定・Undo / Redo・インデントロック・右クリック行操作・インデント階層に基づく行折り畳み・一括開閉を自律カプセル化して提供します。
     Example:
         fws_view_component_manual_sheet_grid_obj = FwsViewComponentManualSheetGrid(parent)
         # -> <FwsViewComponentManualSheetGrid widget>
@@ -46,6 +46,8 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
     """str - TSV貼り付け時にセル内改行を置換する文字列"""
     _FOLD_TOGGLE_WIDTH: int = 18
     """int - 行ヘッダ右端の折り畳みトグル記号配置幅（ピクセル）"""
+    _BORDER_SIDES_ORDER: tuple[str, ...] = ("t", "r", "b", "l")
+    """tuple[str, ...] - セル罫線辺コードの正規化順序（上・右・下・左）"""
 
     #region Constructor
     def __init__(
@@ -125,6 +127,8 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         """ttk.Scrollbar - 方眼紙シート用横スクロールバー"""
         self.mnu_sheet_row: tk.Menu
         """tk.Menu - 行操作用右クリックメニュー"""
+        self.mnu_sheet_borders: tk.Menu
+        """tk.Menu - セル罫線設定用サブメニュー"""
         self.ent_cell_editor: ttk.Entry | None = None
         """ttk.Entry | None - セル上へ重ね配置する単一セル入力ウィジェット"""
 
@@ -132,6 +136,8 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         """dict[str, str] - セル座標キー（R{row}C{col}）とセル文字列の保持辞書"""
         self._col_widths: dict[int, int] = {}
         """dict[int, int] - 既定幅から変更された列インデックスと列幅（ピクセル）の保持辞書"""
+        self._borders: dict[str, str] = {}
+        """dict[str, str] - セル座標キー（R{row}C{col}）と罫線辺コード（trbl）の保持辞書"""
         self._row_count: int = default_row_count
         """int - 現在の方眼紙行数"""
         self._col_count: int = default_col_count
@@ -154,10 +160,10 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         """int - 列幅ドラッグ開始時のスクリーンX座標"""
         self._resize_start_width: int = 0
         """int - 列幅ドラッグ開始時の対象列幅（ピクセル）"""
-        self._undo_stack: list[tuple[dict[str, str], tuple[int, int] | None]] = []
-        """list[tuple[dict[str, str], tuple[int, int] | None]] - Undo 用状態スナップショットスタック"""
-        self._redo_stack: list[tuple[dict[str, str], tuple[int, int] | None]] = []
-        """list[tuple[dict[str, str], tuple[int, int] | None]] - Redo 用状態スナップショットスタック"""
+        self._undo_stack: list[tuple[dict[str, str], dict[str, str], tuple[int, int] | None]] = []
+        """list[tuple[dict[str, str], dict[str, str], tuple[int, int] | None]] - Undo 用状態スナップショットスタック"""
+        self._redo_stack: list[tuple[dict[str, str], dict[str, str], tuple[int, int] | None]] = []
+        """list[tuple[dict[str, str], dict[str, str], tuple[int, int] | None]] - Redo 用状態スナップショットスタック"""
         self._collapsed_rows: set[int] = set()
         """set[int] - 折り畳み状態にある親行の 0 始まり論理行インデックス集合"""
         self._highlighted_row_range: tuple[int, int] | None = None
@@ -250,6 +256,24 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
 
         # 右クリックメニューを部品内へ内包し、親画面の apply_color_mode() 対象に含める
         self.mnu_sheet_row = tk.Menu(self.cvs_sheet, tearoff=0)
+        self.mnu_sheet_borders = tk.Menu(self.mnu_sheet_row, tearoff=0)
+        self.mnu_sheet_borders.add_command(
+            label="格子",
+            command=partial(self._apply_border_preset, "grid"),
+        )
+        self.mnu_sheet_borders.add_command(
+            label="外枠",
+            command=partial(self._apply_border_preset, "outer"),
+        )
+        self.mnu_sheet_borders.add_command(
+            label="下罫線",
+            command=partial(self._apply_border_preset, "bottom"),
+        )
+        self.mnu_sheet_borders.add_separator()
+        self.mnu_sheet_borders.add_command(
+            label="罫線なし (Ctrl+Shift+_)",
+            command=partial(self._apply_border_preset, "none"),
+        )
         self.mnu_sheet_row.add_command(
             label="上に行を挿入 (Ctrl+Alt+I)",
             command=self._insert_row_above_selected,
@@ -257,6 +281,11 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         self.mnu_sheet_row.add_command(
             label="行を削除 (Ctrl+Alt+D)",
             command=self._delete_selected_row,
+        )
+        self.mnu_sheet_row.add_separator()
+        self.mnu_sheet_row.add_cascade(
+            label="罫線 (Ctrl+1)",
+            menu=self.mnu_sheet_borders,
         )
         self.mnu_sheet_row.add_separator()
         self.mnu_sheet_row.add_command(
@@ -271,42 +300,64 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         self._bind_events()
         self.redraw_sheet()
 
-    def set_cells(self, cells: dict[str, str], clear_history: bool) -> None:
+    def set_cells(
+        self,
+        cells: dict[str, str],
+        col_widths: dict[int, int],
+        borders: dict[str, str],
+        clear_history: bool,
+    ) -> None:
         """
         Summary:
-            セル辞書データをシートへ読み込み、必要に応じて履歴・選択状態・行列数・列幅を初期化します。
+            セル辞書データ・列幅マップ・罫線マップをシートへ読み込み、必要に応じて履歴・選択状態・行列数・スクロール位置を初期化します。
         Description:
-            編集中のセル入力を破棄した上で非空セル辞書を保持し、clear_history が True の場合は
-            選択状態・Undo/Redo履歴・折り畳み状態・ハイライト行範囲・直近行シフト情報・行列数・列幅を
-            初期値へ戻して範囲外セルに合わせて再拡張・再描画します。
+            編集中のセル入力を破棄した上で非空セル辞書・正規化済み列幅マップ・正規化済み罫線マップを保持し、
+            clear_history が True の場合は左上セル (0, 0) を初期選択（フォーカスは奪わない）した上で
+            Undo/Redo履歴・折り畳み状態・ハイライト行範囲・直近行シフト情報・行列数を初期値へ戻します。
+            再拡張・再描画後、clear_history が True の場合はスクロール位置も左上 (0.0, 0.0) へ戻し、IME 位置を同期します。
         Args:
             cells: dict[str, str] - セル座標キー（R{row}C{col}）と文字列値の辞書。
-            clear_history: bool - 履歴・選択状態・行列数・列幅をリセットする場合は True。
+            col_widths: dict[int, int] - 既定幅から変更された列インデックスと列幅（ピクセル）の辞書。
+            borders: dict[str, str] - セル座標キー（R{row}C{col}）と罫線辺コード（trbl）の辞書。
+            clear_history: bool - 履歴・選択状態・行列数・スクロール位置をリセットする場合は True。
         Returns:
             None - 戻り値なし。
         Example:
-            fws_view_component_manual_sheet_grid_obj.set_cells({"R0C0": "手順1"}, clear_history=True)
-            # -> セルデータが読み込まれ再描画される
+            fws_view_component_manual_sheet_grid_obj.set_cells({"R0C0": "手順1"}, {0: 200}, {"R0C0": "trbl"}, clear_history=True)
+            # -> セルデータ・列幅・罫線が読み込まれ再描画される
         """
         self._discard_cell_edit()
         self._cells = {key: val for key, val in cells.items() if val}
+        self._borders = self._normalize_borders(borders)
         if clear_history:
-            # 別シート切替・新規作成・削除リセット時のみ選択状態・履歴・行列数・列幅を初期化する
-            # 同一シート保存時（clear_history=False）は調整済み列幅を維持する
-            self._selected_cell = None
-            self._selection_end = None
+            # シート切替・新規作成時は左上 (0, 0) を初期選択する（一覧操作を妨げないようフォーカスは奪わない）
+            self._selected_cell = (0, 0)
+            self._selection_end = (0, 0)
             self._is_dragging_selection = False
             self._undo_stack.clear()
             self._redo_stack.clear()
             self._collapsed_rows.clear()
-            self._col_widths.clear()
             self._highlighted_row_range = None
             self._last_row_shift = None
             self._row_count = self._default_row_count
             self._col_count = self._default_col_count
 
+        normalized_col_widths: dict[int, int] = {}
+        for col, width in col_widths.items():
+            if col < 0:
+                continue
+            clamped_width: int = max(self._min_cell_width, width)
+            if clamped_width != self._cell_width:
+                normalized_col_widths[col] = clamped_width
+        self._col_widths = normalized_col_widths
+
         self._expand_grid_for_cells()
         self.redraw_sheet()
+        if clear_history:
+            self.cvs_sheet.xview_moveto(0.0)
+            self.cvs_sheet.yview_moveto(0.0)
+            self.cvs_col_header.xview_moveto(0.0)
+            self.cvs_row_header.yview_moveto(0.0)
         self._sync_ime_caret()
 
     def get_cells(self) -> dict[str, str]:
@@ -325,6 +376,38 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         """
         self.commit_cell_edit()
         return dict(self._cells)
+
+    def get_col_widths(self) -> dict[int, int]:
+        """
+        Summary:
+            既定幅から変更された列幅の疎マップコピーを取得します。
+        Description:
+            保持中の列幅辞書を複製して返却し、外部からの直接変更を防ぎます。
+        Args:
+            なし
+        Returns:
+            dict[int, int] - 列インデックスと列幅（ピクセル）の辞書。
+        Example:
+            col_widths = fws_view_component_manual_sheet_grid_obj.get_col_widths()
+            # -> {0: 200, 2: 80}
+        """
+        return dict(self._col_widths)
+
+    def get_borders(self) -> dict[str, str]:
+        """
+        Summary:
+            現在設定されているセル罫線の疎マップコピーを取得します。
+        Description:
+            保持中の罫線辞書を複製して返却し、外部からの直接変更を防ぎます。
+        Args:
+            なし
+        Returns:
+            dict[str, str] - セル座標キー（R{row}C{col}）と罫線辺コード（trbl）の辞書。
+        Example:
+            borders = fws_view_component_manual_sheet_grid_obj.get_borders()
+            # -> {"R0C0": "trbl", "R0C1": "b"}
+        """
+        return dict(self._borders)
 
     def commit_cell_edit(self) -> None:
         """
@@ -751,6 +834,61 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
                 tags="sheet_content",
             )
 
+        # 可視行のセル罫線を選択外枠より背面・セル文字より前面へ描画する
+        for key, sides in self._borders.items():
+            parsed_border: tuple[int, int] | None = self._parse_cell_key(key)
+            if parsed_border is None:
+                continue
+            b_row, b_col = parsed_border
+            border_vis_idx: int | None = row_to_vis.get(b_row)
+            if border_vis_idx is None:
+                continue
+            bx0: int = col_edges[b_col]
+            by0: int = border_vis_idx * cell_h
+            bx1: int = col_edges[b_col + 1]
+            by1: int = by0 + cell_h
+            # Win32 Tk の create_line は終端座標が排他的なため、角の1px欠けを防ぐ目的で +1 して描画する
+            if "t" in sides:
+                self.cvs_sheet.create_line(
+                    bx0,
+                    by0,
+                    bx1 + 1,
+                    by0,
+                    fill=palette["fg"],
+                    width=1,
+                    tags="sheet_content",
+                )
+            if "b" in sides:
+                self.cvs_sheet.create_line(
+                    bx0,
+                    by1,
+                    bx1 + 1,
+                    by1,
+                    fill=palette["fg"],
+                    width=1,
+                    tags="sheet_content",
+                )
+            if "l" in sides:
+                self.cvs_sheet.create_line(
+                    bx0,
+                    by0,
+                    bx0,
+                    by1 + 1,
+                    fill=palette["fg"],
+                    width=1,
+                    tags="sheet_content",
+                )
+            if "r" in sides:
+                self.cvs_sheet.create_line(
+                    bx1,
+                    by0,
+                    bx1,
+                    by1 + 1,
+                    fill=palette["fg"],
+                    width=1,
+                    tags="sheet_content",
+                )
+
         # 選択範囲（単一セルまたは矩形範囲）のアクセント強調外枠を描画
         if selection_bounds is not None and sel_vis_bounds is not None:
             _, _, sel_c0, sel_c1 = selection_bounds
@@ -824,6 +962,9 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         self.cvs_sheet.bind("<Control-V>", self._on_canvas_paste_key)
         self.cvs_sheet.bind("<Control-semicolon>", self._on_canvas_insert_date_key)
         self.cvs_sheet.bind("<Control-colon>", self._on_canvas_insert_time_key)
+        self.cvs_sheet.bind("<Control-Key-1>", self._on_border_menu_key)
+        self.cvs_sheet.bind("<Control-underscore>", self._on_border_clear_key)
+        self.cvs_sheet.bind("<Control-Shift-underscore>", self._on_border_clear_key)
         self.cvs_sheet.bind("<Control-z>", self._on_canvas_undo_key)
         self.cvs_sheet.bind("<Control-y>", self._on_canvas_redo_key)
 
@@ -981,6 +1122,85 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         if not row_part.isdigit() or not col_part.isdigit():
             return None
         return (int(row_part), int(col_part))
+
+    def _normalize_borders(self, raw_borders: dict[str, str]) -> dict[str, str]:
+        """
+        Summary:
+            罫線マップを検証・正規化して有効な座標キーと辺コードのみを返します。
+        Description:
+            不正な座標キーを除外し、辺コードを _BORDER_SIDES_ORDER 順で重複除去した非空エントリのみ返却します。
+        Args:
+            raw_borders: dict[str, str] - 正規化対象の罫線マップ。
+        Returns:
+            dict[str, str] - 正規化済みの {セル座標キー: 罫線辺コード} 辞書。
+        """
+        normalized: dict[str, str] = {}
+        for raw_key, raw_val in raw_borders.items():
+            parsed: tuple[int, int] | None = self._parse_cell_key(raw_key)
+            if parsed is None:
+                continue
+            cleaned_sides: str = "".join(
+                side for side in self._BORDER_SIDES_ORDER if side in raw_val
+            )
+            if cleaned_sides:
+                normalized[f"R{parsed[0]}C{parsed[1]}"] = cleaned_sides
+        return normalized
+
+    def _add_border_sides(
+        self,
+        borders: dict[str, str],
+        row: int,
+        col: int,
+        sides: str,
+    ) -> None:
+        """
+        Summary:
+            指定セルの罫線辞書エントリへ辺コードを追加して正規化順に格納します。
+        Description:
+            既存の辺コードと新規辺コードを統合し、重複を除去して _BORDER_SIDES_ORDER 順で保存します。
+        Args:
+            borders: dict[str, str] - 更新対象の罫線辞書。
+            row: int - 対象の 0 始まり行インデックス。
+            col: int - 対象の 0 始まり列インデックス。
+            sides: str - 追加する罫線辺コード文字列（"t", "r", "b", "l" の組み合わせ）。
+        Returns:
+            None - 戻り値なし。
+        """
+        key: str = f"R{row}C{col}"
+        merged: str = borders.get(key, "") + sides
+        cleaned: str = "".join(side for side in self._BORDER_SIDES_ORDER if side in merged)
+        if cleaned:
+            borders[key] = cleaned
+
+    def _remove_border_side(
+        self,
+        borders: dict[str, str],
+        row: int,
+        col: int,
+        side: str,
+    ) -> None:
+        """
+        Summary:
+            指定セルの罫線辞書エントリから指定辺コードを削除します。
+        Description:
+            対象辺を削除した結果が空文字になった場合は辞書からキー自体を除去します。
+        Args:
+            borders: dict[str, str] - 更新対象の罫線辞書。
+            row: int - 対象の 0 始まり行インデックス。
+            col: int - 対象の 0 始まり列インデックス。
+            side: str - 削除する単一辺コード（"t", "r", "b", "l"）。
+        Returns:
+            None - 戻り値なし。
+        """
+        key: str = f"R{row}C{col}"
+        current: str = borders.get(key, "")
+        if side not in current:
+            return
+        updated: str = current.replace(side, "")
+        if updated:
+            borders[key] = updated
+        else:
+            borders.pop(key, None)
 
     def _get_row_min_cols(self) -> dict[int, int]:
         """
@@ -1394,9 +1614,10 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
     def _expand_grid_for_cells(self) -> None:
         """
         Summary:
-            保持中の非空セル座標がすべて収まるようにグリッド行数・列数を拡張します。
+            保持中の非空セル座標・罫線座標および列幅指定列がすべて収まるようにグリッド行数・列数を拡張します。
         Description:
-            セル辞書の全キーを走査し、現在の _row_count / _col_count を超える座標があれば拡張します。
+            セル辞書・罫線辞書の全キーおよび _col_widths の全列インデックスを走査し、
+            現在の _row_count / _col_count を超える座標があれば拡張します。
         Args:
             なし
         Returns:
@@ -1410,11 +1631,22 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
                     self._row_count = row + 1
                 if col >= self._col_count:
                     self._col_count = col + 1
+        for key in self._borders:
+            parsed_border: tuple[int, int] | None = self._parse_cell_key(key)
+            if parsed_border is not None:
+                b_row, b_col = parsed_border
+                if b_row >= self._row_count:
+                    self._row_count = b_row + 1
+                if b_col >= self._col_count:
+                    self._col_count = b_col + 1
+        for col in self._col_widths:
+            if col >= self._col_count:
+                self._col_count = col + 1
 
     def _push_undo_snapshot(self) -> None:
         """
         Summary:
-            現在のセル辞書と選択セル位置を Undo スタックへ記録し、Redo スタックを消去します。
+            現在のセル辞書・罫線辞書・選択セル位置を Undo スタックへ記録し、Redo スタックを消去します。
         Description:
             履歴上限件数を超えた場合は最古のスナップショットを破棄して上限を維持します。
         Args:
@@ -1422,7 +1654,7 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         Returns:
             None - 戻り値なし。
         """
-        self._undo_stack.append((dict(self._cells), self._selected_cell))
+        self._undo_stack.append((dict(self._cells), dict(self._borders), self._selected_cell))
         if len(self._undo_stack) > self._max_undo_history:
             self._undo_stack.pop(0)
         self._redo_stack.clear()
@@ -1562,12 +1794,22 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
             shifted_row: int = row + 1 if row >= target_row else row
             new_cells[f"R{shifted_row}C{col}"] = value
 
-        # 対象行以降がすべて空でデータ変化がない場合は Undo 履歴を積まない
-        if new_cells == self._cells:
+        new_borders: dict[str, str] = {}
+        for key, sides in self._borders.items():
+            parsed_border: tuple[int, int] | None = self._parse_cell_key(key)
+            if parsed_border is None:
+                continue
+            b_row, b_col = parsed_border
+            shifted_b_row: int = b_row + 1 if b_row >= target_row else b_row
+            new_borders[f"R{shifted_b_row}C{b_col}"] = sides
+
+        # 対象行以降にセル値も罫線もなく変化がない場合は Undo 履歴を積まない
+        if new_cells == self._cells and new_borders == self._borders:
             return
 
         self._push_undo_snapshot()
         self._cells = new_cells
+        self._borders = new_borders
         self._expand_grid_for_cells()
         self._collapsed_rows = {
             r + 1 if r >= target_row else r for r in self._collapsed_rows
@@ -1608,13 +1850,25 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
             shifted_row: int = row - 1 if row > target_row else row
             new_cells[f"R{shifted_row}C{col}"] = value
 
-        # 対象行およびそれより下がすべて空でデータ変化がない場合は Undo 履歴を積まない
-        if new_cells == self._cells:
+        new_borders: dict[str, str] = {}
+        for key, sides in self._borders.items():
+            parsed_border: tuple[int, int] | None = self._parse_cell_key(key)
+            if parsed_border is None:
+                continue
+            b_row, b_col = parsed_border
+            if b_row == target_row:
+                continue
+            shifted_b_row: int = b_row - 1 if b_row > target_row else b_row
+            new_borders[f"R{shifted_b_row}C{b_col}"] = sides
+
+        # 対象行以降にセル値も罫線もなく変化がない場合は Undo 履歴を積まない
+        if new_cells == self._cells and new_borders == self._borders:
             return
 
         prev_selected: tuple[int, int] | None = self._selected_cell
         self._push_undo_snapshot()
         self._cells = new_cells
+        self._borders = new_borders
         # 初期行数を下回らない範囲で行数を詰めた上で残存データに合わせて再拡張する
         self._row_count = max(self._default_row_count, self._row_count - 1)
         self._expand_grid_for_cells()
@@ -1989,9 +2243,10 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
     def _on_canvas_right_click(self, event: tk.Event) -> None:
         """
         Summary:
-            キャンバス右クリック時に対象セルを選択してコンテキストメニューを表示します。
+            キャンバス右クリック時に選択範囲を維持または対象セルを選択してコンテキストメニューを表示します。
         Description:
-            編集中セルを確定した上で右クリック位置に対応するセルを選択し、行操作メニューを展開します。
+            編集中セルを確定し、右クリック位置が現在の選択範囲内であれば選択範囲を保持してフォーカスを戻し、
+            範囲外であれば該当セルを選択した上で行操作メニューを展開します。
         Args:
             event: tk.Event - マウス右クリックイベント。
         Returns:
@@ -2001,8 +2256,17 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         target: tuple[int, int] | None = self._resolve_cell_from_event(event)
         if target is None:
             return
-        # メニュー実行対象と選択枠を一致させ、余計な対象行キャッシュを持たずに統一する
-        self._select_cell(target[0], target[1])
+        bounds: tuple[int, int, int, int] | None = self._get_selection_bounds()
+        in_selection: bool = (
+            bounds is not None
+            and bounds[0] <= target[0] <= bounds[1]
+            and bounds[2] <= target[1] <= bounds[3]
+        )
+        # 矩形選択範囲内の右クリック時は範囲罫線設定等のため選択範囲を維持する
+        if in_selection:
+            self.cvs_sheet.focus_set()
+        else:
+            self._select_cell(target[0], target[1])
         try:
             self.mnu_sheet_row.tk_popup(event.x_root, event.y_root)
         finally:
@@ -2331,25 +2595,147 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
             self.event_generate("<<SheetSelectionChanged>>")
         return "break"
 
+    def _on_border_menu_key(self, _event: tk.Event) -> str:
+        """
+        Summary:
+            Ctrl+1 キー押下時に現在選択中セル付近へ罫線設定メニューをポップアップ表示します。
+        Description:
+            編集中セルを確定した上で選択セルを可視範囲へ収め、
+            スクロールオフセット補正およびビューポート内クランプを行ったスクリーン座標に罫線サブメニューを展開します。
+        Args:
+            _event: tk.Event - Ctrl+1 キーイベント。
+        Returns:
+            str - Tkinter 標準イベント伝播抑止用の "break"。
+        UserAction:
+            Ctrl+1 キー押下 - 選択セルの下端付近に罫線設定メニューが表示される。
+        """
+        self.commit_cell_edit()
+        if self._selected_cell is None:
+            return "break"
+        sel_row, sel_col = self._selected_cell
+        self._ensure_cell_visible(sel_row, sel_col)
+        visible_rows: list[int] = self._get_visible_rows()
+        if not visible_rows:
+            return "break"
+        vis_idx: int = self._find_visible_row_index(visible_rows, sel_row)
+        col_edges: list[int] = self._get_col_edges()
+        cell_x0: int = col_edges[sel_col]
+        cell_y1: int = (vis_idx + 1) * self._cell_height
+        # スクロールオフセットを差し引きビューポート内にクランプしてスクリーン座標へ変換する
+        view_w: int = max(1, self.cvs_sheet.winfo_width())
+        view_h: int = max(1, self.cvs_sheet.winfo_height())
+        local_x: int = max(0, min(int(cell_x0 - self.cvs_sheet.canvasx(0)), view_w - 1))
+        local_y: int = max(0, min(int(cell_y1 - self.cvs_sheet.canvasy(0)), view_h - 1))
+        popup_x: int = self.cvs_sheet.winfo_rootx() + local_x
+        popup_y: int = self.cvs_sheet.winfo_rooty() + local_y
+        try:
+            self.mnu_sheet_borders.tk_popup(popup_x, popup_y)
+        finally:
+            self.mnu_sheet_borders.grab_release()
+        return "break"
+
+    def _on_border_clear_key(self, _event: tk.Event) -> str:
+        """
+        Summary:
+            Ctrl+Shift+_ キー押下時に現在の選択範囲の罫線を解除します。
+        Description:
+            罫線プリセット "none" を適用し、イベント伝播を抑止します。
+        Args:
+            _event: tk.Event - Ctrl+Shift+_ キーイベント。
+        Returns:
+            str - Tkinter 標準イベント伝播抑止用の "break"。
+        """
+        self._apply_border_preset("none")
+        return "break"
+
+    def _apply_border_preset(self, preset: str) -> None:
+        """
+        Summary:
+            現在の選択範囲に対して指定プリセットの罫線設定を適用します。
+        Description:
+            "grid"（格子）・"outer"（外枠）・"bottom"（下罫線）・"none"（罫線なし）を適用します。
+            "none" 時は選択範囲外周に隣接するセルの対向辺も除去して境界線の残存を防ぎます。
+            変更が発生した場合のみ Undo スナップショットを記録して再描画します。
+        Args:
+            preset: str - 適用する罫線プリセット名（"grid" / "outer" / "bottom" / "none"）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.commit_cell_edit()
+        selection_bounds: tuple[int, int, int, int] | None = self._get_selection_bounds()
+        if selection_bounds is None:
+            return
+        min_row, max_row, min_col, max_col = selection_bounds
+        new_borders: dict[str, str] = dict(self._borders)
+
+        if preset == "none":
+            for row in range(min_row, max_row + 1):
+                for col in range(min_col, max_col + 1):
+                    new_borders.pop(f"R{row}C{col}", None)
+            # 選択範囲の共有境界線を確実に消去するため、隣接外周セルの対向辺もあわせて除去する
+            if min_row > 0:
+                for col in range(min_col, max_col + 1):
+                    self._remove_border_side(new_borders, min_row - 1, col, "b")
+            for col in range(min_col, max_col + 1):
+                self._remove_border_side(new_borders, max_row + 1, col, "t")
+            if min_col > 0:
+                for row in range(min_row, max_row + 1):
+                    self._remove_border_side(new_borders, row, min_col - 1, "r")
+            for row in range(min_row, max_row + 1):
+                self._remove_border_side(new_borders, row, max_col + 1, "l")
+        elif preset == "grid":
+            for row in range(min_row, max_row + 1):
+                for col in range(min_col, max_col + 1):
+                    self._add_border_sides(new_borders, row, col, "trbl")
+        elif preset == "outer":
+            for row in range(min_row, max_row + 1):
+                for col in range(min_col, max_col + 1):
+                    sides: str = ""
+                    if row == min_row:
+                        sides += "t"
+                    if col == max_col:
+                        sides += "r"
+                    if row == max_row:
+                        sides += "b"
+                    if col == min_col:
+                        sides += "l"
+                    if sides:
+                        self._add_border_sides(new_borders, row, col, sides)
+        elif preset == "bottom":
+            for col in range(min_col, max_col + 1):
+                self._add_border_sides(new_borders, max_row, col, "b")
+
+        if new_borders == self._borders:
+            return
+        self._push_undo_snapshot()
+        self._borders = new_borders
+        self.redraw_sheet()
+        self.cvs_sheet.focus_set()
+
     def _restore_history_snapshot(
         self,
         cells: dict[str, str],
+        borders: dict[str, str],
         selected_cell: tuple[int, int] | None,
     ) -> None:
         """
         Summary:
             Undo / Redo で取得したスナップショットを現在のシート状態へ復元します。
         Description:
-            セル辞書・選択座標を反映してグリッド拡張および折り畳み整合性整理を行い、
+            セル辞書・罫線辞書・選択座標を反映してグリッド拡張および折り畳み整合性整理を行い、
             復元後の選択セルが折り畳みに隠れている場合は対象範囲を展開して再描画・可視化・IME同期を実行します。
+            セル値に変化がある場合のみ <<SheetCellsChanged>> を発火します。
         Args:
             cells: dict[str, str] - 復元するセル辞書。
+            borders: dict[str, str] - 復元する罫線辞書。
             selected_cell: tuple[int, int] | None - 復元する選択セル座標。
         Returns:
             None - 戻り値なし。
         """
         prev_selected: tuple[int, int] | None = self._selected_cell
+        cells_changed: bool = cells != self._cells
         self._cells = cells
+        self._borders = borders
         self._selected_cell = selected_cell
         self._selection_end = selected_cell
         self._expand_grid_for_cells()
@@ -2363,7 +2749,8 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         if self._selected_cell is not None:
             self._ensure_cell_visible(self._selected_cell[0], self._selected_cell[1])
         self._sync_ime_caret()
-        self.event_generate("<<SheetCellsChanged>>")
+        if cells_changed:
+            self.event_generate("<<SheetCellsChanged>>")
         if prev_selected != self._selected_cell:
             self.event_generate("<<SheetSelectionChanged>>")
 
@@ -2380,9 +2767,9 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         """
         if not self._undo_stack:
             return "break"
-        self._redo_stack.append((dict(self._cells), self._selected_cell))
-        prev_cells, prev_selected = self._undo_stack.pop()
-        self._restore_history_snapshot(prev_cells, prev_selected)
+        self._redo_stack.append((dict(self._cells), dict(self._borders), self._selected_cell))
+        prev_cells, prev_borders, prev_selected = self._undo_stack.pop()
+        self._restore_history_snapshot(prev_cells, prev_borders, prev_selected)
         return "break"
 
     def _on_canvas_redo_key(self, _event: tk.Event) -> str:
@@ -2398,11 +2785,11 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         """
         if not self._redo_stack:
             return "break"
-        self._undo_stack.append((dict(self._cells), self._selected_cell))
+        self._undo_stack.append((dict(self._cells), dict(self._borders), self._selected_cell))
         if len(self._undo_stack) > self._max_undo_history:
             self._undo_stack.pop(0)
-        next_cells, next_selected = self._redo_stack.pop()
-        self._restore_history_snapshot(next_cells, next_selected)
+        next_cells, next_borders, next_selected = self._redo_stack.pop()
+        self._restore_history_snapshot(next_cells, next_borders, next_selected)
         return "break"
 
     def _on_canvas_insert_row_key(self, _event: tk.Event) -> str:

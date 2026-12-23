@@ -7,12 +7,14 @@ Description:
 Attachment:
     なし
 Version:
-    2.5.0.1
+    5.7.0.0
 """
 #region imports
 import tkinter as tk
 from tkinter import ttk
 from typing import Any
+
+from fws_lib.gui.utils import fws_gui_util_style
 #endregion
 
 #region classes
@@ -61,7 +63,8 @@ class FwsTextScrolled(ttk.Frame):
         Summary:
             レイアウト初期化を行います。
         Description:
-            内部 Text ウィジェットと縦横スクロールバーを生成し、交差 grid 配置およびスクロール連動を設定します。
+            内部 Text ウィジェットと縦横スクロールバーを生成し、交差 grid 配置およびスクロール連動を設定し、
+            現在テーマの配色を self.text_widget へ自動適用します。
         Args:
             **kwargs: Any - tk.Text 生成オプション。
         Returns:
@@ -83,6 +86,7 @@ class FwsTextScrolled(ttk.Frame):
         self.text_widget.grid(row=0, column=0, sticky="nsew")
         self.scb_v.grid(row=0, column=1, sticky="ns")
         self.scb_h.grid(row=1, column=0, sticky="ew")
+        fws_gui_util_style.apply_widget_theme(self.text_widget)
     #endregion
 
     #region Public Methods

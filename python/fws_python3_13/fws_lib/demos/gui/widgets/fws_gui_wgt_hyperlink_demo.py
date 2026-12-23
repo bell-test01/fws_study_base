@@ -3,11 +3,11 @@ Summary:
     fws_gui_wgt_hyperlink 単体動作確認デモモジュール。
 Description:
     FwsHyperlink のクリック遷移コールバック差し替え、set_link によるURL/表示テキスト切替、
-    ドラッグ選択コピーおよび水平スクロール動作を確認するデモUIを構築します。
+    ドラッグ選択コピー、水平スクロール動作、および refresh_theme() によるテーマ連動を確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    2.3.0.0
+    5.9.0.0
 """
 
 from collections.abc import Callable
@@ -132,6 +132,29 @@ def _on_clear_link_click(
     log_callback("FwsHyperlink", "set_link('') によりリンクをクリアしました")
 
 
+def _on_refresh_theme_click(
+    fws_hyperlink_obj: fws_gui_wgt_hyperlink.FwsHyperlink,
+    lbl_status: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        現在カラーモードに合わせてハイパーリンクのテーマ配色を再適用します。
+    Description:
+        fws_hyperlink_obj.refresh_theme() を呼び出し、枠線色・リンク文字色の再同期結果を
+        ステータスラベルおよびログへ出力します。
+    Args:
+        fws_hyperlink_obj: fws_gui_wgt_hyperlink.FwsHyperlink - 対象ハイパーリンクウィジェット。
+        lbl_status: ttk.Label - 状態表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    fws_hyperlink_obj.refresh_theme()
+    lbl_status.configure(text="refresh_theme() を実行し現在テーマの配色を再適用しました")
+    log_callback("FwsHyperlink", "refresh_theme() 実行完了")
+
+
 def build_demo(
     parent: ttk.Frame,
     log_callback: Callable[[str, str], None],
@@ -147,6 +170,9 @@ def build_demo(
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
+    Example:
+        build_demo(frm_stage, log_callback)
+        # -> None (デモUIを指定フレーム内へ構築)
     """
     parent.columnconfigure(0, weight=1)
     parent.rowconfigure(0, weight=1)
@@ -241,4 +267,16 @@ def build_demo(
             log_callback,
         ),
     )
-    btn_clear.pack(side=tk.LEFT)
+    btn_clear.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_refresh_theme: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="テーマ再適用 (refresh_theme)",
+        command=partial(
+            _on_refresh_theme_click,
+            fws_hyperlink_obj,
+            lbl_status,
+            log_callback,
+        ),
+    )
+    btn_refresh_theme.pack(side=tk.LEFT)

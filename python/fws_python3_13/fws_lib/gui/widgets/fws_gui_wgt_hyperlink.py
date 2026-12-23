@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.5.0.1
+    5.9.0.0
 """
 #region imports
 from collections.abc import Callable
@@ -158,6 +158,32 @@ class FwsHyperlink(ttk.Frame):
             cursor_name = ""
         self._txt_link.configure(state="disabled", cursor=cursor_name)
         self._txt_link.xview_moveto(0.0)
+
+    def refresh_theme(self) -> None:
+        """
+        Summary:
+            現在のカラーモードに応じてハイパーリンクの枠線色およびリンク文字色を同期します。
+        Description:
+            fws_gui_util_style.is_dark_mode() に従い、内部テキストウィジェットの
+            ハイライト境界線色および hyperlink タグの前景色・下線設定を更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_hyperlink_obj.refresh_theme()
+            # -> None（現在テーマに応じた枠線色・リンク色へ更新）
+        """
+        palette: dict[str, str] = (
+            fws_gui_util_style.DARK_PALETTE
+            if fws_gui_util_style.is_dark_mode()
+            else fws_gui_util_style.LIGHT_PALETTE
+        )
+        self._txt_link.configure(
+            highlightbackground=palette["border"],
+            highlightcolor=palette["accent_bg"],
+        )
+        self._txt_link.tag_configure("hyperlink", foreground=palette["link_fg"], underline=True)
     #endregion
 
     #region Private Methods

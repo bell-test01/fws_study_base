@@ -9,7 +9,7 @@ ScreenName:
 Attachment:
     なし
 Version:
-    0.8.2.0
+    0.10.0.0
 """
 #region imports
 from pathlib import Path
@@ -384,7 +384,7 @@ class FwsEventManualSheet:
         Summary:
             現在編集中の手順書を検証・保存し、表示および一覧を最新化します。
         Description:
-            タイトル・セルデータ・メモ・ワークフロー情報を取得して業務ロジックで保存し、
+            タイトル・セルデータ・列幅マップ・罫線マップ・メモ・ワークフロー情報を取得して業務ロジックで保存し、
             バリデーションエラー時は警告ダイアログを表示します。
         Args:
             なし
@@ -393,6 +393,8 @@ class FwsEventManualSheet:
         """
         title: str = self._fws_view_manual_sheet_obj.get_title()
         cells: dict[str, str] = self._fws_view_manual_sheet_obj.get_cells()
+        col_widths: dict[int, int] = self._fws_view_manual_sheet_obj.get_col_widths()
+        borders: dict[str, str] = self._fws_view_manual_sheet_obj.get_borders()
         memo: str = self._fws_view_manual_sheet_obj.get_memo()
         workflow: dict[str, Any] | None = self._fws_view_manual_sheet_obj.get_workflow()
         # 業務バリデーション違反（ValueError）は警告ダイアログとして扱い、想定外例外のみ上位ラッパーで捕捉する
@@ -403,6 +405,8 @@ class FwsEventManualSheet:
                 self._current_sheet_type,
                 self._current_source_manual_id,
                 cells,
+                col_widths,
+                borders,
                 memo,
                 workflow,
             )
@@ -464,6 +468,8 @@ class FwsEventManualSheet:
         self._fws_view_manual_sheet_obj.load_sheet(
             str(record["title"]),
             dict(record["cells"]),
+            dict(record["col_widths"]),
+            dict(record["borders"]),
             str(record["memo"]),
             workflow,
             clear_history,
@@ -483,7 +489,7 @@ class FwsEventManualSheet:
         self._current_manual_id = ""
         self._current_sheet_type = fws_const_manual_sheet.SHEET_TYPE_TEMPLATE
         self._current_source_manual_id = ""
-        self._fws_view_manual_sheet_obj.load_sheet("", {}, "", None, True)
+        self._fws_view_manual_sheet_obj.load_sheet("", {}, {}, {}, "", None, True)
         self._fws_view_manual_sheet_obj.set_manual_lists(
             self._template_list,
             self._execution_list,

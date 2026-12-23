@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    0.8.1.0
+    0.10.0.0
 """
 #region imports
 import tkinter as tk
@@ -347,6 +347,8 @@ class FwsViewManualSheet(tk.Tk):
         self,
         title: str,
         cells: dict[str, str],
+        col_widths: dict[int, int],
+        borders: dict[str, str],
         memo: str,
         workflow: dict[str, Any] | None,
         clear_history: bool,
@@ -355,18 +357,20 @@ class FwsViewManualSheet(tk.Tk):
         Summary:
             手順書の内容をヘッダ・方眼紙グリッド・ワークフローキャンバス・メモ欄へ読み込みます。
         Description:
-            タイトルとメモ本文を更新し、セルデータと保存済みワークフロー情報を
+            タイトルとメモ本文を更新し、セルデータ・列幅マップ・罫線マップ・保存済みワークフロー情報を
             各コンポーネントへ反映します。履歴クリア時はメモの Undo 履歴と強調表示もリセットします。
         Args:
             title: str - 手順書タイトル。
             cells: dict[str, str] - セル座標キーと値の辞書。
+            col_widths: dict[int, int] - 既定幅から変更された列インデックスと列幅（ピクセル）の辞書。
+            borders: dict[str, str] - セル座標キー（R{row}C{col}）と罫線辺コード（trbl）の辞書。
             memo: str - 手順書メモ本文。
             workflow: dict[str, Any] | None - 保存済みワークフロー情報（未保存時は None）。
-            clear_history: bool - Undo/Redo履歴・選択状態・行列数・列幅をリセットする場合は True。
+            clear_history: bool - Undo/Redo履歴・選択状態・行列数・スクロール位置をリセットする場合は True。
         Returns:
             None - 戻り値なし。
         Example:
-            fws_view_manual_sheet_obj.load_sheet("手順書A", {"R0C0": "開始"}, "メモ", None, True)
+            fws_view_manual_sheet_obj.load_sheet("手順書A", {"R0C0": "開始"}, {0: 200}, {"R0C0": "trbl"}, "メモ", None, True)
             # -> ヘッダ・メモ・グリッド・ワークフローが更新される
         """
         self.ent_title.delete(0, tk.END)
@@ -379,7 +383,12 @@ class FwsViewManualSheet(tk.Tk):
         if clear_history:
             self.txt_memo.edit_reset()
 
-        self._fws_view_component_manual_sheet_grid_obj.set_cells(cells, clear_history)
+        self._fws_view_component_manual_sheet_grid_obj.set_cells(
+            cells,
+            col_widths,
+            borders,
+            clear_history,
+        )
         self._sync_workflow_from_cells(
             cells,
             saved_workflow=workflow,
@@ -438,6 +447,38 @@ class FwsViewManualSheet(tk.Tk):
             # -> {"R0C0": "開始"}
         """
         return self._fws_view_component_manual_sheet_grid_obj.get_cells()
+
+    def get_col_widths(self) -> dict[int, int]:
+        """
+        Summary:
+            方眼紙グリッドコンポーネントから既定幅と異なる列幅の疎マップコピーを取得します。
+        Description:
+            コンポーネントの get_col_widths() へ委譲し、現在の列幅辞書コピーを返却します。
+        Args:
+            なし
+        Returns:
+            dict[int, int] - 列インデックスと列幅（ピクセル）の辞書。
+        Example:
+            col_widths = fws_view_manual_sheet_obj.get_col_widths()
+            # -> {0: 200, 2: 80}
+        """
+        return self._fws_view_component_manual_sheet_grid_obj.get_col_widths()
+
+    def get_borders(self) -> dict[str, str]:
+        """
+        Summary:
+            方眼紙グリッドコンポーネントから現在設定されているセル罫線の疎マップコピーを取得します。
+        Description:
+            コンポーネントの get_borders() へ委譲し、現在の罫線辞書コピーを返却します。
+        Args:
+            なし
+        Returns:
+            dict[str, str] - セル座標キー（R{row}C{col}）と罫線辺コード（trbl）の辞書。
+        Example:
+            borders = fws_view_manual_sheet_obj.get_borders()
+            # -> {"R0C0": "trbl", "R0C1": "b"}
+        """
+        return self._fws_view_component_manual_sheet_grid_obj.get_borders()
 
     def get_memo(self) -> str:
         """

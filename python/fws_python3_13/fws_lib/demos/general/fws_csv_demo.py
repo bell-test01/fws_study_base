@@ -3,11 +3,12 @@ Summary:
     fws_csv 単体動作確認デモモジュール。
 Description:
     一時ディレクトリ配下の CSV/TSV ファイルに対して write_csv_dicts / read_csv_dicts を実行し、
-    日本語・カンマ・改行を含むデータの可逆往復、UTF-8 BOM 有無、および空行非混入を確認するデモUIを構築します。
+    日本語・カンマ・改行を含むデータの可逆往復、UTF-8 BOM 有無、空行非混入、および
+    アトミック保存（.tmp 非残存・失敗時既存ファイル非破壊）を確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    2.7.0.0
+    5.9.0.0
 """
 
 #region imports
@@ -135,7 +136,20 @@ def build_demo(
             _on_read_confirm_click, var_format, lbl_status, txt_preview, log_callback
         ),
     )
-    btn_read.pack(side=tk.LEFT)
+    btn_read.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_atomic_error: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="失敗時非破壊確認 (cp932)",
+        command=partial(
+            _on_atomic_error_check_click,
+            var_format,
+            lbl_status,
+            txt_preview,
+            log_callback,
+        ),
+    )
+    btn_atomic_error.pack(side=tk.LEFT)
 #endregion
 
 
@@ -227,16 +241,21 @@ def _on_write_sample_click(
     # newline="" 欠落時に生じる余分な空行（\r\r\n または連続 \r\n\r\n）が混入していないか検証する
     has_extra_blank_lines: bool = (b"\r\r\n" in raw_bytes) or (b"\r\n\r\n" in raw_bytes)
     raw_text: str = raw_bytes.decode("utf-8-sig")
+    remaining_tmps: list[Path] = list(
+        target_path.parent.glob(f".{target_path.stem}_*.tmp")
+    )
 
     _update_text_preview(txt_preview, raw_text)
     status_text: str = (
         f"書き出し完了: {target_path.name} / BOM={'あり' if has_bom else 'なし'} / "
-        f"空行混入={'あり' if has_extra_blank_lines else 'なし'}"
+        f"空行混入={'あり' if has_extra_blank_lines else 'なし'} / "
+        f".tmp 残存数={len(remaining_tmps)} 件"
     )
     lbl_status.configure(text=status_text)
     log_callback(
         "fws_csv",
-        f"write_csv_dicts() 完了: {target_path} (BOM={has_bom}, 空行混入={has_extra_blank_lines})",
+        f"write_csv_dicts() 完了: {target_path} (BOM={has_bom}, 空行混入={has_extra_blank_lines}, "
+        f".tmp 残存数={len(remaining_tmps)} 件)",
     )
 
 
@@ -284,4 +303,67 @@ def _on_read_confirm_click(
         "fws_csv",
         f"read_csv_dicts() 完了: {target_path.name} -> {len(rows)} 件復元",
     )
+
+
+def _on_atomic_error_check_click(
+    var_format: tk.StringVar,
+    lbl_status: ttk.Label,
+    txt_preview: tk.Text,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        エンコードエラー発生時に既存ファイルが破壊されず .tmp が残存しないことを検証します。
+    Description:
+        対象ファイルが未作成の場合は先にサンプル行を書き出し、書き込み前バイト列を記録します。
+        続いて cp932 非対応文字を含む行を書き込み、送出される UnicodeEncodeError を捕捉した上で、
+        既存ファイル内容の一致および一時ファイル（.tmp）残存数を表示・記録します。
+    Args:
+        var_format: tk.StringVar - 形式選択変数。
+        lbl_status: ttk.Label - 検証結果ステータスラベル。
+        txt_preview: tk.Text - 検証詳細表示用テキストウィジェット。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    target_path, delimiter = _resolve_target_spec(var_format)
+    if not target_path.exists():
+        fws_csv.write_csv_dicts(target_path, _SAMPLE_ROWS, delimiter=delimiter)
+
+    before_bytes: bytes = target_path.read_bytes()
+    try:
+        fws_csv.write_csv_dicts(
+            target_path,
+            [{"id": "err", "name": "😀", "note": "cp932不可"}],
+            encoding="cp932",
+            delimiter=delimiter,
+        )
+    except UnicodeEncodeError as err:
+        after_bytes: bytes = target_path.read_bytes()
+        is_preserved: bool = before_bytes == after_bytes
+        remaining_tmps: list[Path] = list(
+            target_path.parent.glob(f".{target_path.stem}_*.tmp")
+        )
+        preserved_label: str = "保護OK（一致）" if is_preserved else "破損（不一致）"
+        status_text: str = (
+            f"失敗時検証完了: 例外={type(err).__name__} / "
+            f"既存内容={preserved_label} / .tmp 残存数={len(remaining_tmps)} 件"
+        )
+        preview_text: str = (
+            f"対象ファイル: {target_path}\n"
+            f"捕捉例外: {type(err).__name__}: {err}\n"
+            f"既存内容保護: {preserved_label}\n"
+            f".tmp 残存数: {len(remaining_tmps)} 件\n"
+            f"\n--- 既存ファイル内容 ---\n"
+            f"{after_bytes.decode('utf-8-sig')}"
+        )
+        _update_text_preview(txt_preview, preview_text)
+        lbl_status.configure(text=status_text)
+        log_callback("fws_csv", f"失敗時非破壊確認: {status_text}")
+        return
+
+    status_text = f"失敗時検証異常: UnicodeEncodeError が発生しませんでした ({target_path.name})"
+    _update_text_preview(txt_preview, status_text)
+    lbl_status.configure(text=status_text)
+    log_callback("fws_csv", status_text)
 #endregion

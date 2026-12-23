@@ -3,11 +3,12 @@ Summary:
     Tkinter の汎用ユーティリティモジュール。
 Description:
     ウィンドウジオメトリの保存・復元、スクロールバー付き Treeview 構築、
+    クリップボード安全読み書きヘルパー、
     および連続イベントを遅延集約実行する FwsDebouncer を提供します。
 Attachment:
     なし
 Version:
-    2.5.0.1
+    5.5.0.0
 """
 #region imports
 from collections.abc import Callable
@@ -82,6 +83,53 @@ def create_scrollable_treeview(
     tree.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
 
     return tree, vsb, hsb
+
+
+def copy_to_clipboard(widget: tk.Misc, text: str) -> None:
+    """
+    Summary:
+        指定された文字列をクリップボードへ安全にコピーします。
+    Description:
+        対象ウィジェットのトップレベルウィンドウを経由してクリップボードをクリア・追記し、
+        update() で即時反映します。
+        top.update() は保留中のイベントを同期処理するため、イベントハンドラ内からの呼び出し時は再入に留意してください。
+    Args:
+        widget: tk.Misc - クリップボード操作の基準となる Tkinter ウィジェット。
+        text: str - クリップボードへコピーする文字列。
+    Returns:
+        None - 戻り値なし。
+    Example:
+        copy_to_clipboard(frame, "コピー対象テキスト")
+        # -> None（クリップボードへ文字列を格納）
+    """
+    top: tk.Misc = widget.winfo_toplevel()
+    top.clipboard_clear()
+    top.clipboard_append(text)
+    # クリップボード変更をイベントループ上で即時反映する（全イベント処理による再入に注意）
+    top.update()
+
+
+def get_clipboard_text(widget: tk.Misc, default: str = "") -> str:
+    """
+    Summary:
+        クリップボードから文字列を安全に取得します。
+    Description:
+        対象ウィジェットのトップレベルウィンドウを経由してクリップボード文字列を取得します。
+        クリップボードが空または文字列以外で tk.TclError が発生した場合は default を返却します。
+    Args:
+        widget: tk.Misc - クリップボード操作の基準となる Tkinter ウィジェット。
+        default: str - 取得失敗時に返す既定文字列。既定値は空文字。
+    Returns:
+        str - 取得したクリップボード文字列。取得不可時は default。
+    Example:
+        text = get_clipboard_text(frame, default="")
+        print(text)
+        # -> コピー対象テキスト
+    """
+    try:
+        return str(widget.winfo_toplevel().clipboard_get())
+    except tk.TclError:
+        return default
 #endregion
 
 

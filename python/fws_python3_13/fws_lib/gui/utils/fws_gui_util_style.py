@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.5.0.1
+    5.9.0.0
 """
 
 import tkinter as tk
@@ -147,6 +147,8 @@ def apply_widget_theme(widget: tk.Misc) -> None:
         現在のカラーモードに応じたパレットを使用し、ttk.Widget 以外の tk 系ウィジェット
         （Tk, Toplevel, Canvas, Listbox, Text, Menu）および ttk.Treeview のストライプタグへ
         再帰的に背景色・前景色・選択色等を設定します。
+        また、refresh_theme() メソッドを持つウィジェットについては子孫走査後に自動実行して
+        独自配色・タグを再適用します。
     Args:
         widget: tk.Misc - 配色適用対象のルートまたは親ウィジェット。
     Returns:
@@ -166,6 +168,7 @@ def _apply_widget_theme_recursive(widget: tk.Misc, palette: dict[str, str]) -> N
     Description:
         ttk.Widget 以外の Tk, Toplevel, Canvas, Listbox, Text, Menu に対して現在パレットの配色を適用し、
         ttk.Treeview には even / odd ストライプ行タグを適用して子ウィジェットへ再帰展開します。
+        さらに、refresh_theme() メソッドを持つウィジェットは子孫走査後に自動実行して独自配色・タグを更新します。
     Args:
         widget: tk.Misc - 処理対象ウィジェット。
         palette: dict[str, str] - 適用するカラーパレット。
@@ -197,13 +200,6 @@ def _apply_widget_theme_recursive(widget: tk.Misc, palette: dict[str, str]) -> N
                 selectbackground=palette["select_bg"],
                 selectforeground=palette["select_fg"],
             )
-            # ハイパーリンクタグを持つテキストウィジェットは境界線とリンク色も同期
-            if "hyperlink" in widget.tag_names():
-                widget.configure(
-                    highlightbackground=palette["border"],
-                    highlightcolor=palette["accent_bg"],
-                )
-                widget.tag_configure("hyperlink", foreground=palette["link_fg"], underline=True)
         elif isinstance(widget, tk.Menu):
             widget.configure(
                 background=palette["panel_bg"],
@@ -218,6 +214,11 @@ def _apply_widget_theme_recursive(widget: tk.Misc, palette: dict[str, str]) -> N
 
     for child in widget.winfo_children():
         _apply_widget_theme_recursive(child, palette)
+
+    # FwsStatusBar / FwsWindowControlBar / FwsTextDiff / FwsTreeviewHierarchyEditable / FwsHyperlink 等の独自テーマ更新メソッドを子孫適用後に自動連動させる
+    refresh_theme_func: Any = getattr(widget, "refresh_theme", None)
+    if callable(refresh_theme_func):
+        refresh_theme_func()
 
 
 def _configure_ttk_styles(style: ttk.Style, palette: dict[str, str]) -> None:

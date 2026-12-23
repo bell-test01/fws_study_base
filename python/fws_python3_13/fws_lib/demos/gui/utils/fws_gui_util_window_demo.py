@@ -10,7 +10,7 @@ Description:
 Attachment:
     なし
 Version:
-    5.2.0.0
+    5.6.0.0
 """
 
 #region imports
@@ -60,7 +60,7 @@ def build_demo(
     lbl_guide.grid(row=0, column=0, pady=(0, 8), sticky=tk.W)
 
     lbl_status: ttk.Label = ttk.Label(frm_root, text="テストウィンドウ状態: 未起動")
-    lbl_status.grid(row=4, column=0, pady=(8, 0), sticky=tk.W)
+    lbl_status.grid(row=5, column=0, pady=(8, 0), sticky=tk.W)
 
     window_state: dict[str, Any] = {"win_test": None}
     var_topmost: tk.BooleanVar = tk.BooleanVar(value=False)
@@ -169,6 +169,16 @@ def build_demo(
         command=partial(_on_restore_normal_click, window_state, log_callback),
     )
     btn_restore_normal.pack(side=tk.LEFT)
+
+    frm_row4: ttk.Frame = ttk.Frame(frm_root)
+    frm_row4.grid(row=4, column=0, pady=(6, 0), sticky=tk.W)
+
+    btn_center_clamp: ttk.Button = ttk.Button(
+        frm_row4,
+        text="負座標クランプ確認 (center_window)",
+        command=partial(_on_center_clamp_click, window_state, log_callback),
+    )
+    btn_center_clamp.pack(side=tk.LEFT)
 #endregion
 
 
@@ -334,6 +344,38 @@ def _on_center_screen_click(
         return
     fws_gui_util_window.center_window(win_test, 420, 260)
     log_callback("fws_gui_util_window", "center_window(win_test, 420, 260) 実行")
+
+
+def _on_center_clamp_click(
+    window_state: dict[str, Any],
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        画面解像度超過サイズで center_window() を実行し、負座標クランプを確認します。
+    Description:
+        起動中のテストウィンドウに対し画面幅+200・画面高+200で center_window() を適用し、
+        update_idletasks() 後のジオメトリ（+0+0）をログ出力した上で直後に 420x260 へ戻します。
+    Args:
+        window_state: dict[str, Any] - テストウィンドウ参照を保持する状態辞書。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    win_test: tk.Toplevel | None = _get_active_test_window(window_state, log_callback)
+    if win_test is None:
+        return
+    screen_w: int = win_test.winfo_screenwidth()
+    screen_h: int = win_test.winfo_screenheight()
+    fws_gui_util_window.center_window(win_test, screen_w + 200, screen_h + 200)
+    win_test.update_idletasks()
+    clamped_geometry: str = win_test.geometry()
+    # 操作性維持のためクランプ結果取得後に通常検証サイズの中央配置へ戻す
+    fws_gui_util_window.center_window(win_test, 420, 260)
+    log_callback(
+        "fws_gui_util_window",
+        f"負座標クランプ確認 ({screen_w + 200}x{screen_h + 200}) -> geometry={clamped_geometry}（直後に 420x260 へ復元）",
+    )
 
 
 def _on_setup_child_click(

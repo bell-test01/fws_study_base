@@ -4,11 +4,12 @@ Summary:
 Description:
     is_dark_mode / get_text_colors / get_treeview_stripe_colors / get_status_fg_color の
     参照確認およびボタン押下による apply_widget_theme / apply_color_mode / apply_theme の
-    動作を確認するデモUIを構築します（初期構築時はグローバルテーマを変更しません）。
+    動作に加え、FwsStatusBar の refresh_theme() 自動連動を確認するデモUIを構築します
+    （初期構築時はグローバルテーマを変更しません）。
 Attachment:
     なし
 Version:
-    2.3.0.0
+    5.9.0.0
 """
 
 from collections.abc import Callable
@@ -17,6 +18,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.widgets import fws_gui_wgt_status_bar
 
 
 def _build_palette_summary() -> str:
@@ -132,6 +134,9 @@ def build_demo(
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
+    Example:
+        build_demo(frm_stage, log_callback)
+        # -> None (デモUIを指定フレーム内へ構築)
     """
     parent.columnconfigure(0, weight=1)
     parent.rowconfigure(0, weight=1)
@@ -180,6 +185,15 @@ def build_demo(
     trv_sample.insert("", tk.END, values=("Row 1", "odd タグ行"), tags=("odd",))
     trv_sample.insert("", tk.END, values=("Row 2", "even タグ行"), tags=("even",))
     trv_sample.grid(row=0, column=1, sticky=tk.NSEW)
+
+    fws_status_bar_obj: fws_gui_wgt_status_bar.FwsStatusBar = (
+        fws_gui_wgt_status_bar.FwsStatusBar(
+            frm_preview,
+            initial_text="FwsStatusBar (WARNING): apply_color_mode / apply_widget_theme 実行で自動連動",
+            initial_level=fws_gui_wgt_status_bar.FwsStatusLevelEnum.WARNING,
+        )
+    )
+    fws_status_bar_obj.grid(row=1, column=0, columnspan=2, pady=(6, 0), sticky=tk.EW)
 
     btn_inspect: ttk.Button = ttk.Button(
         frm_toolbar,

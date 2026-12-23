@@ -4,6 +4,7 @@ demos/constant/fws_const_lib_demo.py
 demos/general/fws_app_paths_demo.py
 demos/general/fws_common_master_demo.py
 demos/general/fws_csv_demo.py
+demos/general/fws_exception_core_demo.py
 demos/general/fws_exception_demo.py
 demos/general/fws_file_demo.py
 demos/general/fws_json_demo.py
@@ -13,6 +14,7 @@ demos/general/fws_sqlite_demo.py
 demos/general/fws_string_demo.py
 demos/gui/utils/fws_gui_util_dialog_demo.py
 demos/gui/utils/fws_gui_util_event_exception_demo.py
+demos/gui/utils/fws_gui_util_exception_handler_demo.py
 demos/gui/utils/fws_gui_util_style_demo.py
 demos/gui/utils/fws_gui_util_tkinter_demo.py
 demos/gui/utils/fws_gui_util_tooltip_demo.py
@@ -34,6 +36,7 @@ general/fws_app_paths.py
 general/fws_common_master.py
 general/fws_csv.py
 general/fws_exception.py
+general/fws_exception_core.py
 general/fws_file.py
 general/fws_json.py
 general/fws_log.py
@@ -45,6 +48,7 @@ gui/_internal/fws_gui_internal_geometry.py
 gui/_internal/fws_gui_internal_scroll.py
 gui/utils/fws_gui_util_dialog.py
 gui/utils/fws_gui_util_event_exception.py
+gui/utils/fws_gui_util_exception_handler.py
 gui/utils/fws_gui_util_style.py
 gui/utils/fws_gui_util_tkinter.py
 gui/utils/fws_gui_util_tooltip.py

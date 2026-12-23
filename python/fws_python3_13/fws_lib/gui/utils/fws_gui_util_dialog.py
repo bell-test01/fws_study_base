@@ -6,8 +6,9 @@ Description:
 Attachment:
     なし
 Version:
-    5.4.0.0
+    5.8.0.0
 """
+#region Imports
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
@@ -17,19 +18,21 @@ import tkinter.simpledialog as simpledialog
 from typing import Any
 
 from fws_lib.gui.utils import fws_gui_util_style
+#endregion
 
 
+#region Private Functions
 def _get_icon_image(dialog_type: str) -> tk.PhotoImage | None:
     """
     Summary:
         ダイアログ種別に応じたアイコン画像を読み込んで返します。
     Description:
         dialog_type に対応するアイコン画像（tk.PhotoImage）を読み込んで返します。
-        ファイルが存在しない場合や画像の読み込みに失敗した場合は None を返します。
+        ファイルが存在しない場合は None を返します。
     Args:
         dialog_type: str - ダイアログ種別（"info", "error", "warning", "question", "yes_no", "ok_cancel" 等）。
     Returns:
-        tk.PhotoImage | None - アイコン画像オブジェクト。取得できない場合は None。
+        tk.PhotoImage | None - アイコン画像オブジェクト。ファイルが存在しない場合は None。
     """
     icons_dir: Path = Path(__file__).resolve().parent / "icons"
     icon_map: dict[str, str] = {
@@ -44,13 +47,67 @@ def _get_icon_image(dialog_type: str) -> tk.PhotoImage | None:
     icon_path: Path = icons_dir / icon_filename
 
     if icon_path.exists():
-        try:
-            return tk.PhotoImage(file=str(icon_path))
-        except Exception:
-            return None
+        return tk.PhotoImage(file=str(icon_path))
     return None
 
 
+def _setup_modal_parent(dialog: tk.Toplevel, parent: tk.Misc) -> None:
+    """
+    Summary:
+        ダイアログを親トップレベルウィンドウへ従属させてモーダル化し、表示属性を継承します。
+    Description:
+        parent が子ウィジェットであっても winfo_toplevel() で親トップレベルウィンドウを解決し、
+        transient / grab_set によるモーダル設定と -topmost / -alpha 属性の継承を行います。
+    Args:
+        dialog: tk.Toplevel - 設定対象のダイアログウィンドウ。
+        parent: tk.Misc - 親ウィンドウまたは親ウィジェット。
+    Returns:
+        None - 戻り値なし。
+    """
+    # 子ウィジェット渡し時の TclError を防ぐため親トップレベルウィンドウへ解決してから従属・モーダル化する
+    top_parent: tk.Misc = parent.winfo_toplevel()
+    dialog.transient(top_parent)
+    dialog.grab_set()
+
+    # 親トップレベルの最前面固定(-topmost)と透過度(-alpha)を継承し、操作性と表示一貫性を保つ
+    try:
+        if bool(top_parent.attributes("-topmost")):
+            dialog.attributes("-topmost", True)
+        dialog.attributes("-alpha", float(top_parent.attributes("-alpha")))
+    except tk.TclError:
+        pass
+
+
+def _center_dialog_on_parent(dialog: tk.Toplevel, parent: tk.Misc) -> None:
+    """
+    Summary:
+        ダイアログの実測サイズを確定した上で親ウィジェット中央へ配置します。
+    Description:
+        update_idletasks() でレイアウトを確定してから中央座標を算出し、
+        負座標にならないよう 0 以上へクランプして geometry() を適用します。
+    Args:
+        dialog: tk.Toplevel - 配置対象のダイアログウィンドウ。
+        parent: tk.Misc - 基準となる親ウィンドウまたは親ウィジェット。
+    Returns:
+        None - 戻り値なし。
+    """
+    dialog.update_idletasks()
+
+    w: int = dialog.winfo_width()
+    h: int = dialog.winfo_height()
+    px: int = parent.winfo_rootx()
+    py: int = parent.winfo_rooty()
+    pw: int = parent.winfo_width()
+    ph: int = parent.winfo_height()
+
+    # 親ウィンドウが画面端付近にある場合の負座標による画面外見切れを防ぐため 0 以上へクランプする
+    x: int = max(0, px + (pw - w) // 2)
+    y: int = max(0, py + (ph - h) // 2)
+    dialog.geometry(f"+{x}+{y}")
+#endregion
+
+
+#region Classes
 class FwsCustomDialog(tk.Toplevel):
     """
     Summary:
@@ -65,7 +122,7 @@ class FwsCustomDialog(tk.Toplevel):
     """
 
     #region Constructor
-    def __init__(self, parent: tk.Widget, title: str, message: str, dialog_type: str = "info") -> None:
+    def __init__(self, parent: tk.Misc, title: str, message: str, dialog_type: str = "info") -> None:
         """
         Summary:
             カスタムダイアログの初期化を行います。
@@ -73,7 +130,7 @@ class FwsCustomDialog(tk.Toplevel):
             親ウィンドウの最前面・透過度属性を継承して親ウィンドウ中央にモーダルダイアログを構築・表示し、
             ユーザーの応答を待ち受けます。
         Args:
-            parent: tk.Widget - 親ウィンドウ。
+            parent: tk.Misc - 親ウィンドウまたは親ウィジェット。
             title: str - ダイアログのタイトル。
             message: str - 表示するメッセージ。
             dialog_type: str - ダイアログ種別（"info", "error", "warning", "question", "yes_no", "ok_cancel" 等）。デフォルトは "info"。
@@ -85,21 +142,11 @@ class FwsCustomDialog(tk.Toplevel):
         """
         super().__init__(parent)
         self.title(title)
+        self.resizable(False, False)
         self.result: bool = False
         """bool - ダイアログの押下結果（はい/OKならTrue、いいえ/キャンセルならFalse）"""
 
-        # 親ウィンドウへ従属させ、モーダル状態（操作ロック）にする
-        self.transient(parent)
-        self.grab_set()
-
-        # 親トップレベルの最前面固定(-topmost)と透過度(-alpha)を継承し、操作性と表示一貫性を保つ
-        try:
-            top_parent: tk.Misc = parent.winfo_toplevel()
-            if bool(top_parent.attributes("-topmost")):
-                self.attributes("-topmost", True)
-            self.attributes("-alpha", float(top_parent.attributes("-alpha")))
-        except tk.TclError:
-            pass
+        _setup_modal_parent(self, parent)
 
         # UI構築
         frm: ttk.Frame = ttk.Frame(self, padding=20)
@@ -141,18 +188,7 @@ class FwsCustomDialog(tk.Toplevel):
 
         # テーマ適用後にレイアウトを確定させてから実測サイズを取得し、親ウィンドウ中央へ配置
         fws_gui_util_style.apply_widget_theme(self)
-        self.update_idletasks()
-
-        w: int = self.winfo_width()
-        h: int = self.winfo_height()
-        px: int = parent.winfo_rootx()
-        py: int = parent.winfo_rooty()
-        pw: int = parent.winfo_width()
-        ph: int = parent.winfo_height()
-
-        x: int = px + (pw - w) // 2
-        y: int = py + (ph - h) // 2
-        self.geometry(f"+{x}+{y}")
+        _center_dialog_on_parent(self, parent)
 
         # Enter=肯定 / Escape・×ボタン=否定 へバインドし、初期フォーカスを与えてキーボード操作を即時有効化
         self.bind("<Return>", self._on_yes)
@@ -249,18 +285,7 @@ class FwsInputDialog(tk.Toplevel):
         self._var_input: tk.StringVar = tk.StringVar(value=initial_value)
         """tk.StringVar - 入力欄バインド用文字列変数"""
 
-        # 親トップレベルへ従属させ、モーダル状態（操作ロック）にする
-        top_parent: tk.Misc = parent.winfo_toplevel()
-        self.transient(top_parent)
-        self.grab_set()
-
-        # 親トップレベルの最前面固定(-topmost)と透過度(-alpha)を継承し、表示一貫性を保つ
-        try:
-            if bool(top_parent.attributes("-topmost")):
-                self.attributes("-topmost", True)
-            self.attributes("-alpha", float(top_parent.attributes("-alpha")))
-        except tk.TclError:
-            pass
+        _setup_modal_parent(self, parent)
 
         frm: ttk.Frame = ttk.Frame(self, padding=16)
         frm.pack(fill=tk.BOTH, expand=True)
@@ -287,18 +312,7 @@ class FwsInputDialog(tk.Toplevel):
         # テーマ適用後にエラー文字色を設定し、実測サイズを確定してから親中央へ配置
         fws_gui_util_style.apply_widget_theme(self)
         self._lbl_error.configure(foreground=fws_gui_util_style.get_status_fg_color(is_error=True))
-        self.update_idletasks()
-
-        w: int = self.winfo_width()
-        h: int = self.winfo_height()
-        px: int = parent.winfo_rootx()
-        py: int = parent.winfo_rooty()
-        pw: int = parent.winfo_width()
-        ph: int = parent.winfo_height()
-
-        x: int = max(0, px + (pw - w) // 2)
-        y: int = max(0, py + (ph - h) // 2)
-        self.geometry(f"+{x}+{y}")
+        _center_dialog_on_parent(self, parent)
 
         # Enter=確定 / Escape・×ボタン=キャンセル へバインドし、初期値を全選択状態で即入力可能にする
         self.bind("<Return>", self._on_ok)
@@ -345,8 +359,10 @@ class FwsInputDialog(tk.Toplevel):
         self.result = None
         self.destroy()
     #endregion
+#endregion
 
 
+#region Public Functions
 def ask_string(
     title: str,
     message: str,
@@ -368,7 +384,7 @@ def ask_string(
         initial_value: str - 入力欄の初期値。既定値は空文字。
         allow_empty: bool - 空文字（トリム後）の確定を許可する場合は True。既定値は True。
         empty_message: str - allow_empty=False かつ未入力時に表示する警告メッセージ。
-        parent: tk.Misc | None - 親ウィンドウ。指定すると中央にカスタムダイアログを表示します。
+        parent: tk.Misc | None - 親ウィンドウまたは親ウィジェット。指定すると中央にカスタムダイアログを表示します。
     Returns:
         str | None - 確定時はトリム済み文字列、キャンセル時は None。
     Example:
@@ -402,7 +418,7 @@ def ask_string(
         return trimmed_value
 
 
-def show_info(title: str, message: str, parent: tk.Widget | None = None) -> None:
+def show_info(title: str, message: str, parent: tk.Misc | None = None) -> None:
     """
     Summary:
         情報ダイアログを表示します。
@@ -411,7 +427,7 @@ def show_info(title: str, message: str, parent: tk.Widget | None = None) -> None
     Args:
         title: str - ダイアログのタイトル。
         message: str - 表示するメッセージ。
-        parent: tk.Widget | None - 親ウィンドウ。指定すると中央に表示されます。
+        parent: tk.Misc | None - 親ウィンドウまたは親ウィジェット。指定すると中央に表示されます。
     Returns:
         None - 戻り値なし。
     Example:
@@ -419,13 +435,13 @@ def show_info(title: str, message: str, parent: tk.Widget | None = None) -> None
         # -> None（情報ダイアログを表示）
     """
     # parent 指定時は親ウィンドウ中央に揃えるためカスタムダイアログを使用（未指定時はOS標準messagebox）
-    if parent:
+    if parent is not None:
         FwsCustomDialog(parent, title, message, "info")
     else:
         messagebox.showinfo(title, message)
 
 
-def show_error(title: str, message: str, parent: tk.Widget | None = None) -> None:
+def show_error(title: str, message: str, parent: tk.Misc | None = None) -> None:
     """
     Summary:
         エラーダイアログを表示します。
@@ -434,20 +450,20 @@ def show_error(title: str, message: str, parent: tk.Widget | None = None) -> Non
     Args:
         title: str - ダイアログのタイトル。
         message: str - 表示するメッセージ。
-        parent: tk.Widget | None - 親ウィンドウ。指定すると中央に表示されます。
+        parent: tk.Misc | None - 親ウィンドウまたは親ウィジェット。指定すると中央に表示されます。
     Returns:
         None - 戻り値なし。
     Example:
         show_error("エラー", "ファイルの読み込みに失敗しました。", parent=root)
         # -> None（エラーダイアログを表示）
     """
-    if parent:
+    if parent is not None:
         FwsCustomDialog(parent, title, message, "error")
     else:
         messagebox.showerror(title, message)
 
 
-def show_warning(title: str, message: str, parent: tk.Widget | None = None) -> None:
+def show_warning(title: str, message: str, parent: tk.Misc | None = None) -> None:
     """
     Summary:
         警告ダイアログを表示します。
@@ -456,20 +472,20 @@ def show_warning(title: str, message: str, parent: tk.Widget | None = None) -> N
     Args:
         title: str - ダイアログのタイトル。
         message: str - 表示するメッセージ。
-        parent: tk.Widget | None - 親ウィンドウ。指定すると中央に表示されます。
+        parent: tk.Misc | None - 親ウィンドウまたは親ウィジェット。指定すると中央に表示されます。
     Returns:
         None - 戻り値なし。
     Example:
         show_warning("警告", "入力内容を確認してください。", parent=root)
         # -> None（警告ダイアログを表示）
     """
-    if parent:
+    if parent is not None:
         FwsCustomDialog(parent, title, message, "warning")
     else:
         messagebox.showwarning(title, message)
 
 
-def ask_yes_no(title: str, message: str, parent: tk.Widget | None = None) -> bool:
+def ask_yes_no(title: str, message: str, parent: tk.Misc | None = None) -> bool:
     """
     Summary:
         「はい/いいえ」を確認するダイアログを表示します。
@@ -478,7 +494,7 @@ def ask_yes_no(title: str, message: str, parent: tk.Widget | None = None) -> boo
     Args:
         title: str - ダイアログのタイトル。
         message: str - 表示するメッセージ。
-        parent: tk.Widget | None - 親ウィンドウ。指定すると中央に表示されます。
+        parent: tk.Misc | None - 親ウィンドウまたは親ウィジェット。指定すると中央に表示されます。
     Returns:
         bool - 「はい」を選択した場合は True、それ以外は False。
     Example:
@@ -486,14 +502,14 @@ def ask_yes_no(title: str, message: str, parent: tk.Widget | None = None) -> boo
         print(is_confirmed)
         # -> True
     """
-    if parent:
+    if parent is not None:
         fws_custom_dialog_obj: FwsCustomDialog = FwsCustomDialog(parent, title, message, "yes_no")
         return fws_custom_dialog_obj.result
     else:
         return messagebox.askyesno(title, message)
 
 
-def ask_open_file(title: str, filetypes: tuple[tuple[str, str], ...], initialdir: str | None = None, parent: tk.Widget | None = None) -> str:
+def ask_open_file(title: str, filetypes: tuple[tuple[str, str], ...], initialdir: str | None = None, parent: tk.Misc | None = None) -> str:
     """
     Summary:
         ファイルを開くダイアログを表示します。
@@ -503,7 +519,7 @@ def ask_open_file(title: str, filetypes: tuple[tuple[str, str], ...], initialdir
         title: str - ダイアログのタイトル。
         filetypes: tuple[tuple[str, str], ...] - 選択可能なファイル形式のタプル。
         initialdir: str | None - 初期ディレクトリ。
-        parent: tk.Widget | None - 親ウィンドウ。指定すると中央に表示されます。
+        parent: tk.Misc | None - 親ウィンドウまたは親ウィジェット。指定すると中央に表示されます。
     Returns:
         str - 選択されたファイルのパス。キャンセルされた場合は空文字。
     Example:
@@ -514,14 +530,14 @@ def ask_open_file(title: str, filetypes: tuple[tuple[str, str], ...], initialdir
     options: dict[str, Any] = {"title": title, "filetypes": filetypes}
     if initialdir:
         options["initialdir"] = initialdir
-    if parent:
+    if parent is not None:
         options["parent"] = parent
 
     path: str = filedialog.askopenfilename(**options)
     return path if path else ""
 
 
-def ask_open_dir(title: str, initialdir: str | None = None, parent: tk.Widget | None = None) -> str:
+def ask_open_dir(title: str, initialdir: str | None = None, parent: tk.Misc | None = None) -> str:
     """
     Summary:
         ディレクトリを選択するダイアログを表示します。
@@ -530,7 +546,7 @@ def ask_open_dir(title: str, initialdir: str | None = None, parent: tk.Widget | 
     Args:
         title: str - ダイアログのタイトル。
         initialdir: str | None - 初期ディレクトリ。
-        parent: tk.Widget | None - 親ウィンドウ。指定すると中央に表示されます。
+        parent: tk.Misc | None - 親ウィンドウまたは親ウィジェット。指定すると中央に表示されます。
     Returns:
         str - 選択されたディレクトリのパス。キャンセルされた場合は空文字。
     Example:
@@ -541,14 +557,14 @@ def ask_open_dir(title: str, initialdir: str | None = None, parent: tk.Widget | 
     options: dict[str, Any] = {"title": title}
     if initialdir:
         options["initialdir"] = initialdir
-    if parent:
+    if parent is not None:
         options["parent"] = parent
 
     path: str = filedialog.askdirectory(**options)
     return path if path else ""
 
 
-def ask_save_as_file(title: str, filetypes: tuple[tuple[str, str], ...], initialdir: str | None = None, defaultextension: str = "", parent: tk.Widget | None = None) -> str:
+def ask_save_as_file(title: str, filetypes: tuple[tuple[str, str], ...], initialdir: str | None = None, defaultextension: str = "", parent: tk.Misc | None = None) -> str:
     """
     Summary:
         名前を付けて保存するファイルダイアログを表示します。
@@ -559,7 +575,7 @@ def ask_save_as_file(title: str, filetypes: tuple[tuple[str, str], ...], initial
         filetypes: tuple[tuple[str, str], ...] - 選択可能なファイル形式のタプル。
         initialdir: str | None - 初期ディレクトリ。
         defaultextension: str - デフォルトの拡張子（例: ".json"）。
-        parent: tk.Widget | None - 親ウィンドウ。指定すると中央に表示されます。
+        parent: tk.Misc | None - 親ウィンドウまたは親ウィジェット。指定すると中央に表示されます。
     Returns:
         str - 選択されたファイルのパス。キャンセルされた場合は空文字。
     Example:
@@ -570,14 +586,14 @@ def ask_save_as_file(title: str, filetypes: tuple[tuple[str, str], ...], initial
     options: dict[str, Any] = {"title": title, "filetypes": filetypes, "defaultextension": defaultextension}
     if initialdir:
         options["initialdir"] = initialdir
-    if parent:
+    if parent is not None:
         options["parent"] = parent
 
     path: str = filedialog.asksaveasfilename(**options)
     return path if path else ""
 
 
-def ask_ok_cancel(title: str, message: str, parent: tk.Widget | None = None) -> bool:
+def ask_ok_cancel(title: str, message: str, parent: tk.Misc | None = None) -> bool:
     """
     Summary:
         「OK/キャンセル」を確認するダイアログを表示します。
@@ -586,7 +602,7 @@ def ask_ok_cancel(title: str, message: str, parent: tk.Widget | None = None) -> 
     Args:
         title: str - ダイアログのタイトル。
         message: str - 表示するメッセージ。
-        parent: tk.Widget | None - 親ウィンドウ。指定すると中央に表示されます。
+        parent: tk.Misc | None - 親ウィンドウまたは親ウィジェット。指定すると中央に表示されます。
     Returns:
         bool - 「OK」を選択した場合は True、それ以外は False。
     Example:
@@ -594,8 +610,9 @@ def ask_ok_cancel(title: str, message: str, parent: tk.Widget | None = None) -> 
         print(is_ok)
         # -> True
     """
-    if parent:
+    if parent is not None:
         fws_custom_dialog_obj: FwsCustomDialog = FwsCustomDialog(parent, title, message, "ok_cancel")
         return fws_custom_dialog_obj.result
     else:
         return messagebox.askokcancel(title, message)
+#endregion

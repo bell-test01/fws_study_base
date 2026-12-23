@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    4.2.0.0
+    5.9.0.0
 """
 
 #region imports
@@ -110,7 +110,7 @@ class FwsStatusBar(ttk.Frame):
         """tk.Label - メッセージ表示およびレベル別背景色適用用ラベル"""
 
         self._init_layout()
-        self.refresh_theme()
+        fws_gui_util_style.apply_widget_theme(self)
 
     def _init_layout(self) -> None:
         """

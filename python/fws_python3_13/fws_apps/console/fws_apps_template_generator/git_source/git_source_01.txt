@@ -1,40 +1,24 @@
-<<<FWS_BUNDLE_META app="fws_apps_template_generator" part="1/1" files="6" >>>
-<<<FWS_FILE_BEGIN path="README.md" sha256="5e4a1f2c8c45ffcfca1375f61b8c23a892c025939c8005286778585232cd14af" eof_nl="1" >>>
+<<<FWS_BUNDLE_META app="fws_apps_template_generator" part="1/1" files="4" >>>
+<<<FWS_FILE_BEGIN path="README.md" sha256="0d22a8bda5c3c206dfa0fd8c312a210985c5f89013b59fc05b73c00a769a2754" eof_nl="1" >>>
 # fws_apps_template_generator
 
 ## 概要
-`fws_apps_template_generator` は、fwsプロジェクトの新規アプリケーション開発用ファイル・ディレクトリ構成を自動生成するコンソールアプリです。
-事前に定義された GUI / CLI の標準構成や構造定義ファイル (`git_structure.txt` 等) からの構成展開に加え、`git clone` 不可環境向けの Web コピペ配布用ソースバンドル（`git_source/git_source_*.txt`）の生成（Export）と検証付き展開・差分反映（Import）を行うことができます。
+`fws_apps_template_generator` は、fwsプロジェクト配下のアプリケーション（`fws_apps/console/<app_name>`、`fws_apps/tkinter/<app_name>`）および共通ライブラリ（`fws_lib`）の初期ワークスペース作成と、`git_structure.txt` / `git_source/git_source_*.txt` を用いた同期・展開を行う対話型コンソールアプリです。
 
 ## 使い方
 
 ```powershell
-# ヘルプと使い方を表示
-python fws_apps_template_generator.py -h
-
-# 対話メニュー（4択：GUIテンプレート / CLIテンプレート / 構造定義ファイル展開 / ソースバンドル操作）で実行
 python fws_apps_template_generator.py
-
-# 指定したパスにGUIアプリ用のテンプレートを展開する（デフォルト）
-python fws_apps_template_generator.py -p ./my_gui_app -n my_gui_app
-
-# 指定したパスにCLIアプリ用のテンプレートを展開する
-python fws_apps_template_generator.py -p ./my_cli_app -n my_cli_app -t cli
-
-# 既存の git_structure.txt などの構造定義ファイルを元に展開する
-python fws_apps_template_generator.py -p ./custom_app -f ./path/to/git_structure.txt
-
-# 対象アプリ（または fws_lib）から git_structure.txt と git_source/git_source_*.txt を生成する（Export）
-python fws_apps_template_generator.py -e ./path/to/target_app --max-kb 400 --no-pause
-
-# git_source フォルダ（または結合テキストファイル）を検証し、対象ディレクトリへ展開・差分反映する（Import）
-python fws_apps_template_generator.py -s ./path/to/git_source -p ./target_app -f ./path/to/git_structure.txt --no-pause
 ```
 
-## 除外設定（.templateignore）
-`data/.templateignore` にファイルパターン（ワイルドカード対応）を記述することで、テンプレート展開時に指定したファイルやフォルダの生成を自動的にスキップできます（`git_source`, `__pycache__`, `.git`, `.agent_tmp`, `.venv`, `venv`, `docs_*` 等を除外）。除外されたファイルの親ディレクトリは空フォルダとして作成されます。
+起動すると、`0` を選択するまで以下のメインメニューを繰り返し表示します。
 
-詳細は `docs_fws_apps_template_generator/01_architecture_and_spec.md` を参照してください。
+- `1: 初期ディレクトリ作成`
+  ルートディレクトリ・対象種別（`1: console` / `2: tkinter` / `3: fws_lib`）・アプリ名（`1` / `2` のみ）を入力し、対象ディレクトリ、`git_structure.txt`、`git_source/`、`git_source/git_source_01.txt` を非上書きで作成して `[Created]` / `[Skipped]` を表示します。
+- `2: アプリファイル同期・展開`
+  `git_structure.txt` と `git_source/git_source_*.txt` の整合性および双方向完全一致を検証した上で、一時バックアップ（`output/tmp/`）を作成して不要ファイル・空ディレクトリ削除および差分展開を行います。失敗時はバックアップから自動ロールバックします。
+- `0: 終了`
+  アプリケーションを終了します。
 
 ## バージョン別更新ファイル履歴
 
@@ -60,52 +44,30 @@ python fws_apps_template_generator.py -s ./path/to/git_source -p ./target_app -f
 - `docs_fws_apps_template_generator/03_resolved_archive.md`
 - `README.md`
 <<<FWS_FILE_END path="README.md" >>>
-<<<FWS_FILE_BEGIN path="constant/fws_apps_template_generator_const.py" sha256="932fb7eac917f8d040ee74e4118e364c8bd7a69c61f5f1ee11dfcfe4b329a641" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="constant/fws_apps_template_generator_const.py" sha256="26299e7686244c22e686a8d408627f65e75fa4dfa1ad0b2284d719adc17d3201" eof_nl="1" >>>
 """
 Summary:
     fws_apps_template_generator 用の定数定義モジュール。
 Description:
-    ディレクトリ除外リスト、GUI/CLI 用のデフォルトテンプレート構成、
-    および git_source バンドル生成・展開用の定数を管理します。
+    アプリケーションバージョン、git_source バンドル生成・検証・同期・展開用の定数、
+    保護対象パス定義、アプリ種別ディレクトリ定義、および Windows 禁則文字定義を管理します。
 Attachment:
     docs_fws_apps_template_generator/final_specification.md
 Version:
-    2.1.0.0
+    3.0.0.0
 """
 
-APP_VERSION: str = "2.1.0.0"
+APP_VERSION: str = "3.0.0.0"
 """str - アプリケーションのバージョン情報"""
-
-GUI_TEMPLATE_STRUCTURE: list[str] = [
-    "{app_name}.py",
-    "README.md",
-    "businesses/business/{app_name}_business.py",
-    "businesses/dto/{app_name}_dto.py",
-    "businesses/entity/{app_name}_entity.py",
-    "constant/{app_name}_const.py",
-    "data/",
-    "output/",
-    "views/event/{app_name}_event.py",
-    "views/logic/{app_name}_logic.py",
-    "views/view/{app_name}_view.py",
-]
-"""list[str] - GUI用テンプレート構造 (プレースホルダー {app_name} を含む)"""
-
-CLI_TEMPLATE_STRUCTURE: list[str] = [
-    "{app_name}.py",
-    "README.md",
-    "core/{app_name}_core.py",
-    "constant/{app_name}_const.py",
-    "data/",
-    "output/",
-]
-"""list[str] - CLI用テンプレート構造 (プレースホルダー {app_name} を含む)"""
 
 GIT_STRUCTURE_FILENAME: str = "git_structure.txt"
 """str - 構造定義ファイルの既定ファイル名"""
 
 GIT_SOURCE_DIRNAME: str = "git_source"
 """str - 分割ソースバンドルの出力ディレクトリ名"""
+
+GIT_SOURCE_INITIAL_FILENAME: str = "git_source_01.txt"
+"""str - 初期ディレクトリ作成時に生成する空バンドルファイル名"""
 
 GIT_SOURCE_FILE_PREFIX: str = "git_source_"
 """str - 分割ソースバンドルファイルの接頭辞"""
@@ -168,272 +130,134 @@ BUNDLE_FILE_END_PREFIX: str = "<<<FWS_FILE_END "
 
 BUNDLE_MARKER_SUFFIX: str = " >>>"
 """str - バンドルマーカー行のサフィックス"""
+
+APP_TYPE_CONSOLE_DIR_PARTS: tuple[str, ...] = ("fws_apps", "console")
+"""tuple[str, ...] - コンソールアプリの配置先相対ディレクトリ構成"""
+
+APP_TYPE_TKINTER_DIR_PARTS: tuple[str, ...] = ("fws_apps", "tkinter")
+"""tuple[str, ...] - Tkinterアプリの配置先相対ディレクトリ構成"""
+
+APP_TYPE_LIB_DIR_PARTS: tuple[str, ...] = ("fws_lib",)
+"""tuple[str, ...] - 共通ライブラリの配置先相対ディレクトリ構成"""
+
+SYNC_PROTECTED_DIRNAMES: frozenset[str] = frozenset(
+    {"git_source", ".git", ".agent_tmp", ".venv", "venv", "log", "output"}
+)
+"""frozenset[str] - 同期処理で削除・走査対象から保護するディレクトリ名"""
+
+SYNC_PROTECTED_DIR_PREFIXES: tuple[str, ...] = ("docs_",)
+"""tuple[str, ...] - 同期処理で削除・走査対象から保護するディレクトリ接頭辞"""
+
+SYNC_PROTECTED_REL_PATHS: frozenset[str] = frozenset(
+    {"git_structure.txt", "data/session.json"}
+)
+"""frozenset[str] - 同期処理で削除対象から保護する相対ファイルパス"""
+
+SYNC_PROTECTED_FILENAMES: frozenset[str] = frozenset({".gitkeep"})
+"""frozenset[str] - 同期処理で削除対象から保護するファイル名"""
+
+SYNC_CLEANUP_DIRNAMES: frozenset[str] = frozenset({"__pycache__"})
+"""frozenset[str] - 同期処理時に保護ディレクトリ外で削除対象とするディレクトリ名"""
+
+TMP_BACKUP_REL_DIR: tuple[str, ...] = ("output", "tmp")
+"""tuple[str, ...] - 同期失敗時のロールバック用バックアップ出力先相対ディレクトリ"""
+
+WINDOWS_FORBIDDEN_NAME_CHARS: frozenset[str] = frozenset('<>:"/\\|?*')
+"""frozenset[str] - Windowsファイル・フォルダ名で使用禁止の文字集合"""
+
+WINDOWS_RESERVED_NAMES: frozenset[str] = frozenset(
+    {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        "COM1",
+        "COM2",
+        "COM3",
+        "COM4",
+        "COM5",
+        "COM6",
+        "COM7",
+        "COM8",
+        "COM9",
+        "LPT1",
+        "LPT2",
+        "LPT3",
+        "LPT4",
+        "LPT5",
+        "LPT6",
+        "LPT7",
+        "LPT8",
+        "LPT9",
+    }
+)
+"""frozenset[str] - Windowsで予約されているデバイス名集合（大文字）"""
 <<<FWS_FILE_END path="constant/fws_apps_template_generator_const.py" >>>
-<<<FWS_FILE_BEGIN path="core/fws_apps_template_generator_core.py" sha256="a153fb8cfec9ea9b8f4e10c9ef52118c787b5dedfd76d4606bf5b0c0eac09d32" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="core/fws_git_source_bundle_core.py" sha256="c339f220c1cc5982f5a868b69530c08e914f1659eaf1a82ea34eab3a86ba9381" eof_nl="1" >>>
 """
 Summary:
-    テンプレート構成からファイルやディレクトリを生成するコアロジックモジュール。
+    Git管理下のソースコード分割バンドルの出力・初期ワークスペース作成・同期展開を行うコアロジックモジュール。
 Description:
-    GUI/CLI の標準テンプレートや、git_structure.txt などの構造定義ファイルから
-    ディレクトリおよび空ファイル群を生成する役割を持ちます。
+    対象ディレクトリから git_structure.txt と分割バンドル（git_source/git_source_*.txt）を生成する機能、
+    アプリ用初期ディレクトリ・空ファイルを非上書き作成する機能、および git_structure.txt と
+    git_source/ の双方向完全一致検証・一時バックアップ・ロールバック付きの同期展開機能を提供します。
 Attachment:
     docs_fws_apps_template_generator/final_specification.md
 Version:
-    2.1.0.0
+    3.0.0.0
 """
-import fnmatch
+import functools
+import hashlib
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
+from typing import Any, TypedDict
 
 from constant import fws_apps_template_generator_const as const
 
 
-class FwsAppsTemplateGeneratorCore:
+class FwsWorkspaceInitItem(TypedDict):
     """
     Summary:
-        ファイルおよびディレクトリ構成の自動生成を行うコアクラス。
-    Description:
-        定数に定義されたテンプレート構成（GUI/CLI）、または
-        git_structure.txt などのツリー構造ファイルからパスを読み取り、
-        指定された出力先ディレクトリに実体（空ファイル/ディレクトリ）を作成します。
+        初期ワークスペース作成処理における個別パスの結果型定義。
     """
 
-    # region Constructor
-    def __init__(
-        self,
-        output_path: str,
-        app_name: str = "",
-        template_type: str = "gui",
-        ignore_file: str | None = None,
-    ) -> None:
-        """
-        Summary:
-            クラスの初期化を行います。
-        Args:
-            output_path: str - 出力先ディレクトリのパス。
-            app_name: str - アプリケーション名。
-            template_type: str - テンプレートの種類 ("gui" または "cli")。
-            ignore_file: str | None - 除外リストファイルのパス。
-        Returns:
-            None - 戻り値なし。
-        """
-        self._output_path: Path = Path(output_path).resolve()
-        """Path - 出力先ディレクトリのルートパス"""
+    path: Path
+    status: str
 
-        self._app_name: str = app_name
-        """str - アプリケーション名"""
 
-        self._template_type: str = template_type
-        """str - 生成するテンプレートの種類 ("gui" または "cli")"""
+class FwsGitSourceSyncResult(TypedDict):
+    """
+    Summary:
+        git_source 同期・展開処理の件数サマリー型定義。
+    """
 
-        self._exclude_list: list[str] = []
-        """list[str] - 除外パターン一覧"""
-
-        # 未指定時はアプリ配下の data/.templateignore をデフォルト参照する
-        ignore_path: Path = (
-            Path(ignore_file).resolve()
-            if ignore_file
-            else Path(__file__).resolve().parent.parent / "data" / ".templateignore"
-        )
-        if ignore_path.is_file():
-            for raw_line in ignore_path.read_text(encoding="utf-8").splitlines():
-                line: str = raw_line.strip()
-                # .gitignore 互換として、空行および '#' 始まりのコメント行は除外パターンに含めない
-                if line and not line.startswith("#"):
-                    self._exclude_list.append(line)
-    # endregion
-
-    # region Public Methods
-    def generate_from_template(self) -> None:
-        """
-        Summary:
-            定数 (const) に定義されたテンプレートからファイル構成を生成します。
-        Description:
-            インスタンス生成時に指定された `_template_type` (gui または cli) に応じて
-            展開する構成を切り替え、プレースホルダー `{app_name}` を置換しながら出力します。
-        Args:
-            None
-        Returns:
-            None - 戻り値なし。
-        """
-        self._ensure_output_root()
-        if self._template_type == "cli":
-            template: list[str] = const.CLI_TEMPLATE_STRUCTURE
-        else:
-            template = const.GUI_TEMPLATE_STRUCTURE
-
-        print(
-            f"Generating {self._template_type} template for {self._app_name} at {self._output_path}"
-        )
-
-        for item in template:
-            rel_path: str = item.replace("{app_name}", self._app_name)
-            full_path: Path = self._output_path / rel_path
-            is_dir_entry: bool = rel_path.endswith("/")
-
-            if self._is_excluded(rel_path):
-                self._create_parent_dir_if_needed(
-                    rel_path_str=rel_path,
-                    target_path=full_path,
-                    is_dir_entry=is_dir_entry,
-                )
-                continue
-
-            if is_dir_entry:
-                full_path.mkdir(parents=True, exist_ok=True)
-                print(f"Created directory: {full_path}")
-            else:
-                full_path.parent.mkdir(parents=True, exist_ok=True)
-                full_path.touch(exist_ok=True)
-                print(f"Created file: {full_path}")
-
-    def generate_from_structure_file(self, file_path: str) -> None:
-        """
-        Summary:
-            フラットなパスリスト形式のテキストファイルからファイル構成を生成します。
-        Description:
-            git_structure.txt などの形式で書かれた相対パス一覧を読み取り、
-            ディレクトリおよびファイル構成を生成します。
-        Args:
-            file_path: str - 読み込む構造定義ファイルのパス。
-        Returns:
-            None - 戻り値なし。
-        """
-        structure_file: Path = Path(file_path).resolve()
-        if not structure_file.is_file():
-            raise FileNotFoundError(f"Structure file not found: {structure_file}")
-
-        # 書き込み前に全行のパストラバーサルを検証し、不正パス時はディレクトリ作成も含めて中断する
-        entries: list[tuple[str, Path, bool]] = []
-        for raw_line in structure_file.read_text(encoding="utf-8").splitlines():
-            line: str = raw_line.strip()
-            if not line:
-                continue
-            is_dir_entry: bool = line.endswith("/")
-            current_path: Path = (self._output_path / line).resolve()
-            if not current_path.is_relative_to(self._output_path):
-                raise ValueError(f"出力先ルート外へのパスは許可されません: {line}")
-            rel_path_str: str = current_path.relative_to(self._output_path).as_posix()
-            entries.append((rel_path_str, current_path, is_dir_entry))
-
-        self._ensure_output_root()
-        print(f"Generating from structure file {structure_file} at {self._output_path}")
-
-        for rel_path_str, current_path, is_dir_entry in entries:
-            if self._is_excluded(rel_path_str):
-                self._create_parent_dir_if_needed(
-                    rel_path_str=rel_path_str,
-                    target_path=current_path,
-                    is_dir_entry=is_dir_entry,
-                )
-                continue
-
-            if is_dir_entry:
-                current_path.mkdir(parents=True, exist_ok=True)
-                print(f"Created directory: {current_path}")
-            else:
-                current_path.parent.mkdir(parents=True, exist_ok=True)
-                current_path.touch(exist_ok=True)
-                print(f"Created file: {current_path}")
-    # endregion
-
-    # region Private Methods
-    def _ensure_output_root(self) -> None:
-        """
-        Summary:
-            出力先ルートディレクトリが存在しない場合に作成します。
-        Args:
-            None
-        Returns:
-            None - 戻り値なし。
-        """
-        if not self._output_path.exists():
-            print(f"Creating output root directory: {self._output_path}")
-            self._output_path.mkdir(parents=True, exist_ok=True)
-
-    def _create_parent_dir_if_needed(
-        self, rel_path_str: str, target_path: Path, is_dir_entry: bool
-    ) -> None:
-        """
-        Summary:
-            除外されたファイル行について、親ディレクトリ自体が非除外なら空ディレクトリを作成維持します。
-        Args:
-            rel_path_str: str - 出力先ルート基準の相対パス（'/'区切り）。
-            target_path: Path - 対象エントリのフルパス。
-            is_dir_entry: bool - 対象エントリがディレクトリ指定かどうか。
-        Returns:
-            None - 戻り値なし。
-        """
-        if is_dir_entry:
-            return
-        parent_rel: str = Path(rel_path_str).parent.as_posix()
-        if parent_rel != "." and not self._is_excluded(parent_rel):
-            target_path.parent.mkdir(parents=True, exist_ok=True)
-            print(f"Created directory: {target_path.parent}")
-
-    def _is_excluded(self, path_str: str) -> bool:
-        """
-        Summary:
-            除外リストに含まれるパスかどうかを判定します。
-        Description:
-            設定された除外パターンとパスを比較します。
-            パス全体とのパターンマッチ、およびパスの各構成要素とのマッチを行います。
-        Args:
-            path_str: str - 判定対象の相対パス。
-        Returns:
-            bool - 除外対象であれば True、そうでなければ False。
-        """
-        path: Path = Path(path_str)
-        # Windows 環境の '\' 区切りを .templateignore の POSIX '/' 記法と揃えて fnmatch 比較する
-        path_str_fwd: str = path.as_posix()
-
-        for exclude in self._exclude_list:
-            exclude = exclude.strip()
-            if not exclude:
-                continue
-
-            # 1. フルパス（相対パス）としてのマッチング
-            if fnmatch.fnmatch(path_str_fwd, exclude):
-                return True
-
-            # 2. パスの各構成要素に対するマッチング（'dir/' 形式のディレクトリ指定を path.parts 内の要素名と一致させるため末尾 '/' を除去する）
-            clean_exclude: str = exclude.strip("/")
-            for part in path.parts:
-                if fnmatch.fnmatch(part, clean_exclude):
-                    return True
-
-        return False
-    # endregion
-<<<FWS_FILE_END path="core/fws_apps_template_generator_core.py" >>>
-<<<FWS_FILE_BEGIN path="core/fws_git_source_bundle_core.py" sha256="f8e56c097e43a816fe34df5b333ed9918b19e3a80276857150c71d0bd6dd16e8" eof_nl="1" >>>
-"""
-Summary:
-    Git管理下のソースコードを分割バンドル形式で出力・展開するコアロジックモジュール。
-Description:
-    対象ディレクトリから git_structure.txt と分割バンドル（git_source/git_source_*.txt）を生成し、
-    バンドルからの整合性検証付き差分展開および未管理ローカルファイルの警告を行います。
-Attachment:
-    docs_fws_apps_template_generator/final_specification.md
-Version:
-    2.1.0.0
-"""
-import hashlib
-import re
-import subprocess
-from pathlib import Path
-
-from constant import fws_apps_template_generator_const as const
+    deleted_files: int
+    deleted_dirs: int
+    created: int
+    updated: int
+    skipped: int
 
 
 class FwsGitSourceBundleCore:
     """
     Summary:
-        ソースコード分割バンドルの生成および展開を行うコアクラス。
+        ソースコード分割バンドルの生成・初期ワークスペース作成・同期展開を行うコアクラス。
     Description:
         可逆行頭エスケープ・LF正規化SHA-256検証・サイズ上限によるパート分割を用いて、
-        無損失でのソースコード出力および安全なローカル環境への差分反映を行います。
+        無損失でのソースコード出力およびバックアップ・ロールバック付きの安全な同期展開を行います。
+    Example:
+        fws_git_source_bundle_core_obj = FwsGitSourceBundleCore()
+        # -> <FwsGitSourceBundleCore object>
     """
 
-    # region Constructor
+    #region Constructor
     def __init__(self) -> None:
         """
         Summary:
@@ -442,6 +266,8 @@ class FwsGitSourceBundleCore:
             None
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_git_source_bundle_core_obj = FwsGitSourceBundleCore()
         """
         self._meta_pattern: re.Pattern[str] = re.compile(
             rf'^{re.escape(const.BUNDLE_META_PREFIX)}app="([^"]*)" part="(\d+)/(\d+)" files="(\d+)"{re.escape(const.BUNDLE_MARKER_SUFFIX)}$'
@@ -457,12 +283,12 @@ class FwsGitSourceBundleCore:
             rf'^{re.escape(const.BUNDLE_FILE_END_PREFIX)}path="([^"]+)"{re.escape(const.BUNDLE_MARKER_SUFFIX)}$'
         )
         """re.Pattern[str] - ファイル終了行を解析する正規表現"""
-    # endregion
+    #endregion
 
-    # region Public Methods
+    #region Public Methods
     def export_git_source(
         self,
-        target_dir: str,
+        target_dir: str | Path,
         max_part_kb: int = const.GIT_SOURCE_DEFAULT_MAX_KB,
     ) -> dict[str, int]:
         """
@@ -472,10 +298,13 @@ class FwsGitSourceBundleCore:
             Git管理ファイルおよび未追跡非無視ファイルを収集し、除外設定・バイナリ判定で
             フィルタリングした上で、サイズ上限に応じて分割バンドルファイルを出力します。
         Args:
-            target_dir: str - エクスポート対象のルートディレクトリパス。
+            target_dir: str | Path - エクスポート対象のルートディレクトリパス。
             max_part_kb: int - 1パートあたりの上限サイズ（KB）。
         Returns:
             dict[str, int] - 収録ファイル数（"files"）と出力パート数（"parts"）。
+        Example:
+            result = fws_git_source_bundle_core_obj.export_git_source("./target_app")
+            # -> {'files': 5, 'parts': 1}
         """
         target_path: Path = Path(target_dir).resolve()
         if not target_path.is_dir():
@@ -553,93 +382,485 @@ class FwsGitSourceBundleCore:
 
         return {"files": len(exported_rel_paths), "parts": total_parts}
 
-    def import_git_source(
-        self,
-        source_path: str,
-        output_dir: str,
-        structure_file: str | None = None,
-    ) -> dict[str, int]:
+    def init_app_workspace(self, target_dir: str | Path) -> list[FwsWorkspaceInitItem]:
         """
         Summary:
-            git_source バンドルを検証した上で対象ディレクトリへ差分展開します。
+            対象アプリの初期ディレクトリおよび空の同期用ファイルを非上書き作成します。
         Description:
-            書き込み前に全入力ファイルをパースしてメタ整合性・SHA-256・パストラバーサル・
-            構造ファイル突合を検証し、問題がなければ差分のみ作成／上書きして未管理ファイルを警告します。
+            対象ルート、git_structure.txt、git_source/、git_source/git_source_01.txt の順で
+            存在確認を行い、未存在の項目のみ作成して各パスの作成・スキップ結果を返します。
         Args:
-            source_path: str - バンドルフォルダまたは単一バンドルファイルのパス。
-            output_dir: str - 展開先のルートディレクトリパス。
-            structure_file: str | None - 突合検証に使用する git_structure.txt のパス。
+            target_dir: str | Path - 初期化対象のアプリケーションディレクトリパス。
         Returns:
-            dict[str, int] - 結果件数（"created", "updated", "skipped", "warnings"）。
+            list[FwsWorkspaceInitItem] - 各対象パスの作成結果（"Created" / "Skipped"）一覧。
+        Raises:
+            FileExistsError: ディレクトリ作成予定パスに同名ファイルが存在する場合。
+            IsADirectoryError: ファイル作成予定パスに同名ディレクトリが存在する場合。
+        Example:
+            items = fws_git_source_bundle_core_obj.init_app_workspace("./fws_apps/console/fws_sample")
+            # -> [{'path': Path('.../fws_sample'), 'status': 'Created'}, ...]
         """
-        input_files, is_dir_source = self._resolve_input_files(source_path)
-        out_root: Path = Path(output_dir).resolve()
+        target_path: Path = Path(target_dir).resolve()
+        structure_path: Path = target_path / const.GIT_STRUCTURE_FILENAME
+        git_source_dir: Path = target_path / const.GIT_SOURCE_DIRNAME
+        initial_bundle_path: Path = git_source_dir / const.GIT_SOURCE_INITIAL_FILENAME
 
-        # 1. 事前検証フェーズ（全件パース＆整合性検証完了まで1ファイルも書き込まない）
+        return [
+            {"path": target_path, "status": self._ensure_directory(target_path)},
+            {"path": structure_path, "status": self._ensure_empty_file(structure_path)},
+            {"path": git_source_dir, "status": self._ensure_directory(git_source_dir)},
+            {
+                "path": initial_bundle_path,
+                "status": self._ensure_empty_file(initial_bundle_path),
+            },
+        ]
+
+    def sync_app_from_git_source(
+        self,
+        target_dir: str | Path,
+        backup_root_dir: str | Path,
+    ) -> FwsGitSourceSyncResult:
+        """
+        Summary:
+            git_structure.txt と git_source/ を検証し、対象アプリへ安全に同期・展開します。
+        Description:
+            事前検証でバンドル整合性と双方向完全一致を確認した後、一時バックアップを作成して
+            不要ファイル・空ディレクトリ削除および差分展開を行います。失敗時はバックアップから復元します。
+        Args:
+            target_dir: str | Path - 同期対象のアプリケーションディレクトリパス。
+            backup_root_dir: str | Path - ロールバック用一時バックアップを格納するルートディレクトリパス。
+        Returns:
+            FwsGitSourceSyncResult - 削除・作成・更新・スキップ件数のサマリー。
+        Raises:
+            FileNotFoundError: 対象ディレクトリ・構造定義ファイル・バンドルが存在しない場合。
+            ValueError: バンドル構文・SHA-256・双方向突合・衝突チェックに失敗した場合。
+            RuntimeError: 同期処理中に失敗しロールバックを実施した、またはロールバックにも失敗した場合。
+        Example:
+            result = fws_git_source_bundle_core_obj.sync_app_from_git_source(
+                "./fws_apps/console/fws_sample",
+                "./output/tmp",
+            )
+            # -> {'deleted_files': 1, 'deleted_dirs': 1, 'created': 2, 'updated': 1, 'skipped': 3}
+        """
+        target_path: Path = Path(target_dir).resolve()
+
+        # Step 1: 書き込み前に全入力ファイルと構造定義ファイルの双方向完全一致を検証
+        validated_bundle: dict[str, str] = self._validate_and_load_bundle(target_path)
+
+        # Step 2: 自己同期時の無限再帰を避けつつロールバック用一時バックアップを作成
+        backup_dir: Path = self._create_backup(target_path, backup_root_dir)
+
+        # Step 3〜4: 同期反映を実行し、失敗・中断時は新規作成物除去＋退避バックアップ復元を行う
+        created_files: list[Path] = []
+        created_dirs: list[Path] = []
+        try:
+            sync_result: FwsGitSourceSyncResult = self._apply_sync(
+                target_path=target_path,
+                validated_bundle=validated_bundle,
+                created_files=created_files,
+                created_dirs=created_dirs,
+            )
+        except BaseException as sync_err:
+            try:
+                self._rollback_from_backup(
+                    target_path=target_path,
+                    backup_dir=backup_dir,
+                    created_files=created_files,
+                    created_dirs=created_dirs,
+                )
+            except Exception as rb_err:
+                # 手動復旧できるようロールバック失敗時はバックアップディレクトリを残す
+                raise RuntimeError(
+                    "同期に失敗し、ロールバックにも失敗しました。"
+                    f"手動復旧用バックアップ: {backup_dir} (原因: {rb_err})"
+                ) from rb_err
+            self._remove_backup_dir(backup_dir)
+            if isinstance(sync_err, Exception):
+                raise RuntimeError(
+                    f"同期に失敗したためロールバックしました: {sync_err}"
+                ) from sync_err
+            print("同期が中断されたためロールバックしました。", file=sys.stderr)
+            raise
+
+        self._remove_backup_dir(backup_dir)
+        return sync_result
+    #endregion
+
+    #region Private Methods
+    def _ensure_directory(self, dir_path: Path) -> str:
+        """
+        Summary:
+            ディレクトリを非上書きで作成し、結果ステータスを返します。
+        Args:
+            dir_path: Path - 作成対象ディレクトリパス。
+        Returns:
+            str - "Created" または "Skipped"。
+        """
+        if dir_path.exists():
+            if not dir_path.is_dir():
+                raise FileExistsError(
+                    f"ディレクトリ作成先と同名のファイルが存在します: {dir_path}"
+                )
+            return "Skipped"
+        dir_path.mkdir(parents=True, exist_ok=False)
+        return "Created"
+
+    def _ensure_empty_file(self, file_path: Path) -> str:
+        """
+        Summary:
+            空の UTF-8 ファイルを非上書きで作成し、結果ステータスを返します。
+        Args:
+            file_path: Path - 作成対象ファイルパス。
+        Returns:
+            str - "Created" または "Skipped"。
+        """
+        if file_path.exists():
+            if file_path.is_dir():
+                raise IsADirectoryError(
+                    f"ファイル作成先と同名のディレクトリが存在します: {file_path}"
+                )
+            return "Skipped"
+        file_path.write_text("", encoding="utf-8", newline="\n")
+        return "Created"
+
+    def _validate_and_load_bundle(self, target_path: Path) -> dict[str, str]:
+        """
+        Summary:
+            対象ディレクトリの git_structure.txt と git_source/ を検証して読み込みます。
+        Args:
+            target_path: Path - 解決済みの同期対象ディレクトリパス。
+        Returns:
+            dict[str, str] - 相対パスをキー、復元後 LF 正規化テキストを値とする辞書。
+        """
+        if not target_path.is_dir():
+            raise FileNotFoundError(f"対象ディレクトリが存在しません: {target_path}")
+
+        structure_path: Path = target_path / const.GIT_STRUCTURE_FILENAME
+        if not structure_path.is_file():
+            raise FileNotFoundError(
+                f"構造定義ファイルが見つかりません: {structure_path}"
+            )
+
+        git_source_dir: Path = target_path / const.GIT_SOURCE_DIRNAME
+        if not git_source_dir.is_dir():
+            raise FileNotFoundError(
+                f"git_source ディレクトリが見つかりません: {git_source_dir}"
+            )
+
+        input_files: list[Path] = self._resolve_input_files(git_source_dir)
         parsed_files: dict[str, str] = self._parse_and_validate_bundles(
             input_files=input_files,
-            out_root=out_root,
-            single_meta_per_file=is_dir_source,
+            out_root=target_path,
         )
-        if structure_file:
-            self._validate_against_structure_file(structure_file, parsed_files)
+        self._validate_against_structure_file(structure_path, parsed_files)
+        for rel_path in parsed_files:
+            if self._is_sync_protected_rel_path(rel_path):
+                raise ValueError(
+                    f"保護対象パスがバンドルに含まれているため同期できません: {rel_path}"
+                )
+        return parsed_files
 
-        # 2. 反映フェーズ（LF正規化SHA-256比較による差分上書き）
-        out_root.mkdir(parents=True, exist_ok=True)
+    def _create_backup(
+        self, target_path: Path, backup_root_dir: str | Path
+    ) -> Path:
+        """
+        Summary:
+            対象ディレクトリ全体を一時バックアップ先へ退避コピーします。
+        Args:
+            target_path: Path - 退避元の同期対象ディレクトリパス。
+            backup_root_dir: str | Path - バックアップ親ディレクトリパス。
+        Returns:
+            Path - 作成されたバックアップディレクトリパス。
+        """
+        resolved_backup_root: Path = Path(backup_root_dir).resolve()
+        # 同期対象の非保護領域に退避先を置くと Phase 3b/3c で自己削除されるため事前拒否する
+        if resolved_backup_root.is_relative_to(target_path) and (
+            resolved_backup_root == target_path
+            or not self._is_sync_protected_dir(resolved_backup_root, target_path)
+        ):
+            raise ValueError(
+                "同期対象の非保護領域を一時バックアップ先には指定できません: "
+                f"{resolved_backup_root}"
+            )
+        resolved_backup_root.mkdir(parents=True, exist_ok=True)
+        timestamp: str = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
+        backup_dir: Path = resolved_backup_root / f"{timestamp}_{target_path.name}"
+        shutil.copytree(
+            target_path,
+            backup_dir,
+            ignore=functools.partial(self._ignore_backup_root, resolved_backup_root),
+        )
+        return backup_dir
+
+    def _ignore_backup_root(
+        self,
+        resolved_backup_root: Path,
+        current_dir: str,
+        names: list[str],
+    ) -> set[str]:
+        """
+        Summary:
+            copytree 時にバックアップルート自身を除外して無限再帰を防ぎます。
+        Args:
+            resolved_backup_root: Path - 除外対象のバックアップルート絶対パス。
+            current_dir: str - copytree が現在走査中のディレクトリパス。
+            names: list[str] - 現在ディレクトリ直下のエントリ名一覧。
+        Returns:
+            set[str] - 除外するエントリ名の集合。
+        """
+        current_path: Path = Path(current_dir)
+        return {
+            name
+            for name in names
+            if (current_path / name).resolve() == resolved_backup_root
+        }
+
+    def _apply_sync(
+        self,
+        target_path: Path,
+        validated_bundle: dict[str, str],
+        created_files: list[Path],
+        created_dirs: list[Path],
+    ) -> FwsGitSourceSyncResult:
+        """
+        Summary:
+            保護領域を維持しつつ不要物削除とバンドル差分展開を実行します。
+        Args:
+            target_path: Path - 同期対象ディレクトリパス。
+            validated_bundle: dict[str, str] - 検証済みバンドル内容辞書。
+            created_files: list[Path] - ロールバック用に新規作成ファイルを追記するリスト。
+            created_dirs: list[Path] - ロールバック用に新規作成ディレクトリを追記するリスト。
+        Returns:
+            FwsGitSourceSyncResult - 削除・作成・更新・スキップ件数サマリー。
+        """
+        deleted_files: int = 0
+        deleted_dirs: int = 0
         created_count: int = 0
         updated_count: int = 0
         skipped_count: int = 0
 
-        for rel_path, expected_content in parsed_files.items():
-            dest_path: Path = out_root / rel_path
+        # Phase 3a: 保護ディレクトリ外にある __pycache__ 等の掃除対象ディレクトリを削除
+        for dirpath, dirnames, _ in os.walk(target_path, topdown=True):
+            current_dir: Path = Path(dirpath)
+            next_dirnames: list[str] = []
+            for name in dirnames:
+                if self._is_sync_protected_dir_name(name):
+                    # 保護ディレクトリ配下は掃除対象外のため降下しない
+                    continue
+                if name in const.SYNC_CLEANUP_DIRNAMES:
+                    shutil.rmtree(
+                        current_dir / name, onexc=self._handle_remove_readonly
+                    )
+                    deleted_dirs += 1
+                    continue
+                next_dirnames.append(name)
+            dirnames[:] = next_dirnames
+
+        # Phase 3b: 管理外かつ非保護・UTF-8テキストの残存ファイルを削除
+        for dirpath, dirnames, filenames in os.walk(target_path, topdown=True):
+            current_dir = Path(dirpath)
+            # 保護ディレクトリ配下は削除対象外のため降下しない
+            dirnames[:] = [
+                name
+                for name in sorted(dirnames)
+                if not self._is_sync_protected_dir_name(name)
+            ]
+            for filename in sorted(filenames):
+                item: Path = current_dir / filename
+                rel_path: str = item.relative_to(target_path).as_posix()
+                if rel_path in validated_bundle:
+                    continue
+                if self._is_sync_protected_rel_path(rel_path):
+                    continue
+                if self._read_normalized_utf8_text(item) is None:
+                    continue
+                item.unlink()
+                deleted_files += 1
+
+        # Phase 3c: 空になった非保護サブディレクトリを深い順に削除
+        candidate_dirs: list[Path] = []
+        for dirpath, dirnames, _ in os.walk(target_path, topdown=True):
+            current_dir = Path(dirpath)
+            # 保護ディレクトリ配下は削除対象外のため降下しない
+            next_dirnames = [
+                name
+                for name in dirnames
+                if not self._is_sync_protected_dir_name(name)
+            ]
+            dirnames[:] = next_dirnames
+            for name in next_dirnames:
+                candidate_dirs.append(current_dir / name)
+        candidate_dirs.sort(key=self._get_path_depth, reverse=True)
+        for dir_path in candidate_dirs:
+            if not any(dir_path.iterdir()):
+                dir_path.rmdir()
+                deleted_dirs += 1
+
+        # Phase 3d: LF正規化 SHA-256 比較による差分展開
+        for rel_path, expected_content in validated_bundle.items():
+            dest_path: Path = target_path / rel_path
             if dest_path.exists():
                 if dest_path.is_dir():
                     raise ValueError(
                         f"展開先パスがディレクトリと衝突しています: {dest_path}"
                     )
-                # OS間の改行コード差異（CRLF/LF）による不要な上書きを防ぐため、LF正規化後のSHA-256で同一性を判定する
-                existing_normalized: str | None = self._read_normalized_utf8_text(dest_path)
+                # OS間の改行コード差異（CRLF/LF）による不要な上書きを防ぐため LF SHA-256 で比較
+                existing_normalized: str | None = self._read_normalized_utf8_text(
+                    dest_path
+                )
                 expected_sha: str = self._compute_sha256_lf(expected_content)
                 if (
                     existing_normalized is not None
                     and self._compute_sha256_lf(existing_normalized) == expected_sha
                 ):
                     skipped_count += 1
-                    print(f"[SKIP] {rel_path}")
                     continue
-
                 dest_path.write_text(expected_content, encoding="utf-8", newline="\n")
                 updated_count += 1
-                print(f"[UPDATE] {rel_path}")
             else:
-                dest_path.parent.mkdir(parents=True, exist_ok=True)
+                # ロールバック時に新規作成階層のみ正確に撤去できるよう上から順に記録する
+                missing_parents: list[Path] = []
+                parent: Path = dest_path.parent
+                while parent != target_path and not parent.exists():
+                    missing_parents.append(parent)
+                    parent = parent.parent
+                for new_dir in reversed(missing_parents):
+                    new_dir.mkdir()
+                    created_dirs.append(new_dir)
+
+                created_files.append(dest_path)
                 dest_path.write_text(expected_content, encoding="utf-8", newline="\n")
                 created_count += 1
-                print(f"[CREATE] {rel_path}")
 
-        # 3. 未管理ローカルファイル警告フェーズ（自動削除せず一覧通知のみ）
-        unmanaged_files: list[str] = self._find_unmanaged_local_files(
-            out_root=out_root,
-            managed_paths=set(parsed_files.keys()),
+        return FwsGitSourceSyncResult(
+            deleted_files=deleted_files,
+            deleted_dirs=deleted_dirs,
+            created=created_count,
+            updated=updated_count,
+            skipped=skipped_count,
         )
-        if unmanaged_files:
-            print("[WARN] 最新構成に含まれないローカルファイルが残っています（未削除）:")
-            for unmanaged_rel in unmanaged_files:
-                print(f"  - {unmanaged_rel}")
 
-        print(
-            f"Import summary: created={created_count}, updated={updated_count}, "
-            f"skipped={skipped_count}, warnings={len(unmanaged_files)}"
+    def _rollback_from_backup(
+        self,
+        target_path: Path,
+        backup_dir: Path,
+        created_files: list[Path],
+        created_dirs: list[Path],
+    ) -> None:
+        """
+        Summary:
+            同期中に新規作成したファイル・ディレクトリを除去し、バックアップから復元します。
+        Args:
+            target_path: Path - 復元先ディレクトリパス。
+            backup_dir: Path - 復元元バックアップディレクトリパス。
+            created_files: list[Path] - 同期中に新規作成したファイル一覧。
+            created_dirs: list[Path] - 同期中に新規作成したディレクトリ一覧（作成順）。
+        Returns:
+            None - 戻り値なし。
+        """
+        for file_path in created_files:
+            if file_path.is_file():
+                file_path.unlink()
+        for dir_path in reversed(created_dirs):
+            if dir_path.is_dir() and not any(dir_path.iterdir()):
+                dir_path.rmdir()
+        shutil.copytree(backup_dir, target_path, dirs_exist_ok=True)
+
+    def _remove_backup_dir(self, backup_dir: Path) -> None:
+        """
+        Summary:
+            一時バックアップディレクトリを削除します。削除失敗時は元例外を隠蔽せず警告出力にとどめます。
+        Args:
+            backup_dir: Path - 削除対象の一時バックアップディレクトリパス。
+        Returns:
+            None - 戻り値なし。
+        """
+        try:
+            shutil.rmtree(backup_dir, onexc=self._handle_remove_readonly)
+        except OSError as rm_err:
+            print(
+                f"[WARN] 一時バックアップの削除に失敗しました。手動削除してください: {backup_dir} ({rm_err})",
+                file=sys.stderr,
+            )
+
+    def _is_sync_protected_dir_name(self, dir_name: str) -> bool:
+        """
+        Summary:
+            単一のディレクトリ名が同期保護対象かどうかを判定します。
+        Args:
+            dir_name: str - ディレクトリ名。
+        Returns:
+            bool - 保護対象なら True。
+        """
+        return dir_name in const.SYNC_PROTECTED_DIRNAMES or dir_name.startswith(
+            const.SYNC_PROTECTED_DIR_PREFIXES
         )
-        return {
-            "created": created_count,
-            "updated": updated_count,
-            "skipped": skipped_count,
-            "warnings": len(unmanaged_files),
-        }
-    # endregion
 
-    # region Private Methods
+    def _is_sync_protected_dir(self, dir_path: Path, target_path: Path) -> bool:
+        """
+        Summary:
+            対象ディレクトリ自体または親階層に同期保護ディレクトリが含まれるかを判定します。
+        Args:
+            dir_path: Path - 判定対象ディレクトリパス。
+            target_path: Path - 同期ルートディレクトリパス。
+        Returns:
+            bool - 保護対象なら True。
+        """
+        rel_parts: tuple[str, ...] = dir_path.relative_to(target_path).parts
+        return any(self._is_sync_protected_dir_name(part) for part in rel_parts)
+
+    def _is_sync_protected_rel_path(self, rel_path: str) -> bool:
+        """
+        Summary:
+            相対ファイルパスが同期削除から保護される対象かどうかを判定します。
+        Args:
+            rel_path: str - '/'区切りの相対パス。
+        Returns:
+            bool - 保護対象なら True。
+        """
+        parts: tuple[str, ...] = Path(rel_path).parts
+        if not parts:
+            return True
+        if any(self._is_sync_protected_dir_name(dir_name) for dir_name in parts[:-1]):
+            return True
+        if rel_path in const.SYNC_PROTECTED_REL_PATHS:
+            return True
+        file_name: str = parts[-1]
+        if file_name in const.SYNC_PROTECTED_FILENAMES:
+            return True
+        return Path(file_name).suffix.lower() in const.GIT_SOURCE_BINARY_EXTS
+
+    def _get_path_depth(self, path: Path) -> int:
+        """
+        Summary:
+            パスの階層深さ（parts 長）を返します。
+        Args:
+            path: Path - 対象パス。
+        Returns:
+            int - パス要素数。
+        """
+        return len(path.parts)
+
+    def _handle_remove_readonly(
+        self,
+        func: Callable[[str], Any],
+        path: str,
+        exc: BaseException,
+    ) -> None:
+        """
+        Summary:
+            Windows の読み取り専用属性による削除失敗時に属性解除して再実行します。
+        Args:
+            func: Callable[[str], Any] - 失敗した削除関数。
+            path: str - 削除対象パス。
+            exc: BaseException - 発生した例外。
+        Returns:
+            None - 戻り値なし。
+        """
+        del exc
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+
     def _collect_git_files(self, target_path: Path) -> list[str]:
         """
         Summary:
@@ -864,37 +1085,30 @@ class FwsGitSourceBundleCore:
             parts.append(current_part)
         return parts
 
-    def _resolve_input_files(self, source_path: str) -> tuple[list[Path], bool]:
+    def _resolve_input_files(self, source_dir: Path) -> list[Path]:
         """
         Summary:
-            展開元指定（ファイルまたはフォルダ）から読み込み対象ファイル一覧と入力種別を解決します。
+            git_source ディレクトリ内のバンドルファイル一覧を解決します。
         Args:
-            source_path: str - 展開元パス。
+            source_dir: Path - 解決済みの git_source ディレクトリパス。
         Returns:
-            tuple[list[Path], bool] - (バンドルファイル一覧, フォルダ指定かどうか)。
+            list[Path] - ソート済みのバンドルファイル一覧。
         """
-        src: Path = Path(source_path).resolve()
-        if not src.exists():
-            raise FileNotFoundError(f"展開元が見つかりません: {src}")
-        if src.is_file():
-            return [src], False
-        if src.is_dir():
-            files: list[Path] = sorted(
-                p
-                for p in src.glob(
-                    f"{const.GIT_SOURCE_FILE_PREFIX}*{const.GIT_SOURCE_FILE_EXT}"
-                )
-                if p.is_file()
+        files: list[Path] = sorted(
+            p
+            for p in source_dir.glob(
+                f"{const.GIT_SOURCE_FILE_PREFIX}*{const.GIT_SOURCE_FILE_EXT}"
             )
-            if not files:
-                raise FileNotFoundError(
-                    f"展開元フォルダ内にバンドルファイルが見つかりません: {src}"
-                )
-            return files, True
-        raise FileNotFoundError(f"展開元が不正なパスです: {src}")
+            if p.is_file()
+        )
+        if not files:
+            raise FileNotFoundError(
+                f"展開元フォルダ内にバンドルファイルが見つかりません: {source_dir}"
+            )
+        return files
 
     def _parse_and_validate_bundles(
-        self, input_files: list[Path], out_root: Path, single_meta_per_file: bool
+        self, input_files: list[Path], out_root: Path
     ) -> dict[str, str]:
         """
         Summary:
@@ -902,7 +1116,6 @@ class FwsGitSourceBundleCore:
         Args:
             input_files: list[Path] - バンドルファイル一覧。
             out_root: Path - 展開先ルートパス（トラバーサル検査用）。
-            single_meta_per_file: bool - 1ファイルにつき META 行を1回のみ許可するかどうか。
         Returns:
             dict[str, str] - 相対パスをキー、復元後コンテンツを値とする辞書。
         """
@@ -935,19 +1148,9 @@ class FwsGitSourceBundleCore:
                         continue
                     meta_match: re.Match[str] | None = self._meta_pattern.match(line)
                     if meta_match:
-                        if single_meta_per_file and file_meta_count >= 1:
+                        if file_meta_count >= 1:
                             raise ValueError(
                                 f"パートファイル内に複数の META 行が存在します ({bundle_path.name}:{line_no})"
-                            )
-                        # 単一ファイル結合時、直前 META セクションの files 件数と実ブロック数の一致を確定する
-                        if (
-                            current_declared_files is not None
-                            and current_section_actual_files != current_declared_files
-                        ):
-                            raise ValueError(
-                                f"META の files 件数が実ブロック数と一致しません "
-                                f"({bundle_path.name}, part={current_section_part_label}): "
-                                f"declared={current_declared_files}, actual={current_section_actual_files}"
                             )
                         file_meta_count += 1
                         current_declared_files = int(meta_match.group(4))
@@ -1122,318 +1325,226 @@ class FwsGitSourceBundleCore:
         return joined + "\n" if eof_nl == "1" else joined
 
     def _validate_against_structure_file(
-        self, structure_file: str, parsed_files: dict[str, str]
+        self, structure_path: Path, parsed_files: dict[str, str]
     ) -> None:
         """
         Summary:
-            git_structure.txt に記載された全パスがバンドル内に存在するかを突合検証します。
+            git_structure.txt とバンドル内パスの双方向完全一致を突合検証します。
         Args:
-            structure_file: str - 構造定義ファイルのパス。
+            structure_path: Path - 解決済みの構造定義ファイルパス。
             parsed_files: dict[str, str] - バンドルから抽出されたファイル辞書。
         Returns:
             None - 戻り値なし。
         """
-        struct_path: Path = Path(structure_file).resolve()
-        if not struct_path.is_file():
-            raise FileNotFoundError(f"構造定義ファイルが見つかりません: {struct_path}")
-
-        required_paths: list[str] = []
-        raw_text: str = self._normalize_lf(struct_path.read_bytes().decode("utf-8"))
+        required_set: set[str] = set()
+        raw_text: str = self._normalize_lf(structure_path.read_bytes().decode("utf-8"))
         for line in raw_text.split("\n"):
             cleaned: str = line.strip()
             if cleaned and not cleaned.endswith("/"):
-                required_paths.append(cleaned)
+                required_set.add(cleaned)
 
         missing: list[str] = sorted(
-            path for path in required_paths if path not in parsed_files
+            path for path in required_set if path not in parsed_files
         )
-        if missing:
+        extra: list[str] = sorted(
+            path for path in parsed_files if path not in required_set
+        )
+        if missing or extra:
+            details: list[str] = []
+            if missing:
+                details.append(f"不足={missing}")
+            if extra:
+                details.append(f"余剰={extra}")
             raise ValueError(
-                f"構造定義ファイルにあるパスがバンドル内に不足しています: {missing}"
+                f"構造定義ファイルとバンドルの内容が一致しません ({', '.join(details)})"
             )
-
-    def _find_unmanaged_local_files(
-        self, out_root: Path, managed_paths: set[str]
-    ) -> list[str]:
-        """
-        Summary:
-            展開先配下に存在する除外対象外の未管理テキストファイル一覧を抽出します。
-        Args:
-            out_root: Path - 展開先ルートディレクトリ。
-            managed_paths: set[str] - 今回バンドルに含まれていた相対パス集合。
-        Returns:
-            list[str] - ソート済みの未管理ローカルファイル相対パス一覧。
-        """
-        unmanaged: list[str] = []
-        for item in out_root.rglob("*"):
-            if not item.is_file():
-                continue
-            rel_path: str = item.relative_to(out_root).as_posix()
-            if rel_path in managed_paths:
-                continue
-            if self._is_excluded_rel_path(rel_path):
-                continue
-            # バイナリファイルおよびUTF-8デコード不可ファイルは警告対象外
-            if self._read_normalized_utf8_text(item) is None:
-                continue
-            unmanaged.append(rel_path)
-        return sorted(unmanaged)
-    # endregion
+    #endregion
 <<<FWS_FILE_END path="core/fws_git_source_bundle_core.py" >>>
-<<<FWS_FILE_BEGIN path="data/.templateignore" sha256="db1b8bac13430df196180b04d33e4aef3a6c20ec17944a393f4e9b9a38886ab5" eof_nl="1" >>>
-# FWS Apps Template Generator Ignore File
-docs_*
-git_structure.txt
-git_source
-.gitkeep
-tests
-__pycache__
-.git
-.agent_tmp
-.venv
-venv
-<<<FWS_FILE_END path="data/.templateignore" >>>
-<<<FWS_FILE_BEGIN path="fws_apps_template_generator.py" sha256="8ff7915173bfc71787a94e127bdafc0341c16ee5d4a94f7b6ff373a6dd147e14" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="fws_apps_template_generator.py" sha256="4b6726d2c4c1465d79344205ae9bf212d39519762f54d624492de76f686bc0e2" eof_nl="1" >>>
 """
 Summary:
-    FWSアプリテンプレートジェネレータのエントリポイントモジュール。
+    FWSアプリテンプレートジェネレータの対話型エントリポイントモジュール。
 Description:
-    コマンドライン引数をパースし、FwsAppsTemplateGeneratorCore および
-    FwsGitSourceBundleCore を呼び出して、テンプレート生成や git_source の出力・展開を行います。
+    完全対話型メニューから FwsGitSourceBundleCore を呼び出し、
+    アプリ用初期ディレクトリ作成および git_source バンドルの同期・展開を実行します。
 Attachment:
     docs_fws_apps_template_generator/final_specification.md
 Version:
-    2.1.0.0
+    3.0.0.0
 """
-import argparse
 import sys
+from pathlib import Path
 
 from constant import fws_apps_template_generator_const as const
-from core import fws_apps_template_generator_core
 from core import fws_git_source_bundle_core
+
+_APP_DIR: Path = Path(__file__).resolve().parent
+"""Path - 本アプリケーションの配置ディレクトリ"""
+
+_BACKUP_ROOT_DIR: Path = _APP_DIR.joinpath(*const.TMP_BACKUP_REL_DIR)
+"""Path - 同期処理用の一時バックアップルートディレクトリ"""
+
+
+def _validate_app_name(app_name: str) -> None:
+    """
+    Summary:
+        Windows ファイルシステム上で安全なアプリ名かを検証します。
+    Args:
+        app_name: str - 検証対象のアプリ名。
+    Returns:
+        None - 戻り値なし。
+    Raises:
+        ValueError: 空文字・禁止文字・制御文字・末尾ピリオド/空白・予約名に該当する場合。
+    """
+    if not app_name:
+        raise ValueError("アプリ名は必須です。")
+    if app_name in (".", ".."):
+        raise ValueError(f"無効なアプリ名です: {app_name}")
+    if any(ch in const.WINDOWS_FORBIDDEN_NAME_CHARS for ch in app_name):
+        raise ValueError(f"アプリ名に使用できない文字が含まれています: {app_name}")
+    if any(ord(ch) < 32 for ch in app_name):
+        raise ValueError(f"アプリ名に制御文字は使用できません: {app_name}")
+    if app_name.endswith((".", " ")):
+        raise ValueError(
+            f"アプリ名の末尾にピリオドまたはスペースは使用できません: {app_name}"
+        )
+    if app_name.split(".")[0].upper() in const.WINDOWS_RESERVED_NAMES:
+        raise ValueError(f"アプリ名に Windows 予約名は使用できません: {app_name}")
+
+
+def _resolve_target_dir(
+    root_dir_str: str,
+    app_type_choice: str,
+    app_name: str,
+) -> Path:
+    """
+    Summary:
+        ルートディレクトリ・アプリ種別・アプリ名から対象ディレクトリ絶対パスを解決します。
+    Args:
+        root_dir_str: str - ルートディレクトリパス文字列。
+        app_type_choice: str - アプリ種別選択値（"1": console, "2": tkinter, "3": fws_lib）。
+        app_name: str - アプリ名（"1"/"2" 選択時のみ使用）。
+    Returns:
+        Path - 解決済みの対象ディレクトリパス。
+    Raises:
+        ValueError: 入力空・無効な種別・不正なアプリ名・ルート外参照の場合。
+        FileNotFoundError: 指定されたルートディレクトリが存在しない場合。
+    """
+    if not root_dir_str:
+        raise ValueError("ルートディレクトリパスは必須です。")
+
+    root_path: Path = Path(root_dir_str).resolve()
+    if not root_path.is_dir():
+        raise FileNotFoundError(
+            f"指定されたルートディレクトリが存在しません: {root_path}"
+        )
+
+    if app_type_choice == "3":
+        target_path: Path = root_path.joinpath(*const.APP_TYPE_LIB_DIR_PARTS).resolve()
+    else:
+        if app_type_choice == "1":
+            dir_parts: tuple[str, ...] = const.APP_TYPE_CONSOLE_DIR_PARTS
+        elif app_type_choice == "2":
+            dir_parts = const.APP_TYPE_TKINTER_DIR_PARTS
+        else:
+            raise ValueError(f"無効な対象種別選択です: {app_type_choice}")
+
+        _validate_app_name(app_name)
+        target_path = root_path.joinpath(*dir_parts, app_name).resolve()
+
+    if not target_path.is_relative_to(root_path):
+        raise ValueError(
+            f"対象ディレクトリがルートディレクトリ外を参照しています: {target_path}"
+        )
+    return target_path
+
+
+def _prompt_target_directory() -> Path:
+    """
+    Summary:
+        対話入力から対象アプリ（または fws_lib）のディレクトリパスを取得します。
+    Args:
+        None
+    Returns:
+        Path - 検証・解決済みの対象ディレクトリパス。
+    """
+    root_dir_str: str = input(
+        "ルートディレクトリパスを入力してください: "
+    ).strip(' "\'')
+    print("対象種別を選択してください:")
+    print("  1: console アプリ (fws_apps/console/<app_name>)")
+    print("  2: tkinter アプリ (fws_apps/tkinter/<app_name>)")
+    print("  3: fws_lib (fws_lib)")
+    app_type_choice: str = input("番号を入力してください (1-3): ").strip()
+    app_name: str = ""
+    if app_type_choice in ("1", "2"):
+        app_name = input("アプリ名を入力してください (例: fws_sample_app): ").strip()
+    return _resolve_target_dir(root_dir_str, app_type_choice, app_name)
 
 
 def main() -> None:
     """
     Summary:
-        fws_apps_template_generator のエントリポイントメソッド。
+        fws_apps_template_generator の対話型エントリポイント関数。
     Description:
-        コマンドライン引数をパースし、ソースバンドルの出力/展開、構造定義ファイルからの空構成生成、
-        または GUI/CLI テンプレートからの新規アプリ生成を実行します。
+        0 が選択されるまでメインメニューを繰り返し表示し、
+        初期ディレクトリ作成または git_source 同期・展開をコアロジックへ委譲します。
     Args:
         None
     Returns:
         None - 戻り値なし。
+    Example:
+        main()
     """
-    description_text: str = (
-        "=========================================\n"
-        f" FWS Apps Template Generator v{const.APP_VERSION}\n"
-        "=========================================\n"
-        "fwsプロジェクトのファイル構成生成と git_source バンドルの出力・展開を行うツールです。\n"
-        "GUI/CLI テンプレート展開、git_structure.txt からの空構成生成、\n"
-        "および git_source 分割バンドルの生成・整合性検証付き展開をサポートします。"
-    )
-    epilog_text: str = (
-        "【使用例】\n"
-        "  # 対象フォルダから git_structure.txt と git_source/ を生成する場合\n"
-        "  python fws_apps_template_generator.py -e -p ./target_app\n\n"
-        "  # git_source/ からローカルフォルダへソースを一括展開する場合（git_structure.txt 突合あり）\n"
-        "  python fws_apps_template_generator.py -s ./git_source -p ./target_app -f ./git_structure.txt\n\n"
-        "  # GUIテンプレートを使ってアプリを生成する場合\n"
-        "  python fws_apps_template_generator.py -p ./my_new_app -n my_new_app\n\n"
-        "  # CLIテンプレートを使ってアプリを生成する場合\n"
-        "  python fws_apps_template_generator.py -p ./my_cli_app -n my_cli_app -t cli\n\n"
-        "  # git_structure.txt から空構成のみを生成する場合\n"
-        "  python fws_apps_template_generator.py -p ./custom_app -f ./git_structure.txt"
+    print("=========================================")
+    print(f" FWS Apps Template Generator v{const.APP_VERSION}")
+    print("=========================================")
+
+    fws_git_source_bundle_core_obj: fws_git_source_bundle_core.FwsGitSourceBundleCore = (
+        fws_git_source_bundle_core.FwsGitSourceBundleCore()
     )
 
-    parser: argparse.ArgumentParser = argparse.ArgumentParser(
-        description=description_text,
-        epilog=epilog_text,
-        formatter_class=argparse.RawTextHelpFormatter,
-    )
-
-    parser.add_argument("-p", "--path", help="出力先（または対象）ディレクトリのルートパス")
-    parser.add_argument("-n", "--app-name", help="アプリケーション名（例: fws_sample_app）")
-    parser.add_argument(
-        "-f",
-        "--file",
-        help="読み込む構造定義ファイル (git_structure.txt 等。--source 併用時は突合検証に使用)",
-    )
-    parser.add_argument(
-        "-t",
-        "--type",
-        choices=["gui", "cli"],
-        help="生成するテンプレートの種類 (デフォルト: gui)",
-    )
-    parser.add_argument(
-        "-e",
-        "--export-source",
-        action="store_true",
-        help="-p の対象ディレクトリから git_structure.txt と git_source/ を生成",
-    )
-    parser.add_argument(
-        "-s",
-        "--source",
-        help="展開元の git_source/ フォルダまたは git_source_*.txt ファイルパス（-p へ展開）",
-    )
-    parser.add_argument(
-        "--max-kb",
-        type=int,
-        default=const.GIT_SOURCE_DEFAULT_MAX_KB,
-        help=f"--export-source 時の分割上限サイズ（KB、既定: {const.GIT_SOURCE_DEFAULT_MAX_KB}）",
-    )
-    parser.add_argument(
-        "--no-pause",
-        action="store_true",
-        help="終了時の Enter キー待ちをスキップ",
-    )
-
-    args: argparse.Namespace = parser.parse_args()
-    no_pause: bool = args.no_pause
-
-    # すべての入力検証およびコア処理例外を最上位で捕捉し、標準エラー出力へ通知する
     try:
-        out_path_str: str | None = args.path
-        app_name_str: str | None = args.app_name
-        template_type: str | None = args.type
-        structure_file: str | None = args.file
-        export_source: bool = args.export_source
-        source_path: str | None = args.source
-        max_kb: int = args.max_kb
+        while True:
+            print("\nメニューを選択してください:")
+            print("  1: 初期ディレクトリ作成")
+            print("  2: アプリファイル同期・展開")
+            print("  0: 終了")
+            menu_choice: str = input("番号を入力してください (0-2): ").strip()
 
-        # CLI 引数の矛盾組み合わせを検証
-        if export_source and (source_path or structure_file or template_type or app_name_str):
-            raise ValueError(
-                "--export-source は --source, --file, --type, --app-name と併用できません。"
-            )
-        if source_path and (template_type or app_name_str):
-            raise ValueError("--source は --type, --app-name と併用できません。")
-        if structure_file and not source_path and (template_type or app_name_str):
-            raise ValueError("--file 単体実行時は --type, --app-name と併用できません。")
+            if menu_choice == "0":
+                print("終了します。")
+                break
 
-        # 実質すべてのCLI引数が未指定のときのみ対話モードの4択メニューを表示する
-        if (
-            not export_source
-            and not source_path
-            and not structure_file
-            and not template_type
-            and not out_path_str
-            and not app_name_str
-        ):
-            print("実行モードを選択してください:")
-            print("  1: git_source からソース一括展開（ローカル反映）")
-            print("  2: git_structure.txt + git_source を生成（Git更新用）")
-            print("  3: git_structure.txt から空ファイル構成のみ生成")
-            print("  4: GUI / CLI テンプレートから新規アプリ生成")
-            menu_choice: str = input("番号を入力してください (1-4): ").strip()
-
-            if menu_choice == "1":
-                source_path = input(
-                    "展開元の git_source フォルダまたは git_source_*.txt のパスを入力してください: "
-                ).strip(' "\'')
-                if not source_path:
-                    raise ValueError("展開元パスは必須です。")
-                out_path_str = input(
-                    "展開先ディレクトリのルートパスを入力してください: "
-                ).strip(' "\'')
-                structure_input: str = input(
-                    "突合用の git_structure.txt パスを入力してください（省略する場合は空Enter）: "
-                ).strip(' "\'')
-                if structure_input:
-                    structure_file = structure_input
-            elif menu_choice == "2":
-                export_source = True
-                out_path_str = input(
-                    "生成対象ディレクトリのルートパスを入力してください: "
-                ).strip(' "\'')
-            elif menu_choice == "3":
-                structure_file = input(
-                    "読み込む構造定義ファイル (git_structure.txt 等) のパスを入力してください: "
-                ).strip(' "\'')
-                if not structure_file:
-                    raise ValueError("構造定義ファイルのパスは必須です。")
-                out_path_str = input(
-                    "出力先ディレクトリのルートパスを入力してください: "
-                ).strip(' "\'')
-            elif menu_choice == "4":
-                mode: str = input(
-                    "テンプレート種別を選択してください (1: GUIテンプレート, 2: CLIテンプレート): "
-                ).strip()
-                if mode == "2":
-                    template_type = "cli"
+            try:
+                if menu_choice == "1":
+                    target_dir: Path = _prompt_target_directory()
+                    init_items: list[
+                        fws_git_source_bundle_core.FwsWorkspaceInitItem
+                    ] = fws_git_source_bundle_core_obj.init_app_workspace(target_dir)
+                    print("\n初期ディレクトリ作成結果:")
+                    for item in init_items:
+                        print(f"  [{item['status']}] {item['path']}")
+                elif menu_choice == "2":
+                    target_dir = _prompt_target_directory()
+                    sync_result: fws_git_source_bundle_core.FwsGitSourceSyncResult = (
+                        fws_git_source_bundle_core_obj.sync_app_from_git_source(
+                            target_dir=target_dir,
+                            backup_root_dir=_BACKUP_ROOT_DIR,
+                        )
+                    )
+                    print("\n同期・展開が完了しました:")
+                    print(f"  deleted_files : {sync_result['deleted_files']}")
+                    print(f"  deleted_dirs  : {sync_result['deleted_dirs']}")
+                    print(f"  created       : {sync_result['created']}")
+                    print(f"  updated       : {sync_result['updated']}")
+                    print(f"  skipped       : {sync_result['skipped']}")
                 else:
-                    if mode != "1":
-                        print("無効な選択です。デフォルトのGUIテンプレートを使用します。")
-                    template_type = "gui"
-                out_path_str = input(
-                    "出力先ディレクトリのルートパスを入力してください: "
-                ).strip(' "\'')
-                app_name_str = input(
-                    "アプリケーション名を入力してください（例: fws_sample_app）: "
-                ).strip()
-            else:
-                raise ValueError(f"無効なメニュー選択です: {menu_choice}")
-
-        if export_source:
-            if not out_path_str:
-                raise ValueError("対象ディレクトリ (-p/--path) は必須です。")
-
-            fws_git_source_bundle_core_obj: fws_git_source_bundle_core.FwsGitSourceBundleCore = (
-                fws_git_source_bundle_core.FwsGitSourceBundleCore()
-            )
-            fws_git_source_bundle_core_obj.export_git_source(
-                target_dir=out_path_str,
-                max_part_kb=max_kb,
-            )
-        elif source_path:
-            if not out_path_str:
-                raise ValueError("展開先ディレクトリ (-p/--path) は必須です。")
-
-            fws_git_source_bundle_core_obj = (
-                fws_git_source_bundle_core.FwsGitSourceBundleCore()
-            )
-            fws_git_source_bundle_core_obj.import_git_source(
-                source_path=source_path,
-                output_dir=out_path_str,
-                structure_file=structure_file,
-            )
-        elif structure_file:
-            if not out_path_str:
-                raise ValueError("出力先ディレクトリ (-p/--path) は必須です。")
-
-            fws_apps_template_generator_core_obj: fws_apps_template_generator_core.FwsAppsTemplateGeneratorCore = (
-                fws_apps_template_generator_core.FwsAppsTemplateGeneratorCore(
-                    output_path=out_path_str,
-                )
-            )
-            fws_apps_template_generator_core_obj.generate_from_structure_file(
-                structure_file
-            )
-            print("Generation completed successfully.")
-        else:
-            if not out_path_str or not app_name_str:
-                raise ValueError(
-                    "テンプレート生成には出力先ディレクトリ (-p/--path) とアプリケーション名 (-n/--app-name) が必須です。"
-                )
-
-            fws_apps_template_generator_core_obj = (
-                fws_apps_template_generator_core.FwsAppsTemplateGeneratorCore(
-                    output_path=out_path_str,
-                    app_name=app_name_str,
-                    template_type=template_type or "gui",
-                )
-            )
-            fws_apps_template_generator_core_obj.generate_from_template()
-            print("Generation completed successfully.")
-
-        if not no_pause:
-            input("\n処理が完了しました。Enterキーを押して終了してください...")
-    except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
-        if not no_pause:
-            input("\nエラーが発生しました。Enterキーを押して終了してください...")
-        sys.exit(1)
+                    print(f"Error: 無効なメニュー選択です: {menu_choice}", file=sys.stderr)
+            except Exception as e:
+                print(f"Error: {e}", file=sys.stderr)
+    except (KeyboardInterrupt, EOFError):
+        print("\n入力が中断されたため終了します。")
 
 
 if __name__ == "__main__":

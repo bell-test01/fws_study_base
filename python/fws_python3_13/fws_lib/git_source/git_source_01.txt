@@ -1,5 +1,5 @@
-<<<FWS_BUNDLE_META app="fws_lib" part="1/2" files="38" >>>
-<<<FWS_FILE_BEGIN path="README.md" sha256="361cbe26f819958934e77f4d037467c6057ac144dff3326a4d59881d64795859" eof_nl="1" >>>
+<<<FWS_BUNDLE_META app="fws_lib" part="1/3" files="35" >>>
+<<<FWS_FILE_BEGIN path="README.md" sha256="971122239fe6391570bf1d871212b0c8d087fa832d65f35988c75bee76ec247b" eof_nl="1" >>>
 # fws_lib (Fugashi WorkShop 共通ライブラリ)
 
 ## 概要
@@ -23,6 +23,21 @@
 ## バージョン別更新ファイル履歴
 
 バージョンごとに新規作成・更新したファイル一覧を記録します（今後のバージョンアップ時は新しいバージョン見出しを追記してください）。
+
+### 5.5.0.0
+
+- `README.md`
+- `constant/fws_const_lib.py`
+- `demos/gui/utils/fws_gui_util_dialog_demo.py`
+- `demos/gui/utils/fws_gui_util_tkinter_demo.py`
+- `docs_fws_lib/01_architecture_and_spec.md`
+- `docs_fws_lib/02_active_tasks_and_handover.md`
+- `docs_fws_lib/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_source/git_source_02.txt`
+- `git_structure.txt`
+- `gui/utils/fws_gui_util_dialog.py`
+- `gui/utils/fws_gui_util_tkinter.py`
 
 ### 5.4.0.0
 
@@ -294,7 +309,7 @@
 - `demos/gui/widgets/fws_gui_wgt_text_scrolled_demo.py`
 - `demos/gui/widgets/fws_gui_wgt_treeview_editable_demo.py`
 <<<FWS_FILE_END path="README.md" >>>
-<<<FWS_FILE_BEGIN path="constant/fws_const_lib.py" sha256="8063eb1a1c6ebeb2f2e9eb793c10e485316c172a60c1d14ac72d0efd72237bab" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="constant/fws_const_lib.py" sha256="41a58c10dbc1f6ffa3546c50a448f5b511bb55d52e0874aba16c76638dc97d7c" eof_nl="1" >>>
 """
 Summary:
     fws_lib パッケージ全体の定数モジュール。
@@ -304,11 +319,11 @@ Description:
 Attachment:
     なし
 Version:
-    5.4.0.0
+    5.9.0.0
 """
 
 #region constants
-APP_VERSION: str = "5.4.0.0"
+APP_VERSION: str = "5.9.0.0"
 """str - アプリケーション/ライブラリバージョン"""
 
 LIB_VERSION: str = APP_VERSION
@@ -701,7 +716,7 @@ def build_demo(
     )
     _refresh_paths_tree(ent_project, ent_app, ent_name, trv_paths)
 <<<FWS_FILE_END path="demos/general/fws_app_paths_demo.py" >>>
-<<<FWS_FILE_BEGIN path="demos/general/fws_common_master_demo.py" sha256="97b4eaf71533a8397aaee43e0f8020ca8006c3c8608712e952f95282cad6b335" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="demos/general/fws_common_master_demo.py" sha256="a18a79b3af28c97bc1505167520abb262e438f542a5cba7826f96a2d2a0911da" eof_nl="1" >>>
 """
 Summary:
     fws_common_master 単体動作確認デモモジュール。
@@ -713,7 +728,7 @@ Description:
 Attachment:
     なし
 Version:
-    5.0.0.0
+    5.6.0.0
 """
 
 from collections.abc import Callable
@@ -967,6 +982,33 @@ def _btn_msg_click(
     resolved: str = fws_common_master.get_message(message_id, params=params)
     lbl_output.configure(text=f"解決メッセージ:\n{resolved}")
     log_callback("fws_common_master", f"get_message('{message_id}') -> {resolved!r}")
+
+
+def _btn_msg_no_double_click(
+    lbl_output: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        二重置換防止確認ボタン押下時のイベント処理を行います。
+    Description:
+        パラメータ値に別プレースホルダー（{1}）を含む引数リストを I003 へ渡し、
+        1パス置換によって二重置換が発生しない結果をラベルとログへ表示します。
+    Args:
+        lbl_output: ttk.Label - 実行結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    UserAction:
+        二重置換防止確認ボタンクリック - {1}_backup.txt が二重置換されずに表示される。
+    """
+    params: list[str] = ["{1}_backup.txt", "output", "P001", "P002"]
+    resolved: str = fws_common_master.get_message("I003", params=params)
+    lbl_output.configure(text=f"二重置換防止確認 (I003):\n{resolved}")
+    log_callback(
+        "fws_common_master",
+        f"二重置換防止確認 get_message('I003', {params}) -> {resolved!r}",
+    )
 
 
 def _btn_code_single_click(
@@ -1291,19 +1333,27 @@ def build_demo(
         text="未登録キー KeyError 確認",
         command=partial(_btn_key_error_click, lbl_output, log_callback),
     )
-    btn_key_error.pack(side=tk.LEFT)
+    btn_key_error.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_msg_no_double: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="二重置換防止確認",
+        command=partial(_btn_msg_no_double_click, lbl_output, log_callback),
+    )
+    btn_msg_no_double.pack(side=tk.LEFT)
 <<<FWS_FILE_END path="demos/general/fws_common_master_demo.py" >>>
-<<<FWS_FILE_BEGIN path="demos/general/fws_csv_demo.py" sha256="ce4a81f7656bc13b063edd5ac9f306774cb6cdead5ad3831d1dd43a5bf15e19f" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="demos/general/fws_csv_demo.py" sha256="f3691229f2974742a64f6d10878c5a202afe95ec2536ae216aff9bd8ab9621a3" eof_nl="1" >>>
 """
 Summary:
     fws_csv 単体動作確認デモモジュール。
 Description:
     一時ディレクトリ配下の CSV/TSV ファイルに対して write_csv_dicts / read_csv_dicts を実行し、
-    日本語・カンマ・改行を含むデータの可逆往復、UTF-8 BOM 有無、および空行非混入を確認するデモUIを構築します。
+    日本語・カンマ・改行を含むデータの可逆往復、UTF-8 BOM 有無、空行非混入、および
+    アトミック保存（.tmp 非残存・失敗時既存ファイル非破壊）を確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    2.7.0.0
+    5.9.0.0
 """
 
 #region imports
@@ -1431,7 +1481,20 @@ def build_demo(
             _on_read_confirm_click, var_format, lbl_status, txt_preview, log_callback
         ),
     )
-    btn_read.pack(side=tk.LEFT)
+    btn_read.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_atomic_error: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="失敗時非破壊確認 (cp932)",
+        command=partial(
+            _on_atomic_error_check_click,
+            var_format,
+            lbl_status,
+            txt_preview,
+            log_callback,
+        ),
+    )
+    btn_atomic_error.pack(side=tk.LEFT)
 #endregion
 
 
@@ -1523,16 +1586,21 @@ def _on_write_sample_click(
     # newline="" 欠落時に生じる余分な空行（\r\r\n または連続 \r\n\r\n）が混入していないか検証する
     has_extra_blank_lines: bool = (b"\r\r\n" in raw_bytes) or (b"\r\n\r\n" in raw_bytes)
     raw_text: str = raw_bytes.decode("utf-8-sig")
+    remaining_tmps: list[Path] = list(
+        target_path.parent.glob(f".{target_path.stem}_*.tmp")
+    )
 
     _update_text_preview(txt_preview, raw_text)
     status_text: str = (
         f"書き出し完了: {target_path.name} / BOM={'あり' if has_bom else 'なし'} / "
-        f"空行混入={'あり' if has_extra_blank_lines else 'なし'}"
+        f"空行混入={'あり' if has_extra_blank_lines else 'なし'} / "
+        f".tmp 残存数={len(remaining_tmps)} 件"
     )
     lbl_status.configure(text=status_text)
     log_callback(
         "fws_csv",
-        f"write_csv_dicts() 完了: {target_path} (BOM={has_bom}, 空行混入={has_extra_blank_lines})",
+        f"write_csv_dicts() 完了: {target_path} (BOM={has_bom}, 空行混入={has_extra_blank_lines}, "
+        f".tmp 残存数={len(remaining_tmps)} 件)",
     )
 
 
@@ -1580,8 +1648,363 @@ def _on_read_confirm_click(
         "fws_csv",
         f"read_csv_dicts() 完了: {target_path.name} -> {len(rows)} 件復元",
     )
+
+
+def _on_atomic_error_check_click(
+    var_format: tk.StringVar,
+    lbl_status: ttk.Label,
+    txt_preview: tk.Text,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        エンコードエラー発生時に既存ファイルが破壊されず .tmp が残存しないことを検証します。
+    Description:
+        対象ファイルが未作成の場合は先にサンプル行を書き出し、書き込み前バイト列を記録します。
+        続いて cp932 非対応文字を含む行を書き込み、送出される UnicodeEncodeError を捕捉した上で、
+        既存ファイル内容の一致および一時ファイル（.tmp）残存数を表示・記録します。
+    Args:
+        var_format: tk.StringVar - 形式選択変数。
+        lbl_status: ttk.Label - 検証結果ステータスラベル。
+        txt_preview: tk.Text - 検証詳細表示用テキストウィジェット。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    target_path, delimiter = _resolve_target_spec(var_format)
+    if not target_path.exists():
+        fws_csv.write_csv_dicts(target_path, _SAMPLE_ROWS, delimiter=delimiter)
+
+    before_bytes: bytes = target_path.read_bytes()
+    try:
+        fws_csv.write_csv_dicts(
+            target_path,
+            [{"id": "err", "name": "😀", "note": "cp932不可"}],
+            encoding="cp932",
+            delimiter=delimiter,
+        )
+    except UnicodeEncodeError as err:
+        after_bytes: bytes = target_path.read_bytes()
+        is_preserved: bool = before_bytes == after_bytes
+        remaining_tmps: list[Path] = list(
+            target_path.parent.glob(f".{target_path.stem}_*.tmp")
+        )
+        preserved_label: str = "保護OK（一致）" if is_preserved else "破損（不一致）"
+        status_text: str = (
+            f"失敗時検証完了: 例外={type(err).__name__} / "
+            f"既存内容={preserved_label} / .tmp 残存数={len(remaining_tmps)} 件"
+        )
+        preview_text: str = (
+            f"対象ファイル: {target_path}\n"
+            f"捕捉例外: {type(err).__name__}: {err}\n"
+            f"既存内容保護: {preserved_label}\n"
+            f".tmp 残存数: {len(remaining_tmps)} 件\n"
+            f"\n--- 既存ファイル内容 ---\n"
+            f"{after_bytes.decode('utf-8-sig')}"
+        )
+        _update_text_preview(txt_preview, preview_text)
+        lbl_status.configure(text=status_text)
+        log_callback("fws_csv", f"失敗時非破壊確認: {status_text}")
+        return
+
+    status_text = f"失敗時検証異常: UnicodeEncodeError が発生しませんでした ({target_path.name})"
+    _update_text_preview(txt_preview, status_text)
+    lbl_status.configure(text=status_text)
+    log_callback("fws_csv", status_text)
 #endregion
 <<<FWS_FILE_END path="demos/general/fws_csv_demo.py" >>>
+<<<FWS_FILE_BEGIN path="demos/general/fws_exception_core_demo.py" sha256="f1d3e915d2f10aa9bb5e9b68f594bf5cc9ba112958a456626c4e5a4fbed02390" eof_nl="1" >>>
+"""
+Summary:
+    fws_exception_core 単体動作確認デモモジュール。
+Description:
+    format_exception_traceback / build_error_summary / record_exception_log の動作を
+    ボタン操作トリガーで確認するデモUIを構築します。
+Attachment:
+    なし
+Version:
+    5.8.0.0
+"""
+#region imports
+from collections.abc import Callable
+from functools import partial
+from pathlib import Path
+import tempfile
+import tkinter as tk
+from tkinter import ttk
+
+from fws_lib.general import fws_exception_core
+from fws_lib.general import fws_log
+#endregion
+
+_DEMO_LOG_PATH: Path = (
+    Path(tempfile.gettempdir())
+    / "fws_lib_demos"
+    / "fws_exception_core_demo.log"
+)
+
+
+#region Private Functions
+def _capture_sample_exception(detail_message: str) -> ValueError:
+    """
+    Summary:
+        トレースバック付きデモ用 ValueError インスタンスを生成します。
+    Description:
+        実際に例外を送出・捕捉して __traceback__ が付与された例外オブジェクトを返却します。
+    Args:
+        detail_message: str - 例外メッセージ文字列。
+    Returns:
+        ValueError - トレースバック付きの例外インスタンス。
+    """
+    try:
+        raise ValueError(detail_message)
+    except ValueError as err:
+        return err
+
+
+def _refresh_log_preview(txt_log: tk.Text) -> None:
+    """
+    Summary:
+        ログファイル末尾25行を読み込んでプレビュー欄を更新します。
+    Description:
+        一時ログファイルが存在する場合に末尾25行を抽出し、テキスト欄を再描画して末尾へスクロールします。
+    Args:
+        txt_log: tk.Text - ログ表示用テキストウィジェット。
+    Returns:
+        None - 戻り値なし。
+    """
+    if not _DEMO_LOG_PATH.is_file():
+        return
+    lines: list[str] = _DEMO_LOG_PATH.read_text(encoding="utf-8").splitlines()
+    tail_text: str = "\n".join(lines[-25:])
+    txt_log.delete("1.0", tk.END)
+    txt_log.insert("1.0", tail_text)
+    txt_log.see(tk.END)
+
+
+def _on_format_traceback_click(
+    ent_message: ttk.Entry,
+    txt_result: tk.Text,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        format_exception_traceback の整形結果を結果欄へ表示します。
+    Description:
+        入力メッセージからトレースバック付き例外を生成し、整形結果を表示・通知します。
+    Args:
+        ent_message: ttk.Entry - 例外メッセージ入力欄。
+        txt_result: tk.Text - 実行結果表示テキスト欄。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    detail: str = ent_message.get().strip() or "サンプルの不正値エラー"
+    sample_error: ValueError = _capture_sample_exception(detail)
+    tb_text: str = fws_exception_core.format_exception_traceback(
+        type(sample_error), sample_error, sample_error.__traceback__
+    )
+    txt_result.delete("1.0", tk.END)
+    txt_result.insert("1.0", f"[format_exception_traceback]\n{tb_text}")
+    log_callback("fws_exception_core", f"トレースバック整形完了: {detail}")
+
+
+def _on_build_summary_click(
+    ent_message: ttk.Entry,
+    txt_result: tk.Text,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        build_error_summary の生成結果を結果欄へ表示します。
+    Description:
+        入力メッセージからエラー概要文言を生成し、結果欄へ表示・通知します。
+    Args:
+        ent_message: ttk.Entry - 例外メッセージ入力欄。
+        txt_result: tk.Text - 実行結果表示テキスト欄。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    detail: str = ent_message.get().strip() or "サンプルの不正値エラー"
+    summary: str = fws_exception_core.build_error_summary(ValueError, ValueError(detail))
+    txt_result.delete("1.0", tk.END)
+    txt_result.insert("1.0", f"[build_error_summary]\n{summary}")
+    log_callback("fws_exception_core", f"エラー概要生成完了: {detail}")
+
+
+def _on_record_log_click(
+    fws_logger_obj: fws_log.FwsLogger,
+    ent_tag: ttk.Entry,
+    ent_message: ttk.Entry,
+    txt_log: tk.Text,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        record_exception_log で例外を一時ログファイルへ記録し、プレビューを更新します。
+    Description:
+        指定タグとメッセージでトレースバック付き例外を FwsLogger へ記録し、
+        ログファイル末尾プレビューを再読み込みします。
+    Args:
+        fws_logger_obj: fws_log.FwsLogger - 出力先ロガーインスタンス。
+        ent_tag: ttk.Entry - ログ識別タグ入力欄。
+        ent_message: ttk.Entry - 例外メッセージ入力欄。
+        txt_log: tk.Text - ログプレビュー表示テキスト欄。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    tag: str = ent_tag.get().strip() or "DEMO_EXCEPTION"
+    detail: str = ent_message.get().strip() or "サンプルの不正値エラー"
+    sample_error: ValueError = _capture_sample_exception(detail)
+    fws_exception_core.record_exception_log(
+        fws_logger_obj,
+        tag,
+        type(sample_error),
+        sample_error,
+        sample_error.__traceback__,
+    )
+    _refresh_log_preview(txt_log)
+    log_callback("fws_exception_core", f"ログ記録完了 [{tag}]: {detail}")
+
+
+def _on_parent_destroy(
+    parent: ttk.Frame,
+    fws_logger_obj: fws_log.FwsLogger,
+    event: tk.Event,
+) -> None:
+    """
+    Summary:
+        親フレーム破棄時にデモ用ロガーを確実にクローズします。
+    Description:
+        破棄イベント対象が parent 自身である場合のみロガーのハンドラを解放します。
+    Args:
+        parent: ttk.Frame - デモ配置先の親フレーム。
+        fws_logger_obj: fws_log.FwsLogger - クローズ対象のロガーインスタンス。
+        event: tk.Event - Tkinter Destroy イベントオブジェクト。
+    Returns:
+        None - 戻り値なし。
+    """
+    if event.widget is parent:
+        fws_logger_obj.close()
+#endregion
+
+
+#region Public Functions
+def build_demo(
+    parent: ttk.Frame,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        fws_exception_core の単体動作確認ステージを構築します。
+    Description:
+        初期構築時は例外やダイアログを発生させず、ボタン操作で
+        format_exception_traceback / build_error_summary / record_exception_log を
+        確認できるデモUIを構築します。
+    Args:
+        parent: ttk.Frame - デモウィジェット配置先の親フレーム。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    Example:
+        build_demo(parent_frame, log_callback)
+        # -> None (デモUIを構築)
+    """
+    parent.columnconfigure(0, weight=1)
+    parent.rowconfigure(0, weight=1)
+
+    frm_root: ttk.Frame = ttk.Frame(parent)
+    frm_root.grid(row=0, column=0, sticky=tk.NSEW)
+    frm_root.columnconfigure(1, weight=1)
+    frm_root.rowconfigure(5, weight=1)
+    frm_root.rowconfigure(7, weight=1)
+
+    fws_logger_obj: fws_log.FwsLogger = fws_log.FwsLogger(
+        logger_name="fws_exception_core_demo",
+        log_file_path=_DEMO_LOG_PATH,
+        log_level=fws_log.FwsLogLevelEnum.INFO,
+        is_enable_console=False,
+    )
+    parent.bind(
+        "<Destroy>", partial(_on_parent_destroy, parent, fws_logger_obj), add="+"
+    )
+
+    lbl_guide: ttk.Label = ttk.Label(
+        frm_root,
+        text=f"ログ出力先: {_DEMO_LOG_PATH}（構築時は例外・ダイアログを発生させません）",
+    )
+    lbl_guide.grid(row=0, column=0, columnspan=2, pady=(0, 6), sticky=tk.W)
+
+    lbl_tag: ttk.Label = ttk.Label(frm_root, text="ログ識別タグ:")
+    lbl_tag.grid(row=1, column=0, padx=(0, 8), pady=3, sticky=tk.W)
+
+    ent_tag: ttk.Entry = ttk.Entry(frm_root)
+    ent_tag.insert(0, "DEMO_EXCEPTION")
+    ent_tag.grid(row=1, column=1, pady=3, sticky=tk.EW)
+
+    lbl_message: ttk.Label = ttk.Label(frm_root, text="例外メッセージ:")
+    lbl_message.grid(row=2, column=0, padx=(0, 8), pady=3, sticky=tk.W)
+
+    ent_message: ttk.Entry = ttk.Entry(frm_root)
+    ent_message.insert(0, "fws_exception_core 動作確認用 ValueError")
+    ent_message.grid(row=2, column=1, pady=3, sticky=tk.EW)
+
+    frm_buttons: ttk.Frame = ttk.Frame(frm_root)
+    frm_buttons.grid(row=3, column=0, columnspan=2, pady=6, sticky=tk.W)
+
+    lbl_result: ttk.Label = ttk.Label(frm_root, text="関数実行結果:")
+    lbl_result.grid(row=4, column=0, columnspan=2, sticky=tk.W)
+
+    txt_result: tk.Text = tk.Text(
+        frm_root, height=7, font=("Consolas", 9), undo=True
+    )
+    txt_result.insert(
+        "1.0",
+        "上部ボタンを押下すると整形結果・エラー概要が表示されます。",
+    )
+    txt_result.grid(row=5, column=0, columnspan=2, pady=(2, 6), sticky=tk.NSEW)
+
+    lbl_log: ttk.Label = ttk.Label(frm_root, text="ログファイル末尾プレビュー（最新25行）:")
+    lbl_log.grid(row=6, column=0, columnspan=2, sticky=tk.W)
+
+    txt_log: tk.Text = tk.Text(
+        frm_root, height=7, font=("Consolas", 9), undo=True
+    )
+    txt_log.grid(row=7, column=0, columnspan=2, pady=(2, 0), sticky=tk.NSEW)
+
+    btn_format: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="format_exception_traceback 実行",
+        command=partial(_on_format_traceback_click, ent_message, txt_result, log_callback),
+    )
+    btn_format.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_summary: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="build_error_summary 実行",
+        command=partial(_on_build_summary_click, ent_message, txt_result, log_callback),
+    )
+    btn_summary.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_record: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="record_exception_log 実行",
+        command=partial(
+            _on_record_log_click,
+            fws_logger_obj,
+            ent_tag,
+            ent_message,
+            txt_log,
+            log_callback,
+        ),
+    )
+    btn_record.pack(side=tk.LEFT)
+
+    _refresh_log_preview(txt_log)
+#endregion
+<<<FWS_FILE_END path="demos/general/fws_exception_core_demo.py" >>>
 <<<FWS_FILE_BEGIN path="demos/general/fws_exception_demo.py" sha256="97f1e9cf9d16cdf406fd5d0544f1fa6478612ea39c60dd1dbdc637f9f0ce4575" eof_nl="1" >>>
 """
 Summary:
@@ -1818,18 +2241,18 @@ def build_demo(
     )
     btn_hierarchy.pack(side=tk.LEFT)
 <<<FWS_FILE_END path="demos/general/fws_exception_demo.py" >>>
-<<<FWS_FILE_BEGIN path="demos/general/fws_file_demo.py" sha256="eb081e88680eae7fa380d76caee626affd28c2396c03efff256fbc53ff03778a" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="demos/general/fws_file_demo.py" sha256="d3ad3a881f242a4d0a552a8f38a7692a0a1b32d4ba1d11a586c765b60c2dbe73" eof_nl="1" >>>
 """
 Summary:
     fws_file 単体動作確認デモモジュール。
 Description:
     ワークスペースの実ファイルには一切触れず、tempfile.TemporaryDirectory 配下の
     隔離サンドボックス内でのみ作成・読込・コピー・タイムスタンプ付きコピー・移動・
-    ファイル名無害化・重複回避パス生成・ディレクトリ探索を安全に確認するデモUIを構築します。
+    ファイル名無害化・重複回避パス生成・バイトサイズ整形・ディレクトリ探索を安全に確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    2.4.0.0
+    5.6.0.0
 """
 
 from collections.abc import Callable
@@ -2121,6 +2544,37 @@ def _on_make_unique_path_click(
     log_callback("fws_file", f"make_unique_path() 完了: {rel_path_str}")
 
 
+def _on_format_file_size_click(
+    txt_preview: tk.Text,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        代表的なバイト数および負値に対して format_file_size を実行します。
+    Description:
+        0 / 1023 / 1024 / 1536 / 1048576 / 1024**3 および -1（ValueError 捕捉）の
+        変換結果をプレビュー欄とイベントログへ出力します。
+    Args:
+        txt_preview: tk.Text - 変換結果表示用テキスト欄。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    test_sizes: tuple[int, ...] = (0, 1023, 1024, 1536, 1048576, 1024**3, -1)
+    lines: list[str] = ["[format_file_size 変換結果]"]
+    for size_bytes in test_sizes:
+        try:
+            formatted: str = fws_file.format_file_size(size_bytes)
+            lines.append(f"{size_bytes} -> {formatted!r}")
+        except ValueError as exc:
+            lines.append(f"{size_bytes} -> ValueError: {exc}")
+
+    result_text: str = "\n".join(lines)
+    txt_preview.delete("1.0", tk.END)
+    txt_preview.insert("1.0", result_text)
+    log_callback("fws_file", f"format_file_size() 確認完了:\n{result_text}")
+
+
 def _on_container_destroy(
     container: ttk.Frame,
     sandbox_state: dict[str, Any],
@@ -2286,7 +2740,14 @@ def build_demo(
             log_callback,
         ),
     )
-    btn_unique.pack(side=tk.LEFT)
+    btn_unique.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_format_size: ttk.Button = ttk.Button(
+        frm_toolbar_ext,
+        text="サイズ整形 (format_file_size)",
+        command=partial(_on_format_file_size_click, txt_preview, log_callback),
+    )
+    btn_format_size.pack(side=tk.LEFT)
 
     _refresh_sandbox_tree(sandbox_root, lst_entries)
 <<<FWS_FILE_END path="demos/general/fws_file_demo.py" >>>
@@ -3241,17 +3702,19 @@ def build_demo(
 
     _refresh_memo_list(fws_sqlite_obj, lst_memos, lbl_count)
 <<<FWS_FILE_END path="demos/general/fws_sqlite_demo.py" >>>
-<<<FWS_FILE_BEGIN path="demos/general/fws_string_demo.py" sha256="f54f40a5a70cb147f6647739298c13ed9e217761965ed1404c0862049294660e" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="demos/general/fws_string_demo.py" sha256="08c9976996fb9f97cabe2f166cc40aa6e8e5b595cdfdaa12ae87aceb61fcce4b" eof_nl="1" >>>
 """
 Summary:
     fws_string 単体動作確認デモモジュール。
 Description:
     is_empty_or_whitespace 判定、get_datetime_to_format_string による日時書式変換、
-    および escape_newlines / unescape_newlines による可逆改行エスケープを確認するデモUIを構築します。
+    escape_newlines / unescape_newlines による可逆改行エスケープ、
+    truncate_text による文字数省略整形、および normalize_search_text による
+    検索用テキスト正規化を確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    2.7.0.0
+    5.9.0.0
 """
 
 #region imports
@@ -3274,7 +3737,7 @@ def build_demo(
     Summary:
         fws_string の単体動作確認ステージを構築します。
     Description:
-        空文字判定・日時書式変換・可逆改行エスケープの3セクションを配置したデモUIを構築します。
+        空文字判定・日時書式変換・可逆改行エスケープ・文字数省略整形・検索用テキスト正規化の5セクションを配置したデモUIを構築します。
     Args:
         parent: ttk.Frame - デモウィジェット配置先の親フレーム。
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
@@ -3373,6 +3836,79 @@ def build_demo(
         command=partial(_on_unescape_click, txt_newlines, log_callback),
     )
     btn_unescape.pack(side=tk.LEFT)
+
+    frm_truncate: ttk.LabelFrame = ttk.LabelFrame(
+        frm_root, text="4. 文字数省略整形 (truncate_text)", padding=6
+    )
+    frm_truncate.grid(row=3, column=0, pady=(6, 0), sticky=tk.EW)
+    frm_truncate.columnconfigure(1, weight=1)
+
+    lbl_truncate_text: ttk.Label = ttk.Label(frm_truncate, text="対象:")
+    lbl_truncate_text.grid(row=0, column=0, padx=(0, 4))
+
+    ent_truncate_text: ttk.Entry = ttk.Entry(frm_truncate)
+    ent_truncate_text.insert(0, "長すぎるタイトル文字列です")
+    ent_truncate_text.grid(row=0, column=1, padx=(0, 6), sticky=tk.EW)
+
+    lbl_truncate_max: ttk.Label = ttk.Label(frm_truncate, text="最大:")
+    lbl_truncate_max.grid(row=0, column=2, padx=(0, 4))
+
+    ent_truncate_max: ttk.Entry = ttk.Entry(frm_truncate, width=6)
+    ent_truncate_max.insert(0, "8")
+    ent_truncate_max.grid(row=0, column=3, padx=(0, 6))
+
+    lbl_truncate_suffix: ttk.Label = ttk.Label(frm_truncate, text="記号:")
+    lbl_truncate_suffix.grid(row=0, column=4, padx=(0, 4))
+
+    ent_truncate_suffix: ttk.Entry = ttk.Entry(frm_truncate, width=8)
+    ent_truncate_suffix.insert(0, "...")
+    ent_truncate_suffix.grid(row=0, column=5, padx=(0, 6))
+
+    lbl_truncate_result: ttk.Label = ttk.Label(frm_truncate, text="結果: -")
+    lbl_truncate_result.grid(
+        row=1, column=0, columnspan=7, pady=(6, 0), sticky=tk.W
+    )
+
+    btn_truncate: ttk.Button = ttk.Button(
+        frm_truncate,
+        text="省略実行",
+        command=partial(
+            _on_truncate_click,
+            ent_truncate_text,
+            ent_truncate_max,
+            ent_truncate_suffix,
+            lbl_truncate_result,
+            log_callback,
+        ),
+    )
+    btn_truncate.grid(row=0, column=6)
+
+    frm_normalize: ttk.LabelFrame = ttk.LabelFrame(
+        frm_root, text="5. 検索用テキスト正規化 (normalize_search_text)", padding=6
+    )
+    frm_normalize.grid(row=4, column=0, pady=(6, 0), sticky=tk.EW)
+    frm_normalize.columnconfigure(0, weight=1)
+
+    ent_normalize: ttk.Entry = ttk.Entry(frm_normalize)
+    ent_normalize.insert(0, "　ＡＢＣ　ｱｲｳ　123 ")
+    ent_normalize.grid(row=0, column=0, padx=(0, 6), sticky=tk.EW)
+
+    lbl_normalize_result: ttk.Label = ttk.Label(frm_normalize, text="結果: -")
+    lbl_normalize_result.grid(
+        row=1, column=0, columnspan=2, pady=(6, 0), sticky=tk.W
+    )
+
+    btn_normalize: ttk.Button = ttk.Button(
+        frm_normalize,
+        text="正規化実行",
+        command=partial(
+            _on_normalize_search_click,
+            ent_normalize,
+            lbl_normalize_result,
+            log_callback,
+        ),
+    )
+    btn_normalize.grid(row=0, column=1)
 #endregion
 
 
@@ -3469,20 +4005,86 @@ def _on_unescape_click(
     txt_newlines.delete("1.0", tk.END)
     txt_newlines.insert("1.0", restored)
     log_callback("fws_string", f"unescape_newlines() 完了: {restored!r}")
+
+
+def _on_truncate_click(
+    ent_truncate_text: ttk.Entry,
+    ent_truncate_max: ttk.Entry,
+    ent_truncate_suffix: ttk.Entry,
+    lbl_truncate_result: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        truncate_text() の実行結果を表示・記録します。
+    Description:
+        入力文字列・最大文字数・省略記号を取得して文字数省略整形を実行し、
+        結果文字列と文字数をラベルとログへ出力します。非整数または負数指定時は
+        ValueError を捕捉してエラー内容を表示・記録します。
+    Args:
+        ent_truncate_text: ttk.Entry - 整形対象文字列の入力欄。
+        ent_truncate_max: ttk.Entry - 最大文字数の入力欄。
+        ent_truncate_suffix: ttk.Entry - 省略記号の入力欄。
+        lbl_truncate_result: ttk.Label - 整形結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    target_text: str = ent_truncate_text.get()
+    suffix: str = ent_truncate_suffix.get()
+    try:
+        max_length: int = int(ent_truncate_max.get())
+        truncated: str = fws_string.truncate_text(target_text, max_length, suffix)
+    except ValueError as err:
+        lbl_truncate_result.configure(text=f"結果: エラー ({err})")
+        log_callback("fws_string", f"truncate_text() エラー: {err}")
+        return
+    lbl_truncate_result.configure(text=f"結果: {truncated!r} ({len(truncated)} 文字)")
+    log_callback(
+        "fws_string",
+        f"truncate_text({target_text!r}, {max_length}, {suffix!r}) -> {truncated!r} ({len(truncated)} 文字)",
+    )
+
+
+def _on_normalize_search_click(
+    ent_normalize: ttk.Entry,
+    lbl_normalize_result: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        normalize_search_text() の正規化結果を表示・記録します。
+    Description:
+        入力文字列を検索照合向けに正規化し、結果ラベルとログへ出力します。
+    Args:
+        ent_normalize: ttk.Entry - 正規化対象文字列の入力欄。
+        lbl_normalize_result: ttk.Label - 正規化結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    raw_text: str = ent_normalize.get()
+    normalized: str = fws_string.normalize_search_text(raw_text)
+    lbl_normalize_result.configure(text=f"結果: {normalized!r}")
+    log_callback(
+        "fws_string",
+        f"normalize_search_text({raw_text!r}) -> {normalized!r}",
+    )
 #endregion
 <<<FWS_FILE_END path="demos/general/fws_string_demo.py" >>>
-<<<FWS_FILE_BEGIN path="demos/gui/utils/fws_gui_util_dialog_demo.py" sha256="b8d4a0382c76de820e3e4163495ede5bafb2a650e4f8ac67e05d3b4b1f044464" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="demos/gui/utils/fws_gui_util_dialog_demo.py" sha256="bcc34e6bc99df27f9b274a52d8be1ca14e6b4e2ccc54eba8b1dfaf236a059767" eof_nl="1" >>>
 """
 Summary:
     fws_gui_util_dialog 単体動作確認デモモジュール。
 Description:
     show_info / show_warning / show_error / ask_yes_no / ask_ok_cancel / ask_string /
     ask_open_file / ask_open_dir / ask_save_as_file の各種ダイアログ、
+    子ウィジェット（ttk.Frame）を parent に渡す表示ケース、
     および最前面(-topmost)・透過(-alpha)親からの継承・Enter/Escape応答をボタン操作トリガーで確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    5.4.0.0
+    5.5.0.0
 """
 
 from collections.abc import Callable
@@ -3532,6 +4134,34 @@ def _on_show_info_click(
     )
     lbl_result.configure(text="結果: show_info を閉じました")
     log_callback("fws_gui_util_dialog", "show_info() 完了")
+
+
+def _on_frame_parent_info_click(
+    parent_frame: ttk.Frame,
+    ent_message: ttk.Entry,
+    lbl_result: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        子ウィジェット（ttk.Frame）を parent に直接渡して show_info ダイアログを表示します。
+    Description:
+        トップレベルウィンドウへ変換せず ttk.Frame をそのまま parent へ渡し、
+        正常にモーダル表示・中央配置されることを確認します。
+    Args:
+        parent_frame: ttk.Frame - 親として直接渡すデモルートフレーム。
+        ent_message: ttk.Entry - メッセージ入力欄。
+        lbl_result: ttk.Label - 実行結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    message: str = ent_message.get().strip() or "子ウィジェット(ttk.Frame)を親として表示した情報ダイアログです。"
+    fws_gui_util_dialog.show_info(
+        "情報 (Frame親)", message, parent=parent_frame
+    )
+    lbl_result.configure(text="結果: show_info (Frame親) を閉じました")
+    log_callback("fws_gui_util_dialog", "show_info(parent=ttk.Frame) 完了")
 
 
 def _on_show_warning_click(
@@ -3907,7 +4537,16 @@ def build_demo(
             _on_ask_ok_cancel_click, frm_root, ent_message, lbl_result, log_callback
         ),
     )
-    btn_ok_cancel.pack(side=tk.LEFT)
+    btn_ok_cancel.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_info_frame_parent: ttk.Button = ttk.Button(
+        frm_msg_buttons,
+        text="show_info (Frame親)",
+        command=partial(
+            _on_frame_parent_info_click, frm_root, ent_message, lbl_result, log_callback
+        ),
+    )
+    btn_info_frame_parent.pack(side=tk.LEFT)
 
     btn_topmost_yes_no: ttk.Button = ttk.Button(
         frm_topmost_buttons,
@@ -4247,18 +4886,440 @@ def build_demo(
 
     _refresh_log_preview(txt_log)
 <<<FWS_FILE_END path="demos/gui/utils/fws_gui_util_event_exception_demo.py" >>>
-<<<FWS_FILE_BEGIN path="demos/gui/utils/fws_gui_util_style_demo.py" sha256="022de4ba6957eacf7077abc755d0de6e3d5ab5fd3ec8b0a9e880e1b310be7fa5" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="demos/gui/utils/fws_gui_util_exception_handler_demo.py" sha256="40f97a6611dafa3036219b9bc7c49998ba86aeb27755fc2fd1e82c75453b4657" eof_nl="1" >>>
+"""
+Summary:
+    fws_gui_util_exception_handler 単体動作確認デモモジュール。
+Description:
+    setup_tkinter_exception_handler による tk.Tk.report_callback_exception フック登録、
+    元ハンドラへの復元、メイン画面・子画面(Toplevel)からの未捕捉例外発火、
+    および一時ログファイルへの記録確認をボタン操作トリガーで行うデモUIを構築します。
+Attachment:
+    なし
+Version:
+    5.8.0.0
+"""
+#region imports
+from collections.abc import Callable
+from functools import partial
+from pathlib import Path
+import tempfile
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.general import fws_log
+from fws_lib.gui.utils import fws_gui_util_exception_handler
+#endregion
+
+_DEMO_LOG_PATH: Path = (
+    Path(tempfile.gettempdir())
+    / "fws_lib_demos"
+    / "fws_gui_util_exception_handler_demo.log"
+)
+
+
+#region Classes
+class FwsDemoHandlerState:
+    """
+    Summary:
+        グローバル例外ハンドラの退避・登録状態を保持するデモ用状態クラス。
+    Description:
+        初回登録前の tk.Tk.report_callback_exception を退避し、
+        ネスト登録防止およびデモ終了時の確実な復元を制御します。
+    """
+
+    #region Constructor
+    def __init__(self) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            退避ハンドラ参照および登録済みフラグを初期化します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.original_handler: Any = None
+        """Any - 退避した元の tk.Tk.report_callback_exception"""
+        self.is_registered: bool = False
+        """bool - デモによるハンドラ登録状態フラグ"""
+    #endregion
+#endregion
+
+
+#region Private Functions
+def _refresh_log_preview(txt_log: tk.Text) -> None:
+    """
+    Summary:
+        ログファイル末尾25行を読み込んでプレビュー欄を更新します。
+    Description:
+        一時ログファイルが存在する場合に末尾25行を抽出し、テキスト欄を再描画して末尾へスクロールします。
+    Args:
+        txt_log: tk.Text - ログ表示用テキストウィジェット。
+    Returns:
+        None - 戻り値なし。
+    """
+    if not _DEMO_LOG_PATH.is_file():
+        return
+    lines: list[str] = _DEMO_LOG_PATH.read_text(encoding="utf-8").splitlines()
+    tail_text: str = "\n".join(lines[-25:])
+    txt_log.delete("1.0", tk.END)
+    txt_log.insert("1.0", tail_text)
+    txt_log.see(tk.END)
+
+
+def _restore_original_handler(
+    fws_demo_handler_state_obj: FwsDemoHandlerState,
+) -> bool:
+    """
+    Summary:
+        退避していた元の tk.Tk.report_callback_exception を復元します。
+    Description:
+        デモによって登録中の場合のみ元ハンドラへ差し戻して登録フラグを解除します。
+    Args:
+        fws_demo_handler_state_obj: FwsDemoHandlerState - ハンドラ状態保持オブジェクト。
+    Returns:
+        bool - 復元を実行した場合は True、未登録のため何もしなかった場合は False。
+    """
+    if not fws_demo_handler_state_obj.is_registered:
+        return False
+    tk.Tk.report_callback_exception = fws_demo_handler_state_obj.original_handler  # type: ignore[method-assign]
+    fws_demo_handler_state_obj.is_registered = False
+    return True
+
+
+def _on_register_click(
+    fws_demo_handler_state_obj: FwsDemoHandlerState,
+    fws_logger_obj: fws_log.FwsLogger,
+    lbl_status: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        グローバル例外ハンドラを登録します。
+    Description:
+        初回登録時に元の tk.Tk.report_callback_exception を退避します。
+        既にデモ登録済みの場合は先に元ハンドラへ復元してから再登録し、フックのネストを防ぎます。
+    Args:
+        fws_demo_handler_state_obj: FwsDemoHandlerState - ハンドラ状態保持オブジェクト。
+        fws_logger_obj: fws_log.FwsLogger - 出力先ロガーインスタンス。
+        lbl_status: ttk.Label - 現在の登録状態表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    if fws_demo_handler_state_obj.is_registered:
+        # 二重ラップによるネストを防ぐため、再登録前に必ず元のハンドラへ戻す
+        tk.Tk.report_callback_exception = fws_demo_handler_state_obj.original_handler  # type: ignore[method-assign]
+    else:
+        fws_demo_handler_state_obj.original_handler = tk.Tk.report_callback_exception
+
+    fws_gui_util_exception_handler.setup_tkinter_exception_handler(
+        fws_logger_obj,
+        error_dialog_title="デモ例外エラー（グローバルハンドラ）",
+    )
+    fws_demo_handler_state_obj.is_registered = True
+    lbl_status.configure(text="ハンドラ状態: 登録済み（デモ用フック有効）")
+    log_callback("exception_handler", "グローバル例外ハンドラを登録しました")
+
+
+def _on_restore_click(
+    fws_demo_handler_state_obj: FwsDemoHandlerState,
+    lbl_status: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        元の tk.Tk.report_callback_exception へ復元します。
+    Description:
+        退避済みハンドラが有効な場合に差し戻し、状態ラベルとイベントログを更新します。
+    Args:
+        fws_demo_handler_state_obj: FwsDemoHandlerState - ハンドラ状態保持オブジェクト。
+        lbl_status: ttk.Label - 現在の登録状態表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    if _restore_original_handler(fws_demo_handler_state_obj):
+        lbl_status.configure(text="ハンドラ状態: 未登録（元のハンドラへ復元済み）")
+        log_callback("exception_handler", "元の report_callback_exception へ復元しました")
+    else:
+        log_callback("exception_handler", "現在デモ用ハンドラは登録されていません")
+
+
+def _on_raise_main_exception_click(
+    ent_error_msg: ttk.Entry,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        メイン画面イベント内から未捕捉の ValueError を送出します。
+    Description:
+        グローバルハンドラによる自動捕捉・ログ記録・ダイアログ表示を確認するために例外を送出します。
+    Args:
+        ent_error_msg: ttk.Entry - 例外メッセージ入力欄。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    detail_message: str = ent_error_msg.get().strip() or "メイン画面からの未捕捉 ValueError"
+    log_callback("exception_handler", f"メイン画面から例外を送出: {detail_message}")
+    raise ValueError(detail_message)
+
+
+def _on_child_raise_exception_click(
+    ent_error_msg: ttk.Entry,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        子画面(Toplevel)イベント内から未捕捉の ValueError を送出します。
+    Description:
+        子画面操作中の例外時に、ルートではなく子画面中央へエラーダイアログが出ることを確認します。
+    Args:
+        ent_error_msg: ttk.Entry - 例外メッセージ入力欄。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    detail_message: str = ent_error_msg.get().strip() or "子画面からの未捕捉 ValueError"
+    log_callback("exception_handler", f"子画面から例外を送出: {detail_message}")
+    raise ValueError(f"[子画面] {detail_message}")
+
+
+def _on_open_child_click(
+    parent: ttk.Frame,
+    ent_error_msg: ttk.Entry,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        子画面(Toplevel)を親画面中央に開きます。
+    Description:
+        子画面内に例外送出ボタンを配置し、子画面中央にエラーダイアログが表示される動作を確認できます。
+    Args:
+        parent: ttk.Frame - デモ配置先の親フレーム。
+        ent_error_msg: ttk.Entry - 例外メッセージ入力欄。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    win_root: tk.Misc = parent.winfo_toplevel()
+    win_child: tk.Toplevel = tk.Toplevel(win_root)
+    win_child.title("子画面（Toplevel）例外テスト")
+    win_child.resizable(False, False)
+
+    frm_child: ttk.Frame = ttk.Frame(win_child, padding=16)
+    frm_child.pack(fill=tk.BOTH, expand=True)
+
+    lbl_child: ttk.Label = ttk.Label(
+        frm_child,
+        text="ハンドラ登録後にボタンを押すと、この子画面中央にエラーダイアログが表示されます。",
+    )
+    lbl_child.pack(anchor=tk.W, pady=(0, 10))
+
+    btn_child_raise: ttk.Button = ttk.Button(
+        frm_child,
+        text="子画面から例外を発生",
+        command=partial(_on_child_raise_exception_click, ent_error_msg, log_callback),
+    )
+    btn_child_raise.pack(pady=(0, 6))
+
+    # 子画面を親画面中央へ配置して操作対象フォーカスを移す
+    win_child.update_idletasks()
+    cw: int = win_child.winfo_width()
+    ch: int = win_child.winfo_height()
+    px: int = win_root.winfo_rootx()
+    py: int = win_root.winfo_rooty()
+    pw: int = win_root.winfo_width()
+    ph: int = win_root.winfo_height()
+    win_child.geometry(f"+{max(0, px + (pw - cw) // 2)}+{max(0, py + (ph - ch) // 2)}")
+    win_child.focus_set()
+    log_callback("exception_handler", "テスト用子画面（Toplevel）を開きました")
+
+
+def _on_refresh_log_click(
+    txt_log: tk.Text,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        ログファイルプレビューを手動で最新化します。
+    Description:
+        一時ログファイルの末尾25行を再読み込みしてプレビュー欄へ反映します。
+    Args:
+        txt_log: tk.Text - ログ表示用テキストウィジェット。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    _refresh_log_preview(txt_log)
+    log_callback("exception_handler", "ログプレビューを手動更新しました")
+
+
+def _on_parent_destroy(
+    parent: ttk.Frame,
+    fws_demo_handler_state_obj: FwsDemoHandlerState,
+    fws_logger_obj: fws_log.FwsLogger,
+    event: tk.Event,
+) -> None:
+    """
+    Summary:
+        親フレーム破棄時に元ハンドラの復元とロガーのクローズを行います。
+    Description:
+        fws_dev_preview 本体の例外フックへ影響を残さないよう、
+        event.widget が parent 自身の場合のみ元ハンドラ復元とロガー解放を実行します。
+    Args:
+        parent: ttk.Frame - デモ配置先の親フレーム。
+        fws_demo_handler_state_obj: FwsDemoHandlerState - ハンドラ状態保持オブジェクト。
+        fws_logger_obj: fws_log.FwsLogger - クローズ対象のロガーインスタンス。
+        event: tk.Event - Tkinter Destroy イベントオブジェクト。
+    Returns:
+        None - 戻り値なし。
+    """
+    if event.widget is parent:
+        _restore_original_handler(fws_demo_handler_state_obj)
+        fws_logger_obj.close()
+#endregion
+
+
+#region Public Functions
+def build_demo(
+    parent: ttk.Frame,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        fws_gui_util_exception_handler の単体動作確認ステージを構築します。
+    Description:
+        構築時点では setup_tkinter_exception_handler() を呼び出さず、
+        ボタン操作によりハンドラ登録・復元・メイン/子画面からの例外送出・
+        ログプレビュー更新を確認できるデモUIを構築します。
+    Args:
+        parent: ttk.Frame - デモウィジェット配置先の親フレーム。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    Example:
+        build_demo(parent_frame, log_callback)
+        # -> None (デモUIを構築、グローバルフックは未登録)
+    """
+    parent.columnconfigure(0, weight=1)
+    parent.rowconfigure(0, weight=1)
+
+    frm_root: ttk.Frame = ttk.Frame(parent)
+    frm_root.grid(row=0, column=0, sticky=tk.NSEW)
+    frm_root.columnconfigure(1, weight=1)
+    frm_root.rowconfigure(6, weight=1)
+
+    fws_demo_handler_state_obj: FwsDemoHandlerState = FwsDemoHandlerState()
+    fws_logger_obj: fws_log.FwsLogger = fws_log.FwsLogger(
+        logger_name="fws_gui_util_exception_handler_demo",
+        log_file_path=_DEMO_LOG_PATH,
+        log_level=fws_log.FwsLogLevelEnum.INFO,
+        is_enable_console=False,
+    )
+    parent.bind(
+        "<Destroy>",
+        partial(_on_parent_destroy, parent, fws_demo_handler_state_obj, fws_logger_obj),
+        add="+",
+    )
+
+    lbl_path: ttk.Label = ttk.Label(
+        frm_root,
+        text=f"ログ出力先: {_DEMO_LOG_PATH}（構築時はフックを登録しません）",
+    )
+    lbl_path.grid(row=0, column=0, columnspan=2, pady=(0, 4), sticky=tk.W)
+
+    lbl_status: ttk.Label = ttk.Label(
+        frm_root,
+        text="ハンドラ状態: 未登録",
+    )
+    lbl_status.grid(row=1, column=0, columnspan=2, pady=(0, 6), sticky=tk.W)
+
+    lbl_err: ttk.Label = ttk.Label(frm_root, text="発生させる例外メッセージ:")
+    lbl_err.grid(row=2, column=0, padx=(0, 8), pady=4, sticky=tk.W)
+
+    ent_error_msg: ttk.Entry = ttk.Entry(frm_root)
+    ent_error_msg.insert(0, "グローバル例外ハンドラ動作確認用 ValueError")
+    ent_error_msg.grid(row=2, column=1, pady=4, sticky=tk.EW)
+
+    frm_buttons_hook: ttk.Frame = ttk.Frame(frm_root)
+    frm_buttons_hook.grid(row=3, column=0, columnspan=2, pady=(6, 3), sticky=tk.W)
+
+    frm_buttons_action: ttk.Frame = ttk.Frame(frm_root)
+    frm_buttons_action.grid(row=4, column=0, columnspan=2, pady=(3, 6), sticky=tk.W)
+
+    lbl_log: ttk.Label = ttk.Label(frm_root, text="ログファイル末尾プレビュー（最新25行）:")
+    lbl_log.grid(row=5, column=0, columnspan=2, sticky=tk.W)
+
+    txt_log: tk.Text = tk.Text(frm_root, height=9, font=("Consolas", 9), undo=True)
+    txt_log.grid(row=6, column=0, columnspan=2, pady=(2, 0), sticky=tk.NSEW)
+
+    btn_register: ttk.Button = ttk.Button(
+        frm_buttons_hook,
+        text="ハンドラを登録",
+        command=partial(
+            _on_register_click,
+            fws_demo_handler_state_obj,
+            fws_logger_obj,
+            lbl_status,
+            log_callback,
+        ),
+    )
+    btn_register.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_restore: ttk.Button = ttk.Button(
+        frm_buttons_hook,
+        text="元のハンドラへ復元",
+        command=partial(
+            _on_restore_click,
+            fws_demo_handler_state_obj,
+            lbl_status,
+            log_callback,
+        ),
+    )
+    btn_restore.pack(side=tk.LEFT)
+
+    btn_raise_main: ttk.Button = ttk.Button(
+        frm_buttons_action,
+        text="未捕捉例外を発生（メイン画面）",
+        command=partial(_on_raise_main_exception_click, ent_error_msg, log_callback),
+    )
+    btn_raise_main.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_open_child: ttk.Button = ttk.Button(
+        frm_buttons_action,
+        text="子画面（Toplevel）を開く",
+        command=partial(_on_open_child_click, parent, ent_error_msg, log_callback),
+    )
+    btn_open_child.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_refresh_log: ttk.Button = ttk.Button(
+        frm_buttons_action,
+        text="ログプレビュー更新",
+        command=partial(_on_refresh_log_click, txt_log, log_callback),
+    )
+    btn_refresh_log.pack(side=tk.LEFT)
+
+    _refresh_log_preview(txt_log)
+#endregion
+<<<FWS_FILE_END path="demos/gui/utils/fws_gui_util_exception_handler_demo.py" >>>
+<<<FWS_FILE_BEGIN path="demos/gui/utils/fws_gui_util_style_demo.py" sha256="435e7bef569a43a04fd252b88b4b1aa363d0fb47a7803450e790d9166ebd6db2" eof_nl="1" >>>
 """
 Summary:
     fws_gui_util_style 単体動作確認デモモジュール。
 Description:
     is_dark_mode / get_text_colors / get_treeview_stripe_colors / get_status_fg_color の
     参照確認およびボタン押下による apply_widget_theme / apply_color_mode / apply_theme の
-    動作を確認するデモUIを構築します（初期構築時はグローバルテーマを変更しません）。
+    動作に加え、FwsStatusBar の refresh_theme() 自動連動を確認するデモUIを構築します
+    （初期構築時はグローバルテーマを変更しません）。
 Attachment:
     なし
 Version:
-    2.3.0.0
+    5.9.0.0
 """
 
 from collections.abc import Callable
@@ -4267,6 +5328,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.widgets import fws_gui_wgt_status_bar
 
 
 def _build_palette_summary() -> str:
@@ -4382,6 +5444,9 @@ def build_demo(
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
+    Example:
+        build_demo(frm_stage, log_callback)
+        # -> None (デモUIを指定フレーム内へ構築)
     """
     parent.columnconfigure(0, weight=1)
     parent.rowconfigure(0, weight=1)
@@ -4431,6 +5496,15 @@ def build_demo(
     trv_sample.insert("", tk.END, values=("Row 2", "even タグ行"), tags=("even",))
     trv_sample.grid(row=0, column=1, sticky=tk.NSEW)
 
+    fws_status_bar_obj: fws_gui_wgt_status_bar.FwsStatusBar = (
+        fws_gui_wgt_status_bar.FwsStatusBar(
+            frm_preview,
+            initial_text="FwsStatusBar (WARNING): apply_color_mode / apply_widget_theme 実行で自動連動",
+            initial_level=fws_gui_wgt_status_bar.FwsStatusLevelEnum.WARNING,
+        )
+    )
+    fws_status_bar_obj.grid(row=1, column=0, columnspan=2, pady=(6, 0), sticky=tk.EW)
+
     btn_inspect: ttk.Button = ttk.Button(
         frm_toolbar,
         text="配色・テーマ情報取得",
@@ -4465,19 +5539,19 @@ def build_demo(
     )
     btn_dark.pack(side=tk.LEFT)
 <<<FWS_FILE_END path="demos/gui/utils/fws_gui_util_style_demo.py" >>>
-<<<FWS_FILE_BEGIN path="demos/gui/utils/fws_gui_util_tkinter_demo.py" sha256="4b5b751ffd0f7064e8fe4d4cce1dcb7faa2331e86421a3ee6c2cc4678742a65f" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="demos/gui/utils/fws_gui_util_tkinter_demo.py" sha256="7c06221ffc01491d2ee868cb2d76426c016318454883b5e35428f37f3be4f247" eof_nl="1" >>>
 """
 Summary:
     fws_gui_util_tkinter 単体動作確認デモモジュール。
 Description:
     create_scrollable_treeview による縦横スクロール付き Treeview 構築、
     ボタンで開く専用 Toplevel を対象とした save_geometry / restore_geometry 動作、
-    および FwsDebouncer による連続キー入力の遅延集約・キャンセル動作を
-    確認するデモUIを構築します。
+    FwsDebouncer による連続キー入力の遅延集約・キャンセル動作、
+    および copy_to_clipboard / get_clipboard_text の動作を確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    2.5.0.0
+    5.5.0.0
 """
 
 from collections.abc import Callable
@@ -4742,6 +5816,53 @@ def _on_tree_select(
     log_callback("create_scrollable_treeview", f"選択行: {values}")
 
 
+def _on_copy_clipboard_click(
+    parent_frame: ttk.Frame,
+    ent_clipboard: ttk.Entry,
+    lbl_clipboard_result: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        入力欄のテキストを copy_to_clipboard でクリップボードへコピーします。
+    Description:
+        子ウィジェット（ttk.Frame）を渡してクリップボードへ文字列を格納し、結果ラベルとログを更新します。
+    Args:
+        parent_frame: ttk.Frame - copy_to_clipboard へ渡す親フレーム（子ウィジェット）。
+        ent_clipboard: ttk.Entry - コピー対象テキスト入力欄。
+        lbl_clipboard_result: ttk.Label - クリップボード操作結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    text: str = ent_clipboard.get()
+    fws_gui_util_tkinter.copy_to_clipboard(parent_frame, text)
+    lbl_clipboard_result.configure(text=f"結果: コピー完了 -> '{text}'")
+    log_callback("fws_gui_util_tkinter", f"copy_to_clipboard(frm_root, '{text}') 完了")
+
+
+def _on_get_clipboard_click(
+    parent_frame: ttk.Frame,
+    lbl_clipboard_result: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        get_clipboard_text でクリップボードの文字列を取得します。
+    Description:
+        子ウィジェット（ttk.Frame）を渡してクリップボード文字列を取得し、結果ラベルとログへ表示します。
+    Args:
+        parent_frame: ttk.Frame - get_clipboard_text へ渡す親フレーム（子ウィジェット）。
+        lbl_clipboard_result: ttk.Label - クリップボード操作結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    text: str = fws_gui_util_tkinter.get_clipboard_text(parent_frame, default="(空)")
+    lbl_clipboard_result.configure(text=f"結果: 取得値 -> '{text}'")
+    log_callback("fws_gui_util_tkinter", f"get_clipboard_text(frm_root) -> '{text}'")
+
+
 def build_demo(
     parent: ttk.Frame,
     log_callback: Callable[[str, str], None],
@@ -4752,12 +5873,16 @@ def build_demo(
     Description:
         create_scrollable_treeview による縦横スクロール付き Treeview、
         隔離 Toplevel 上で save_geometry / restore_geometry を試すツールバー、
-        および FwsDebouncer の遅延集約・キャンセルを確認するセクションを構築します。
+        FwsDebouncer の遅延集約・キャンセルを確認するセクション、
+        および copy_to_clipboard / get_clipboard_text を確認するセクションを構築します。
     Args:
         parent: ttk.Frame - デモウィジェット配置先の親フレーム。
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
+    Example:
+        build_demo(parent_frame, log_callback)
+        # -> None（各種 Tkinter ユーティリティ動作確認用のデモUIを構築）
     """
     parent.columnconfigure(0, weight=1)
     parent.rowconfigure(0, weight=1)
@@ -4886,6 +6011,49 @@ def build_demo(
         partial(_on_debounce_key_release, debounce_state, lbl_debounce_result),
         add="+",
     )
+
+    frm_clipboard: ttk.LabelFrame = ttk.LabelFrame(
+        frm_root,
+        text="クリップボード操作 (copy_to_clipboard / get_clipboard_text)",
+        padding=8,
+    )
+    frm_clipboard.grid(row=3, column=0, pady=(8, 0), sticky=tk.EW)
+    frm_clipboard.columnconfigure(1, weight=1)
+
+    lbl_clipboard_input: ttk.Label = ttk.Label(frm_clipboard, text="対象文字列:")
+    lbl_clipboard_input.grid(row=0, column=0, padx=(0, 6), sticky=tk.W)
+
+    ent_clipboard: ttk.Entry = ttk.Entry(frm_clipboard)
+    ent_clipboard.insert(0, "fws_lib クリップボードテスト")
+    ent_clipboard.grid(row=0, column=1, padx=(0, 8), sticky=tk.EW)
+
+    lbl_clipboard_result: ttk.Label = ttk.Label(frm_clipboard, text="結果: 待機中")
+    lbl_clipboard_result.grid(row=1, column=0, columnspan=4, pady=(6, 0), sticky=tk.W)
+
+    btn_copy_clipboard: ttk.Button = ttk.Button(
+        frm_clipboard,
+        text="コピー (copy_to_clipboard)",
+        command=partial(
+            _on_copy_clipboard_click,
+            frm_root,
+            ent_clipboard,
+            lbl_clipboard_result,
+            log_callback,
+        ),
+    )
+    btn_copy_clipboard.grid(row=0, column=2, padx=(0, 6))
+
+    btn_get_clipboard: ttk.Button = ttk.Button(
+        frm_clipboard,
+        text="取得 (get_clipboard_text)",
+        command=partial(
+            _on_get_clipboard_click,
+            frm_root,
+            lbl_clipboard_result,
+            log_callback,
+        ),
+    )
+    btn_get_clipboard.grid(row=0, column=3, sticky=tk.E)
 <<<FWS_FILE_END path="demos/gui/utils/fws_gui_util_tkinter_demo.py" >>>
 <<<FWS_FILE_BEGIN path="demos/gui/utils/fws_gui_util_tooltip_demo.py" sha256="878f2dc78f308e29abec7d4f2de11356ee8c410b6c748fa4700e62203f69c286" eof_nl="1" >>>
 """
@@ -5505,7 +6673,7 @@ def build_demo(
     )
     btn_clear_tree.pack(side=tk.LEFT)
 <<<FWS_FILE_END path="demos/gui/utils/fws_gui_util_widget_demo.py" >>>
-<<<FWS_FILE_BEGIN path="demos/gui/utils/fws_gui_util_window_demo.py" sha256="12c63dc90996a11db11a50e1f7c10649a1aaf7069be012b4c44b33eacf56615e" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="demos/gui/utils/fws_gui_util_window_demo.py" sha256="95cc7b5b7846135d573d84fbb5063352e89473cbb8ba0f5dccd6e872d22cd09a" eof_nl="1" >>>
 """
 Summary:
     fws_gui_util_window 単体動作確認デモモジュール。
@@ -5518,7 +6686,7 @@ Description:
 Attachment:
     なし
 Version:
-    5.2.0.0
+    5.6.0.0
 """
 
 #region imports
@@ -5568,7 +6736,7 @@ def build_demo(
     lbl_guide.grid(row=0, column=0, pady=(0, 8), sticky=tk.W)
 
     lbl_status: ttk.Label = ttk.Label(frm_root, text="テストウィンドウ状態: 未起動")
-    lbl_status.grid(row=4, column=0, pady=(8, 0), sticky=tk.W)
+    lbl_status.grid(row=5, column=0, pady=(8, 0), sticky=tk.W)
 
     window_state: dict[str, Any] = {"win_test": None}
     var_topmost: tk.BooleanVar = tk.BooleanVar(value=False)
@@ -5677,6 +6845,16 @@ def build_demo(
         command=partial(_on_restore_normal_click, window_state, log_callback),
     )
     btn_restore_normal.pack(side=tk.LEFT)
+
+    frm_row4: ttk.Frame = ttk.Frame(frm_root)
+    frm_row4.grid(row=4, column=0, pady=(6, 0), sticky=tk.W)
+
+    btn_center_clamp: ttk.Button = ttk.Button(
+        frm_row4,
+        text="負座標クランプ確認 (center_window)",
+        command=partial(_on_center_clamp_click, window_state, log_callback),
+    )
+    btn_center_clamp.pack(side=tk.LEFT)
 #endregion
 
 
@@ -5842,6 +7020,38 @@ def _on_center_screen_click(
         return
     fws_gui_util_window.center_window(win_test, 420, 260)
     log_callback("fws_gui_util_window", "center_window(win_test, 420, 260) 実行")
+
+
+def _on_center_clamp_click(
+    window_state: dict[str, Any],
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        画面解像度超過サイズで center_window() を実行し、負座標クランプを確認します。
+    Description:
+        起動中のテストウィンドウに対し画面幅+200・画面高+200で center_window() を適用し、
+        update_idletasks() 後のジオメトリ（+0+0）をログ出力した上で直後に 420x260 へ戻します。
+    Args:
+        window_state: dict[str, Any] - テストウィンドウ参照を保持する状態辞書。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    win_test: tk.Toplevel | None = _get_active_test_window(window_state, log_callback)
+    if win_test is None:
+        return
+    screen_w: int = win_test.winfo_screenwidth()
+    screen_h: int = win_test.winfo_screenheight()
+    fws_gui_util_window.center_window(win_test, screen_w + 200, screen_h + 200)
+    win_test.update_idletasks()
+    clamped_geometry: str = win_test.geometry()
+    # 操作性維持のためクランプ結果取得後に通常検証サイズの中央配置へ戻す
+    fws_gui_util_window.center_window(win_test, 420, 260)
+    log_callback(
+        "fws_gui_util_window",
+        f"負座標クランプ確認 ({screen_w + 200}x{screen_h + 200}) -> geometry={clamped_geometry}（直後に 420x260 へ復元）",
+    )
 
 
 def _on_setup_child_click(
@@ -6755,17 +7965,17 @@ def build_demo(
         )
         lbl_row.grid(row=row_idx, column=0, pady=3, padx=6, sticky=tk.W)
 <<<FWS_FILE_END path="demos/gui/widgets/fws_gui_wgt_frame_scrolled_demo.py" >>>
-<<<FWS_FILE_BEGIN path="demos/gui/widgets/fws_gui_wgt_hyperlink_demo.py" sha256="4c1ea376e3f446cf2d863d50ea71b856e170027f35d4faa5d0a0aa71482b107b" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="demos/gui/widgets/fws_gui_wgt_hyperlink_demo.py" sha256="4f5668d086c3db5ffed5ba032cbdf81c33420d07a8280f445e6a8d9e28cda3e5" eof_nl="1" >>>
 """
 Summary:
     fws_gui_wgt_hyperlink 単体動作確認デモモジュール。
 Description:
     FwsHyperlink のクリック遷移コールバック差し替え、set_link によるURL/表示テキスト切替、
-    ドラッグ選択コピーおよび水平スクロール動作を確認するデモUIを構築します。
+    ドラッグ選択コピー、水平スクロール動作、および refresh_theme() によるテーマ連動を確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    2.3.0.0
+    5.9.0.0
 """
 
 from collections.abc import Callable
@@ -6890,6 +8100,29 @@ def _on_clear_link_click(
     log_callback("FwsHyperlink", "set_link('') によりリンクをクリアしました")
 
 
+def _on_refresh_theme_click(
+    fws_hyperlink_obj: fws_gui_wgt_hyperlink.FwsHyperlink,
+    lbl_status: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        現在カラーモードに合わせてハイパーリンクのテーマ配色を再適用します。
+    Description:
+        fws_hyperlink_obj.refresh_theme() を呼び出し、枠線色・リンク文字色の再同期結果を
+        ステータスラベルおよびログへ出力します。
+    Args:
+        fws_hyperlink_obj: fws_gui_wgt_hyperlink.FwsHyperlink - 対象ハイパーリンクウィジェット。
+        lbl_status: ttk.Label - 状態表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    fws_hyperlink_obj.refresh_theme()
+    lbl_status.configure(text="refresh_theme() を実行し現在テーマの配色を再適用しました")
+    log_callback("FwsHyperlink", "refresh_theme() 実行完了")
+
+
 def build_demo(
     parent: ttk.Frame,
     log_callback: Callable[[str, str], None],
@@ -6905,6 +8138,9 @@ def build_demo(
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
+    Example:
+        build_demo(frm_stage, log_callback)
+        # -> None (デモUIを指定フレーム内へ構築)
     """
     parent.columnconfigure(0, weight=1)
     parent.rowconfigure(0, weight=1)
@@ -6999,7 +8235,19 @@ def build_demo(
             log_callback,
         ),
     )
-    btn_clear.pack(side=tk.LEFT)
+    btn_clear.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_refresh_theme: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="テーマ再適用 (refresh_theme)",
+        command=partial(
+            _on_refresh_theme_click,
+            fws_hyperlink_obj,
+            lbl_status,
+            log_callback,
+        ),
+    )
+    btn_refresh_theme.pack(side=tk.LEFT)
 <<<FWS_FILE_END path="demos/gui/widgets/fws_gui_wgt_hyperlink_demo.py" >>>
 <<<FWS_FILE_BEGIN path="demos/gui/widgets/fws_gui_wgt_resize_grip_demo.py" sha256="e8c76205f59ba0581886aa16403c77990ad48f1f59ac34ca3bae91805c5ae443" eof_nl="1" >>>
 """
@@ -7675,114 +8923,32 @@ def build_demo(
     fws_text_resizable_scrolled_obj.insert("1.0", sample_lines)
     fws_text_resizable_scrolled_obj.edit_reset()
 <<<FWS_FILE_END path="demos/gui/widgets/fws_gui_wgt_text_resizable_scrolled_demo.py" >>>
-<<<FWS_FILE_BEGIN path="demos/gui/widgets/fws_gui_wgt_text_scrolled_demo.py" sha256="1b869bfed2b3908a07e1804320d835a1a05640fdff8595162d201fe597b59f8e" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="demos/gui/widgets/fws_gui_wgt_text_scrolled_demo.py" sha256="5ad2da4a844186108ab7fb57c8fe6a1b6c83cb3eba33362a0a3ffe121f9d46e7" eof_nl="1" >>>
 """
 Summary:
     fws_gui_wgt_text_scrolled 単体動作確認デモモジュール。
 Description:
     FwsTextScrolled の縦横スクロールバー連動、insert / delete / get / see /
-    configure(wrap=...) および undo=True 編集操作を確認するデモUIを構築します。
+    configure(wrap=...)、undo=True 編集操作、および動的再生成による現在テーマの
+    自動適用を確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    2.3.0.0
+    5.7.0.0
 """
 
+#region imports
 from collections.abc import Callable
 from functools import partial
 import tkinter as tk
 from tkinter import ttk
 
+from fws_lib.gui.utils import fws_gui_util_style
 from fws_lib.gui.widgets import fws_gui_wgt_text_scrolled
+#endregion
 
 
-def _on_append_line_click(
-    fws_text_scrolled_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled,
-    log_callback: Callable[[str, str], None],
-) -> None:
-    """
-    Summary:
-        テキスト末尾へ確認用行を追記し、see() で末尾までスクロールします。
-    Description:
-        insert() と see() を実行してフォーカスを当て、操作内容をログへ記録します。
-    Args:
-        fws_text_scrolled_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled - 対象スクロール付きテキストウィジェット。
-        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
-    Returns:
-        None - 戻り値なし。
-    """
-    fws_text_scrolled_obj.insert(
-        tk.END, "\n追記テスト行（Ctrl+Z で元に戻せます）"
-    )
-    fws_text_scrolled_obj.see(tk.END)
-    fws_text_scrolled_obj.focus_set()
-    log_callback("FwsTextScrolled", "insert() / see() で末尾へ1行追記しました")
-
-
-def _on_toggle_wrap_click(
-    fws_text_scrolled_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled,
-    log_callback: Callable[[str, str], None],
-) -> None:
-    """
-    Summary:
-        テキストの折り返し設定（tk.NONE <-> tk.CHAR）を切り替えます。
-    Description:
-        cget("wrap") で現在設定を取得して反転し、configure() で反映します。
-    Args:
-        fws_text_scrolled_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled - 対象スクロール付きテキストウィジェット。
-        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
-    Returns:
-        None - 戻り値なし。
-    """
-    current_wrap: str = str(fws_text_scrolled_obj.cget("wrap"))
-    next_wrap: str = tk.CHAR if current_wrap == tk.NONE else tk.NONE
-    fws_text_scrolled_obj.configure(wrap=next_wrap)
-    log_callback("FwsTextScrolled", f"configure(wrap='{next_wrap}') に切替ました")
-
-
-def _on_inspect_text_click(
-    fws_text_scrolled_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled,
-    log_callback: Callable[[str, str], None],
-) -> None:
-    """
-    Summary:
-        get() で現在テキストを取得して行数と文字数をログ記録します。
-    Description:
-        末尾改行を除いたテキスト本文を取得し、行数および文字数をカウントして出力します。
-    Args:
-        fws_text_scrolled_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled - 対象スクロール付きテキストウィジェット。
-        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
-    Returns:
-        None - 戻り値なし。
-    """
-    content: str = str(fws_text_scrolled_obj.get("1.0", "end-1c"))
-    line_count: int = len(content.splitlines()) if content else 0
-    log_callback(
-        "FwsTextScrolled",
-        f"get(): {line_count} 行 / {len(content)} 文字",
-    )
-
-
-def _on_clear_click(
-    fws_text_scrolled_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled,
-    log_callback: Callable[[str, str], None],
-) -> None:
-    """
-    Summary:
-        delete() でテキスト領域の内容を全削除します。
-    Description:
-        全テキストを消去してフォーカスを戻し、実行ログを記録します。
-    Args:
-        fws_text_scrolled_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled - 対象スクロール付きテキストウィジェット。
-        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
-    Returns:
-        None - 戻り値なし。
-    """
-    fws_text_scrolled_obj.delete("1.0", tk.END)
-    fws_text_scrolled_obj.focus_set()
-    log_callback("FwsTextScrolled", "delete('1.0', tk.END) 実行")
-
-
+#region Public Functions
 def build_demo(
     parent: ttk.Frame,
     log_callback: Callable[[str, str], None],
@@ -7791,12 +8957,16 @@ def build_demo(
     Summary:
         FwsTextScrolled の単体動作確認ステージを構築します。
     Description:
-        スクロール付きテキスト本体および追記・折り返し切替・取得・クリア操作ボタンを配置したデモUIを構築します。
+        スクロール付きテキスト本体および追記・折り返し切替・取得・クリア・
+        動的再生成（テーマ反映確認）操作ボタンを配置したデモUIを構築します。
     Args:
         parent: ttk.Frame - デモウィジェット配置先の親フレーム。
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
+    Example:
+        build_demo(frm_stage, log_callback)
+        # -> None (デモUIを指定フレーム内へ構築)
     """
     parent.columnconfigure(0, weight=1)
     parent.rowconfigure(0, weight=1)
@@ -7809,9 +8979,71 @@ def build_demo(
     frm_toolbar: ttk.Frame = ttk.Frame(frm_root)
     frm_toolbar.grid(row=0, column=0, pady=(0, 6), sticky=tk.EW)
 
+    frm_text_host: ttk.Frame = ttk.Frame(frm_root)
+    frm_text_host.grid(row=1, column=0, sticky=tk.NSEW)
+    frm_text_host.columnconfigure(0, weight=1)
+    frm_text_host.rowconfigure(0, weight=1)
+
+    # 動的再生成後も各ボタンが最新インスタンスを参照できるよう辞書で保持する
+    text_holder: dict[str, fws_gui_wgt_text_scrolled.FwsTextScrolled] = {
+        "current": _create_text_scrolled(frm_text_host)
+    }
+
+    btn_append: ttk.Button = ttk.Button(
+        frm_toolbar,
+        text="行を追記 (insert/see)",
+        command=partial(_on_append_line_click, text_holder, log_callback),
+    )
+    btn_append.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_wrap: ttk.Button = ttk.Button(
+        frm_toolbar,
+        text="折り返し切替 (wrap)",
+        command=partial(_on_toggle_wrap_click, text_holder, log_callback),
+    )
+    btn_wrap.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_inspect: ttk.Button = ttk.Button(
+        frm_toolbar,
+        text="文字数取得 (get)",
+        command=partial(_on_inspect_text_click, text_holder, log_callback),
+    )
+    btn_inspect.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_clear: ttk.Button = ttk.Button(
+        frm_toolbar,
+        text="クリア (delete)",
+        command=partial(_on_clear_click, text_holder, log_callback),
+    )
+    btn_clear.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_recreate: ttk.Button = ttk.Button(
+        frm_toolbar,
+        text="動的再生成 (テーマ反映確認)",
+        command=partial(_on_recreate_click, frm_text_host, text_holder, log_callback),
+    )
+    btn_recreate.pack(side=tk.LEFT)
+#endregion
+
+
+#region Private Functions
+def _create_text_scrolled(
+    frm_text_host: ttk.Frame,
+) -> fws_gui_wgt_text_scrolled.FwsTextScrolled:
+    """
+    Summary:
+        FwsTextScrolled を生成・配置し、初期サンプル行を投入します。
+    Description:
+        ホストフレーム内へ FwsTextScrolled を生成して配置し、確認用サンプル行の投入および
+        Undo 履歴のリセットを行います。テーマ適用は FwsTextScrolled 内部の自動処理に委ねます。
+    Args:
+        frm_text_host: ttk.Frame - FwsTextScrolled を配置する親フレーム。
+    Returns:
+        fws_gui_wgt_text_scrolled.FwsTextScrolled - 生成・初期化済みのインスタンス。
+    """
     fws_text_scrolled_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled = (
         fws_gui_wgt_text_scrolled.FwsTextScrolled(
-            frm_root,
+            frm_text_host,
             height=10,
             width=60,
             font=("Consolas", 9),
@@ -7819,36 +9051,7 @@ def build_demo(
             wrap=tk.NONE,
         )
     )
-    fws_text_scrolled_obj.grid(row=1, column=0, sticky=tk.NSEW)
-
-    btn_append: ttk.Button = ttk.Button(
-        frm_toolbar,
-        text="行を追記 (insert/see)",
-        command=partial(_on_append_line_click, fws_text_scrolled_obj, log_callback),
-    )
-    btn_append.pack(side=tk.LEFT, padx=(0, 6))
-
-    btn_wrap: ttk.Button = ttk.Button(
-        frm_toolbar,
-        text="折り返し切替 (wrap)",
-        command=partial(_on_toggle_wrap_click, fws_text_scrolled_obj, log_callback),
-    )
-    btn_wrap.pack(side=tk.LEFT, padx=(0, 6))
-
-    btn_inspect: ttk.Button = ttk.Button(
-        frm_toolbar,
-        text="文字数取得 (get)",
-        command=partial(_on_inspect_text_click, fws_text_scrolled_obj, log_callback),
-    )
-    btn_inspect.pack(side=tk.LEFT, padx=(0, 6))
-
-    btn_clear: ttk.Button = ttk.Button(
-        frm_toolbar,
-        text="クリア (delete)",
-        command=partial(_on_clear_click, fws_text_scrolled_obj, log_callback),
-    )
-    btn_clear.pack(side=tk.LEFT)
-
+    fws_text_scrolled_obj.grid(row=0, column=0, sticky=tk.NSEW)
     sample_lines: str = "\n".join(
         [
             "FwsTextScrolled 単体動作確認（縦横スクロールバー・undo=True 対応）",
@@ -7861,6 +9064,139 @@ def build_demo(
     )
     fws_text_scrolled_obj.insert("1.0", sample_lines)
     fws_text_scrolled_obj.text_widget.edit_reset()
+    return fws_text_scrolled_obj
+
+
+def _on_append_line_click(
+    text_holder: dict[str, fws_gui_wgt_text_scrolled.FwsTextScrolled],
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        テキスト末尾へ確認用行を追記し、see() で末尾までスクロールします。
+    Description:
+        最新インスタンスに対して insert() と see() を実行してフォーカスを当て、操作内容をログへ記録します。
+    Args:
+        text_holder: dict[str, fws_gui_wgt_text_scrolled.FwsTextScrolled] - 現在のウィジェット保持辞書。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    fws_text_scrolled_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled = text_holder[
+        "current"
+    ]
+    fws_text_scrolled_obj.insert(
+        tk.END, "\n追記テスト行（Ctrl+Z で元に戻せます）"
+    )
+    fws_text_scrolled_obj.see(tk.END)
+    fws_text_scrolled_obj.focus_set()
+    log_callback("FwsTextScrolled", "insert() / see() で末尾へ1行追記しました")
+
+
+def _on_toggle_wrap_click(
+    text_holder: dict[str, fws_gui_wgt_text_scrolled.FwsTextScrolled],
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        テキストの折り返し設定（tk.NONE <-> tk.CHAR）を切り替えます。
+    Description:
+        最新インスタンスの cget("wrap") で現在設定を取得して反転し、configure() で反映します。
+    Args:
+        text_holder: dict[str, fws_gui_wgt_text_scrolled.FwsTextScrolled] - 現在のウィジェット保持辞書。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    fws_text_scrolled_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled = text_holder[
+        "current"
+    ]
+    current_wrap: str = str(fws_text_scrolled_obj.cget("wrap"))
+    next_wrap: str = tk.CHAR if current_wrap == tk.NONE else tk.NONE
+    fws_text_scrolled_obj.configure(wrap=next_wrap)
+    log_callback("FwsTextScrolled", f"configure(wrap='{next_wrap}') に切り替えました")
+
+
+def _on_inspect_text_click(
+    text_holder: dict[str, fws_gui_wgt_text_scrolled.FwsTextScrolled],
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        get() で現在テキストを取得して行数と文字数をログ記録します。
+    Description:
+        最新インスタンスから末尾改行を除いたテキスト本文を取得し、行数および文字数をカウントして出力します。
+    Args:
+        text_holder: dict[str, fws_gui_wgt_text_scrolled.FwsTextScrolled] - 現在のウィジェット保持辞書。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    fws_text_scrolled_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled = text_holder[
+        "current"
+    ]
+    content: str = str(fws_text_scrolled_obj.get("1.0", "end-1c"))
+    line_count: int = len(content.splitlines())
+    log_callback(
+        "FwsTextScrolled",
+        f"get(): {line_count} 行 / {len(content)} 文字",
+    )
+
+
+def _on_clear_click(
+    text_holder: dict[str, fws_gui_wgt_text_scrolled.FwsTextScrolled],
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        delete() でテキスト領域の内容を全削除します。
+    Description:
+        最新インスタンスの全テキストを消去してフォーカスを戻し、実行ログを記録します。
+    Args:
+        text_holder: dict[str, fws_gui_wgt_text_scrolled.FwsTextScrolled] - 現在のウィジェット保持辞書。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    fws_text_scrolled_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled = text_holder[
+        "current"
+    ]
+    fws_text_scrolled_obj.delete("1.0", tk.END)
+    fws_text_scrolled_obj.focus_set()
+    log_callback("FwsTextScrolled", "delete('1.0', tk.END) 実行")
+
+
+def _on_recreate_click(
+    frm_text_host: ttk.Frame,
+    text_holder: dict[str, fws_gui_wgt_text_scrolled.FwsTextScrolled],
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        FwsTextScrolled を破棄して再生成し、自動適用されたテーマ配色をログ出力します。
+    Description:
+        既存インスタンスを destroy() して新規生成し、サンプル行を投入した上で
+        現在のダークモード状態・背景色・文字色をログへ記録します。
+    Args:
+        frm_text_host: ttk.Frame - FwsTextScrolled を配置する親フレーム。
+        text_holder: dict[str, fws_gui_wgt_text_scrolled.FwsTextScrolled] - 現在のウィジェット保持辞書。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    text_holder["current"].destroy()
+    fws_text_scrolled_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled = (
+        _create_text_scrolled(frm_text_host)
+    )
+    text_holder["current"] = fws_text_scrolled_obj
+    is_dark: bool = fws_gui_util_style.is_dark_mode()
+    bg_color: str = str(fws_text_scrolled_obj.text_widget.cget("background"))
+    fg_color: str = str(fws_text_scrolled_obj.text_widget.cget("foreground"))
+    log_callback(
+        "FwsTextScrolled",
+        f"動的再生成完了: is_dark_mode={is_dark}, background={bg_color}, foreground={fg_color}",
+    )
+#endregion
 <<<FWS_FILE_END path="demos/gui/widgets/fws_gui_wgt_text_scrolled_demo.py" >>>
 <<<FWS_FILE_BEGIN path="demos/gui/widgets/fws_gui_wgt_treeview_editable_demo.py" sha256="88840612a97fa25df603fae05c1ea85c1ad5280fbf14071de2599321ce946d1e" eof_nl="1" >>>
 """
@@ -8045,7 +9381,7 @@ def build_demo(
         partial(_on_row_reordered, fws_treeview_editable_obj, log_callback),
     )
 <<<FWS_FILE_END path="demos/gui/widgets/fws_gui_wgt_treeview_editable_demo.py" >>>
-<<<FWS_FILE_BEGIN path="demos/gui/widgets/fws_gui_wgt_treeview_hierarchy_editable_demo.py" sha256="ab56914c272e01dd2fa0d28d41a45f37cbff5672fc65360c18e335024a8228e7" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="demos/gui/widgets/fws_gui_wgt_treeview_hierarchy_editable_demo.py" sha256="f10e1b1e0597a0ccd41a92d73bd75994afe94e7a66e1533b857edb8ee2efd555" eof_nl="1" >>>
 """
 Summary:
     fws_gui_wgt_treeview_hierarchy_editable 単体動作確認デモモジュール。
@@ -8056,7 +9392,7 @@ Description:
 Attachment:
     なし
 Version:
-    5.4.0.0
+    5.6.1.0
 """
 
 from collections.abc import Callable
@@ -8076,24 +9412,41 @@ def _populate_sample_tree(
     Summary:
         複数機器 × 基本情報・パーツS/Nの3階層サンプルデータをツリーへ投入します。
     Description:
-        親・中分類ノードは readonly_parent_nodes=True により編集不可となり、
+        親・中分類ノードは readonly_parent_nodes=True により既定で編集不可となりますが、
+        dev_a の value 列のみ個別設定（set_node_editor）で ENTRY 編集可能に上書きします。
         葉ノードには ENTRY / COMBOBOX_READONLY / COMBOBOX_EDITABLE / READONLY を混在配置します。
     Args:
         fws_treeview_hierarchy_editable_obj: fws_gui_wgt_treeview_hierarchy_editable.FwsTreeviewHierarchyEditable - 投入先ツリー。
     Returns:
         None - 戻り値なし。
     """
-    device_specs: tuple[tuple[str, str, str, str, str], ...] = (
-        ("dev_a", "検査装置 A", "DEV-A-001", "稼働中", "192.168.10.11"),
-        ("dev_b", "検査装置 B", "DEV-B-002", "保守中", "192.168.10.12"),
+    device_specs: tuple[tuple[str, str, str, str, str, str, str], ...] = (
+        (
+            "dev_a",
+            "検査装置 A",
+            "第1工場",
+            "機器ノード (value=ENTRY)",
+            "DEV-A-001",
+            "稼働中",
+            "192.168.10.11",
+        ),
+        (
+            "dev_b",
+            "検査装置 B",
+            "",
+            "機器ノード (READONLY)",
+            "DEV-B-002",
+            "保守中",
+            "192.168.10.12",
+        ),
     )
-    for dev_id, dev_name, asset_code, status, ip_addr in device_specs:
+    for dev_id, dev_name, dev_value, dev_note, asset_code, status, ip_addr in device_specs:
         fws_treeview_hierarchy_editable_obj.insert(
             "",
             tk.END,
             iid=dev_id,
             text=dev_name,
-            values=("", "機器ノード"),
+            values=(dev_value, dev_note),
             open=True,
         )
 
@@ -8181,6 +9534,13 @@ def _populate_sample_tree(
                 column="note",
                 values=("Rev.A", "Rev.B", "Rev.C"),
             )
+
+    # 子ノードを持つ親ノードでも個別指定（set_node_editor）による編集可能セルの挙動を確認できるようにする
+    fws_treeview_hierarchy_editable_obj.set_node_editor(
+        "dev_a",
+        fws_gui_wgt_treeview_hierarchy_editable.FwsTreeEditorTypeEnum.ENTRY,
+        column="value",
+    )
 
 
 def _set_all_open_state(
@@ -8394,6 +9754,7 @@ def build_demo(
         frm_root,
         text=(
             "ダブルクリック / F2 / Return でセル編集、Tab / Shift+Tab で展開中の編集可能セルを連続移動します。"
+            "行ダブルクリックでは自動開閉せず、▶/▼ インジケータまたは左右キーで開閉します。"
             "既定では「パーツS/N」配下のみ同一親内ドラッグ並べ替えが可能です。"
         ),
     )
@@ -8970,1160 +10331,3 @@ def create_app_paths(project_dir: Path, app_dir: Path, app_name: str) -> FwsAppP
     )
 #endregion
 <<<FWS_FILE_END path="general/fws_app_paths.py" >>>
-<<<FWS_FILE_BEGIN path="general/fws_common_master.py" sha256="fcd04c5f3b9b89c820db76d6310bfc79c7fb58e3c7fa5a5fa14e12d25bf5446a" eof_nl="1" >>>
-"""
-Summary:
-    共通マスタデータベース参照ユーティリティモジュール。
-Description:
-    fws_master_common.db から起動当日の有効期間に該当する共通（T0000）および
-    自アプリ（tool_id）のメッセージ・固定値マスタを読み取り専用でロードし、
-    メッセージ解決APIおよび固定値取得APIを提供します。
-Attachment:
-    なし
-Version:
-    5.0.0.0
-"""
-#region imports
-from datetime import date
-from enum import StrEnum
-from operator import itemgetter
-from pathlib import Path
-from typing import Any
-
-from fws_lib.general import fws_file
-from fws_lib.general import fws_sqlite
-from fws_lib.general import fws_string
-#endregion
-
-
-#region constants
-COMMON_TOOL_ID: str = "T0000"
-"""str - 全アプリ共通マスタ用のツールID"""
-
-
-class FwsMasterValueTypeEnum(StrEnum):
-    """
-    Summary:
-        固定値マスタ（master_code_value）の型種別を表す列挙型。
-    Description:
-        ロード時の型変換ルールとしてサポートする str / int / float / bool を定義します。
-    Example:
-        value_type = FwsMasterValueTypeEnum.INT
-        # -> 'int'
-    """
-
-    STR = "str"
-    """str - 文字列型（unescape_newlines 適用）"""
-    INT = "int"
-    """str - 整数型"""
-    FLOAT = "float"
-    """str - 浮動小数点数型"""
-    BOOL = "bool"
-    """str - 真偽値型"""
-#endregion
-
-
-#region private variables
-_MESSAGES_DATA: dict[str, str] = {}
-"""dict[str, str] - メッセージ定義キャッシュ辞書（message_id -> message_text）"""
-
-_CODE_VALUES_BY_ID: dict[tuple[str, str], Any] = {}
-"""dict[tuple[str, str], Any] - 固定値個別キャッシュ辞書（(code_group_id, code_id) -> 変換済み値）"""
-
-_CODE_VALUE_GROUPS: dict[str, dict[Any, str]] = {}
-"""dict[str, dict[Any, str]] - 固定値グループキャッシュ辞書（code_group_id -> {変換済み値: 表示名}）"""
-#endregion
-
-
-#region public functions
-def initialize(master_common_db_path: Path, tool_id: str) -> None:
-    """
-    Summary:
-        共通マスタDBから有効世代のメッセージおよび固定値を読み込みます。
-    Description:
-        起動当日の日付（YYYY-MM-DD）で有効な共通（T0000）および指定 tool_id のレコードを
-        SELECT文のみで取得し、重複世代優先解決・アプリ側マージ上書き・型変換・改行展開を行った上で
-        内部キャッシュ辞書を原子的に一括更新します。
-    Args:
-        master_common_db_path: Path - 共通マスタDBファイルのパス。
-        tool_id: str - 読み込み対象のアプリケーションツールID（例: "T0001"）。
-    Returns:
-        None - 戻り値なし。
-    Raises:
-        FileNotFoundError: 共通マスタDBファイルが存在しない場合。
-        ValueError: master_code_value の value_type または値の型変換が不正な場合。
-    Example:
-        fws_common_master.initialize(Path("fws_master_common.db"), "T0001")
-        # -> None (共通マスタキャッシュを初期化)
-    """
-    if not fws_file.is_file(master_common_db_path):
-        raise FileNotFoundError(f"共通マスタDBが見つかりません: {master_common_db_path}")
-
-    today_str: str = date.today().isoformat()
-    # 共通(T0000)をベースに読み、自アプリ(tool_id)側で後勝ち上書きする順序を構築
-    target_tool_ids: list[str] = [COMMON_TOOL_ID]
-    if tool_id != COMMON_TOOL_ID:
-        target_tool_ids.append(tool_id)
-
-    messages_data: dict[str, str] = {}
-    merged_code_rows: dict[tuple[str, str], Any] = {}
-
-    with fws_sqlite.FwsSqlite(master_common_db_path) as fws_sqlite_obj:
-        for target_tool_id in target_tool_ids:
-            message_rows: list[Any] = fws_sqlite_obj.execute_fetch_all(
-                "SELECT message_id, message_text "
-                "FROM master_messages "
-                "WHERE tool_id = ? AND start_date <= ? AND ? <= end_date "
-                "ORDER BY start_date DESC;",
-                (target_tool_id, today_str, today_str),
-            )
-            # start_date DESC で取得した先頭1件（最新開始日）のみ採用して同一ツール内の重複世代を解決
-            tool_messages: dict[str, str] = {}
-            for row in message_rows:
-                message_id: str = row["message_id"]
-                if message_id not in tool_messages:
-                    tool_messages[message_id] = fws_string.unescape_newlines(
-                        row["message_text"]
-                    )
-            # T0000 の結果へ自アプリ tool_id を message_id 単位で上書き
-            messages_data.update(tool_messages)
-
-            code_rows: list[Any] = fws_sqlite_obj.execute_fetch_all(
-                "SELECT code_group_id, code_id, display_order, value_type, "
-                "value_text, value_display_text "
-                "FROM master_code_value "
-                "WHERE tool_id = ? AND start_date <= ? AND ? <= end_date "
-                "ORDER BY start_date DESC;",
-                (target_tool_id, today_str, today_str),
-            )
-            # start_date DESC で取得した先頭1件のみ採用して同一ツール内の重複世代を解決
-            tool_code_rows: dict[tuple[str, str], Any] = {}
-            for row in code_rows:
-                code_key: tuple[str, str] = (row["code_group_id"], row["code_id"])
-                if code_key not in tool_code_rows:
-                    tool_code_rows[code_key] = row
-            # T0000 の結果へ (code_group_id, code_id) 単位でマージ上書き（同 code_id のみ置換、異 code_id は合算）
-            merged_code_rows.update(tool_code_rows)
-
-    code_values_by_id: dict[tuple[str, str], Any] = {}
-    grouped_entries: dict[str, list[tuple[int, str, Any, str]]] = {}
-    for (code_group_id, code_id), row in merged_code_rows.items():
-        converted_value: Any = _convert_code_value(
-            row["value_type"],
-            row["value_text"],
-            code_group_id,
-            code_id,
-        )
-        code_values_by_id[(code_group_id, code_id)] = converted_value
-
-        raw_display_text: str = row["value_display_text"]
-        if raw_display_text:
-            display_text: str = fws_string.unescape_newlines(raw_display_text)
-        else:
-            display_text = str(converted_value)
-
-        grouped_entries.setdefault(code_group_id, []).append(
-            (int(row["display_order"]), code_id, converted_value, display_text)
-        )
-
-    code_value_groups: dict[str, dict[Any, str]] = {}
-    for code_group_id, entries in grouped_entries.items():
-        # コンボボックス等での表示順を保証するため (display_order, code_id) 昇順で整列する
-        entries.sort(key=itemgetter(0, 1))
-        code_value_groups[code_group_id] = {
-            converted_value: display_text
-            for _, _, converted_value, display_text in entries
-        }
-
-    # 全テーブルのロードと型変換がすべて成功した後にキャッシュを原子的に一括差し替え（途中失敗時の不整合を防止）
-    _MESSAGES_DATA.clear()
-    _MESSAGES_DATA.update(messages_data)
-    _CODE_VALUES_BY_ID.clear()
-    _CODE_VALUES_BY_ID.update(code_values_by_id)
-    _CODE_VALUE_GROUPS.clear()
-    _CODE_VALUE_GROUPS.update(code_value_groups)
-
-
-def get_message(message_id: str, params: list[Any] | tuple[Any, ...] | None = None) -> str:
-    """
-    Summary:
-        メッセージIDおよび置換パラメータから表示用メッセージ文字列を取得します。
-    Description:
-        内部キャッシュからメッセージテンプレートを取得し、params が指定されている場合は
-        各パラメータについても内部キャッシュから埋め込み語句を解決した上でプレースホルダーを置換します。
-        未登録のメッセージIDが指定された場合は message_id をそのまま返却します。
-    Args:
-        message_id: str - 取得対象のメッセージID。
-        params: list[Any] | tuple[Any, ...] | None - プレースホルダー置換パラメータ列。
-    Returns:
-        str - 解決済みのメッセージ文字列。
-    Example:
-        msg = fws_common_master.get_message("I003", ["設定", "app.json"])
-        # -> "設定 [app.json] を保存しました。"
-    """
-    # 未登録IDはID文字列のままフォールバックし、置換パラメータ自体もマスタ語句IDとして解決する
-    message_text: str = _MESSAGES_DATA.get(message_id, message_id)
-    if params:
-        for idx, param in enumerate(params):
-            resolved_param: str = _MESSAGES_DATA.get(str(param), str(param))
-            message_text = message_text.replace(f"{{{idx}}}", resolved_param)
-    return message_text
-
-
-def get_code_value(code_group_id: str, code_id: str = "") -> Any:
-    """
-    Summary:
-        固定値マスタから個別値またはグループ辞書を取得します。
-    Description:
-        code_id が指定された場合は変換済みの単一値を返却します。
-        code_id が空文字の場合は対象グループの (display_order, code_id) 昇順を保持した
-        {変換済み値: 表示名} 辞書のコピーを返却します。未登録時は KeyError を送出します。
-    Args:
-        code_group_id: str - 取得対象のコードグループID。
-        code_id: str - 個別取得時のコードID。空文字の場合はグループ全体を取得。
-    Returns:
-        Any - 個別取得時は変換済み値、グループ取得時は dict[Any, str]。
-    Raises:
-        KeyError: 指定された code_group_id または (code_group_id, code_id) が未登録の場合。
-    Example:
-        font_size = fws_common_master.get_code_value("APP_SETTINGS", "FONT_SIZE")
-        # -> 12
-        fmt_map = fws_common_master.get_code_value("EXPORT_FORMAT")
-        # -> {'csv': 'CSV形式', 'json': 'JSON形式'}
-    """
-    if code_id:
-        return _CODE_VALUES_BY_ID[(code_group_id, code_id)]
-    # 呼び出し側の変更による内部キャッシュ破壊を防ぐため浅いコピーを返却
-    return dict(_CODE_VALUE_GROUPS[code_group_id])
-#endregion
-
-
-#region private functions
-def _convert_code_value(
-    value_type: str,
-    value_text: str,
-    code_group_id: str,
-    code_id: str,
-) -> Any:
-    """
-    Summary:
-        value_type の指定に従って固定値文字列をPython型へ変換します。
-    Description:
-        str は unescape_newlines() を適用し、int / float / bool はそれぞれの型へ変換します。
-        bool は前後空白除去・小文字化の上で "true"/"1" を True、"false"/"0" を False とします。
-    Args:
-        value_type: str - 型種別文字列（str / int / float / bool）。
-        value_text: str - DBに格納されている生の値文字列。
-        code_group_id: str - エラーメッセージ出力用のコードグループID。
-        code_id: str - エラーメッセージ出力用のコードID。
-    Returns:
-        Any - 指定された型へ変換済みの値。
-    Raises:
-        ValueError: 未知の value_type が指定された場合、または値変換に失敗した場合。
-    """
-    if value_type == FwsMasterValueTypeEnum.STR:
-        return fws_string.unescape_newlines(value_text)
-    if value_type == FwsMasterValueTypeEnum.INT:
-        return int(value_text)
-    if value_type == FwsMasterValueTypeEnum.FLOAT:
-        return float(value_text)
-    if value_type == FwsMasterValueTypeEnum.BOOL:
-        # 前後空白・大文字小文字の表記揺れを吸収した上で明示的な真偽値のみ許可する
-        normalized_text: str = value_text.strip().lower()
-        if normalized_text in ("true", "1"):
-            return True
-        if normalized_text in ("false", "0"):
-            return False
-        raise ValueError(
-            f"bool値に変換できません: ({code_group_id}, {code_id})={value_text}"
-        )
-    raise ValueError(
-        f"未知のvalue_typeです: ({code_group_id}, {code_id})={value_type}"
-    )
-#endregion
-<<<FWS_FILE_END path="general/fws_common_master.py" >>>
-<<<FWS_FILE_BEGIN path="general/fws_csv.py" sha256="b231e470662fa6d27806e58c426bd110ef6d78af3c6dce5daa6d76fb7bae7a14" eof_nl="1" >>>
-"""
-Summary:
-    fws_lib 共通のCSV/TSV操作ユーティリティモジュール。
-Description:
-    CSV/TSV 形式のファイルを辞書リスト（list[dict[str, str]]）として
-    読み込み・書き出しする汎用処理を提供します。
-Attachment:
-    なし
-Version:
-    2.7.0.0
-"""
-#region imports
-from collections.abc import Mapping, Sequence
-import csv
-from pathlib import Path
-from typing import Any
-
-from fws_lib.constant import fws_const_lib
-#endregion
-
-
-#region Public Functions
-def read_csv_dicts(
-    path: str | Path,
-    encoding: str = "utf-8-sig",
-    delimiter: str = ",",
-) -> list[dict[str, str]]:
-    """
-    Summary:
-        CSV/TSV ファイルを読み込み、各行を辞書としたリストを返します。
-    Description:
-        指定された文字コードおよび区切り文字でファイルを開き、
-        1行目をヘッダキーとして各データ行を辞書（dict[str, str]）へ変換したリストを返します。
-    Args:
-        path: str | Path - 読み込み対象のファイルパス。
-        encoding: str - ファイルの文字コード (デフォルト: "utf-8-sig")。
-        delimiter: str - 列区切り文字 (デフォルト: ",")。
-    Returns:
-        list[dict[str, str]] - ヘッダ名をキー、セル文字列を値とする辞書のリスト。
-    Raises:
-        OSError - ファイルのオープンまたは読み込みに失敗した場合。
-    Example:
-        rows = read_csv_dicts("sample.csv")
-        # -> [{'id': '1', 'name': 'Alice'}, {'id': '2', 'name': 'Bob'}]
-    """
-    target_path: Path = Path(path)
-    try:
-        # csv モジュール側で改行を正しく処理させるため newline="" で開く
-        with target_path.open(mode="r", encoding=encoding, newline="") as csv_file:
-            reader: csv.DictReader = csv.DictReader(csv_file, delimiter=delimiter)
-            return [dict(row) for row in reader]
-    except OSError as e:
-        raise OSError(
-            f"{fws_const_lib.ERROR_PREFIX} Failed to read CSV at {path}: {e}"
-        ) from e
-
-
-def write_csv_dicts(
-    path: str | Path,
-    rows: Sequence[Mapping[str, Any]],
-    fieldnames: Sequence[str] | None = None,
-    encoding: str = "utf-8-sig",
-    delimiter: str = ",",
-) -> None:
-    """
-    Summary:
-        辞書のシーケンスを CSV/TSV ファイルとして書き出します。
-    Description:
-        親ディレクトリが存在しない場合は自動作成した上で、ヘッダ行と各データ行を出力します。
-        fieldnames 省略時は rows 先頭要素のキー順をヘッダとして採用します。
-    Args:
-        path: str | Path - 出力先のファイルパス。
-        rows: Sequence[Mapping[str, Any]] - 書き出す行データのシーケンス。
-        fieldnames: Sequence[str] | None - 出力ヘッダ列名のシーケンス。省略時は先頭行のキー順を使用。
-        encoding: str - 出力ファイルの文字コード (デフォルト: "utf-8-sig")。
-        delimiter: str - 列区切り文字 (デフォルト: ",")。
-    Returns:
-        None - 戻り値なし。
-    Raises:
-        ValueError - rows が空かつ fieldnames が未指定（または空）の場合。
-        OSError - ディレクトリ作成またはファイル書き込みに失敗した場合。
-    Example:
-        write_csv_dicts("sample.csv", [{"id": 1, "name": "Alice"}])
-        # -> None (ヘッダ付き CSV ファイルへ書き出し)
-    """
-    resolved_fields: list[str] = (
-        list(fieldnames)
-        if fieldnames is not None
-        else (list(rows[0].keys()) if rows else [])
-    )
-    if not resolved_fields:
-        raise ValueError(
-            f"{fws_const_lib.ERROR_PREFIX} fieldnames is required when rows is empty."
-        )
-
-    target_path: Path = Path(path).resolve()
-    try:
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        # Windows 環境での余分な空行（\r\r\n）混入を防ぐため newline="" を指定して書き込む
-        with target_path.open(mode="w", encoding=encoding, newline="") as csv_file:
-            writer: csv.DictWriter = csv.DictWriter(
-                csv_file,
-                fieldnames=resolved_fields,
-                delimiter=delimiter,
-                extrasaction="ignore",
-            )
-            writer.writeheader()
-            writer.writerows(rows)
-    except OSError as e:
-        raise OSError(
-            f"{fws_const_lib.ERROR_PREFIX} Failed to write CSV at {path}: {e}"
-        ) from e
-#endregion
-<<<FWS_FILE_END path="general/fws_csv.py" >>>
-<<<FWS_FILE_BEGIN path="general/fws_exception.py" sha256="d40718564ecf4fc53bd01f2cf38f4e2eec25b2d3a397b83d420f2f17967bb14c" eof_nl="1" >>>
-"""
-Version:
-    2.5.0.1
-"""
-import functools
-import sys
-import tkinter
-import tkinter.messagebox
-import traceback
-
-class FwsAppError(Exception):
-    """
-    アプリケーション共通の基底例外クラス
-
-    Example:
-        try:
-            raise FwsAppError("処理に失敗しました")
-        except FwsAppError as e:
-            str(e)
-        # -> '処理に失敗しました'
-    """
-    pass
-
-class FwsValidationError(FwsAppError):
-    """
-    入力値検証などバリデーションに失敗した際の例外クラス
-
-    Example:
-        try:
-            raise FwsValidationError("入力値が不正です")
-        except FwsAppError as e:
-            type(e).__name__
-        # -> 'FwsValidationError'
-    """
-    pass
-
-def with_error_handling(title="エラー", ui_mode="tkinter", logger_obj=None):
-    """
-    関数・メソッドで発生した例外をキャッチし、ログへの詳細出力と
-    指定したUIへの概要表示を自動で行うデコレータ。
-    
-    Args:
-        title (str): メッセージのタイトル。
-        ui_mode (str): "tkinter" の場合はメッセージボックスを表示。
-                       "console" の場合は標準エラー出力に表示。
-        logger_obj: Logger object for error logging.
-    Example:
-        @with_error_handling(title="保存エラー", ui_mode="console")
-        def save_data() -> None:
-            raise ValueError("無効な値です")
-
-        save_data()
-        # -> None (標準エラー出力へ "[保存エラー] ValueError: 無効な値です" を出力)
-    """
-    def decorator(func):
-        @functools.wraps(func)
-        def wrapper(*args, **kwargs):
-            try:
-                return func(*args, **kwargs)
-            except Exception as e:
-                # 詳細なスタックトレースをログ出力
-                error_details = traceback.format_exc()
-                if logger_obj:
-                    logger_obj.error(f"Error in {func.__name__}:\n{error_details}")
-                else:
-                    print(error_details, file=sys.stderr)
-                
-                # エラーの簡易概要
-                error_summary = f"{type(e).__name__}: {str(e)}"
-                
-                if ui_mode == "tkinter":
-                    try:
-                        # Tkinter環境が有効か確認し、メッセージボックスを表示
-                        tkinter.messagebox.showerror(title, error_summary)
-                    except Exception:
-                        # Tkinterが利用できない場合はフォールバックとしてコンソールに出力
-                        print(f"[{title}] {error_summary}", file=sys.stderr)
-                elif ui_mode == "console":
-                    print(f"[{title}] {error_summary}", file=sys.stderr)
-        return wrapper
-    return decorator
-<<<FWS_FILE_END path="general/fws_exception.py" >>>
-<<<FWS_FILE_BEGIN path="general/fws_file.py" sha256="31feaf9b4398cdfe7f367f81c5efe6c9f06cd8892ffb12cc29896c9e7a0b4d31" eof_nl="1" >>>
-"""
-Summary:
-    fws_lib 共通のファイルシステムユーティリティ。
-Description:
-    ファイルやディレクトリの操作に関する便利なラッパー関数を提供します。
-Attachment:
-    なし
-Version:
-    2.5.0.1
-"""
-from collections.abc import Iterator, Sequence
-from datetime import datetime
-import fnmatch
-import os
-from pathlib import Path
-import re
-import shutil
-from typing import Literal
-
-EncodingType = Literal[
-    "utf-8",
-    "utf-8-sig",
-    "cp932",
-    "shift_jis",
-    "euc-jp",
-]
-
-#region constants
-_INVALID_FILENAME_PATTERN: re.Pattern[str] = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
-"""re.Pattern[str] - ファイル名に使用できない制御文字および禁止記号の正規表現パターン"""
-
-_WINDOWS_RESERVED_NAMES: frozenset[str] = frozenset(
-    {"CON", "PRN", "AUX", "NUL"}
-    | {f"COM{i}" for i in range(1, 10)}
-    | {f"LPT{i}" for i in range(1, 10)}
-)
-"""frozenset[str] - Windows環境でファイル名として予約されているデバイス名集合"""
-#endregion
-
-
-#region Public Functions
-def is_exists_path(target_path:str|Path) -> bool:
-    """
-    Summary:
-        指定されたパス（ファイルまたはディレクトリ）が存在するか検証する
-    Description:
-        指定されたパスが存在する場合、Trueを返す。存在しない場合は False を返す。
-    Args:
-        target_path: str|Path - 検証対象のパス（文字列またはPathオブジェクト）
-    Returns:
-        bool - 存在していれば True、存在しない（または権限不足等でアクセス不能な）場合は False
-    Example:
-        is_exists_path("data/config.json")
-        # -> True
-    """
-    return Path(target_path).exists()
-
-def is_file(target_file_path:str|Path) -> bool:
-    """
-    Summary:
-        指定されたパスがファイルであるか検証する
-    Description:
-        指定されたパスがファイルである場合、Trueを返す。それ以外は False を返す。
-    Args:
-        target_file_path: str|Path - 検証対象のパス（文字列またはPathオブジェクト）
-    Returns:
-        bool - ファイルであれば True、それ以外は False
-    Example:
-        is_file("data/config.json")
-        # -> True
-    """
-    return Path(target_file_path).is_file()
-
-def is_dir(target_dir_path:str|Path) -> bool:
-    """
-    Summary:
-        指定されたパスがディレクトリであるか検証する
-    Description:
-        指定されたパスがディレクトリである場合、Trueを返す。それ以外は False を返す。
-    Args:
-        target_dir_path: str|Path - 検証対象のパス（文字列またはPathオブジェクト）
-    Returns:
-        bool - ディレクトリであれば True、それ以外は False
-    Example:
-        is_dir("data")
-        # -> True
-    """
-    return Path(target_dir_path).is_dir()
-
-def get_absolute_path(target_path:str|Path) -> str:
-    """
-    Summary:
-        指定されたパスを絶対パスに変換する
-    Description:
-        指定された相対パスまたは絶対パスを解決し、絶対パス文字列を返します。
-    Args:
-        target_path: str|Path - 対象のパス（文字列またはPathオブジェクト）
-    Returns:
-        str - 絶対パスの文字列
-    Example:
-        get_absolute_path("data/config.json")
-        # -> 'C:\\project\\data\\config.json'
-    """
-    return str(Path(target_path).resolve())
-
-def get_file_name(target_file_path:str|Path,is_with_extension:bool=True) -> str:
-    """
-    Summary:
-        指定されたパスからファイル名を取得する
-    Description:
-        対象パスのファイル名部分を抽出します。is_with_extension に応じて拡張子の有無を切り替えます。
-    Args:
-        target_file_path: str|Path - 対象のファイルパス（文字列またはPathオブジェクト）
-        is_with_extension: bool - 拡張子を含むかどうか
-    Returns:
-        str - ファイル名
-    Example:
-        get_file_name("data/config.json")
-        # -> 'config.json'
-        get_file_name("data/config.json", is_with_extension=False)
-        # -> 'config'
-    """
-    file_name:str = ""
-    if is_with_extension:
-        file_name = Path(target_file_path).name
-    else:
-        file_name = Path(target_file_path).stem
-
-    return file_name
-
-def read_text_all(target_file_path:str|Path,encoding_type:EncodingType="utf-8") -> str:
-    """
-    Summary:
-        指定されたパスのファイルをテキストとして全て読み込む
-    Description:
-        指定されたパスのファイルを指定エンコーディングで読み込み、全テキストを文字列として返します。
-    Args:
-        target_file_path: str|Path - 対象のファイルパス（文字列またはPathオブジェクト）
-        encoding_type: EncodingType - 文字エンコーディング種別（デフォルト: "utf-8"）。
-    Returns:
-        str - ファイルの内容
-    Example:
-        read_text_all("data/sample.txt")
-        # -> 'hello world'
-    """
-    return Path(target_file_path).read_text(encoding_type)
-
-def write_text_all(target_file_path:str|Path,text:str,encoding_type:EncodingType="utf-8") -> None:
-    """
-    Summary:
-        指定されたパスにテキストを書き込む
-    Description:
-        指定されたパスへ指定エンコーディングでテキスト内容を上書き保存します。
-    Args:
-        target_file_path: str|Path - 対象のファイルパス（文字列またはPathオブジェクト）
-        text: str - 書き込む内容
-        encoding_type: EncodingType - 文字エンコーディング種別（デフォルト: "utf-8"）。
-    Returns:
-        None - 戻り値なし。
-    Example:
-        write_text_all("data/sample.txt", "hello world")
-        # -> None (ファイルへテキストを書き込み)
-    """
-    Path(target_file_path).write_text(text,encoding_type)
-
-def copy_file(source_file_path:str|Path,destination_file_path:str|Path)-> None:
-    """
-    Summary:
-        指定されたパスのファイルをコピーする
-    Description:
-        メタデータを保持した状態で、指定されたパスのファイルをコピー先へ複製します。
-    Args:
-        source_file_path: str|Path - コピー元のファイルパス（文字列またはPathオブジェクト）
-        destination_file_path: str|Path - コピー先のファイルパス（文字列またはPathオブジェクト）
-    Returns:
-        None - 戻り値なし。
-    Example:
-        copy_file("data/src.txt", "data/dst.txt")
-        # -> None (src.txt を dst.txt へコピー)
-    """
-    shutil.copy2(source_file_path, destination_file_path)
-
-def move_file(source_file_path:str|Path,destination_file_path:str|Path)-> None:
-    """
-    Summary:
-        指定されたパスのファイルを移動する
-    Description:
-        指定されたパスのファイルを移動先パスへ移動します。
-    Args:
-        source_file_path: str|Path - 移動元のファイルパス（文字列またはPathオブジェクト）
-        destination_file_path: str|Path - 移動先のファイルパス（文字列またはPathオブジェクト）
-    Returns:
-        None - 戻り値なし。
-    Example:
-        move_file("data/src.txt", "archive/src.txt")
-        # -> None (src.txt を archive/src.txt へ移動)
-    """
-    shutil.move(source_file_path, destination_file_path)
-
-def execute_file_or_dir_for_win(target_file_path: str | Path) -> bool:
-    """
-    Summary:
-        OSの関連付けに従ってファイルを既定のアプリケーションで実行（オープン）する
-    Description:
-        対象パスが存在する場合に Windows の os.startfile を用いて既定アプリまたはエクスプローラーで開きます。
-    Args:
-        target_file_path: str|Path - 対象のファイルパス（文字列またはPathオブジェクト）
-    Returns:
-        bool - True(ファイル実行を試みる)/False(実行失敗)
-    Example:
-        execute_file_or_dir_for_win("data/report.pdf")
-        # -> True
-    """
-    if not is_exists_path(target_file_path):
-        return False
-
-    os.startfile(get_absolute_path(target_file_path))
-    return True
-
-def create_dir(target_dir_path:str|Path,is_create_parents:bool=True,is_exist_ok:bool = True)-> None:
-    """
-    Summary:
-        指定されたパスにディレクトリを作成する
-    Description:
-        指定されたパスにディレクトリを作成する。
-        親ディレクトリが存在しない場合は、親ディレクトリも作成する（is_create_parents=Trueの場合）
-        ディレクトリが既に存在する場合、エラーとしない（is_exist_ok=Trueの場合）
-    Args:
-        target_dir_path: str|Path - ディレクトリパス（文字列またはPathオブジェクト）
-        is_create_parents: bool - 親ディレクトリが存在しない場合に作成するかどうか
-        is_exist_ok: bool - ディレクトリが既に存在する場合にエラーとしないかどうか
-    Returns:
-        None - 戻り値なし。
-    Example:
-        create_dir("output/logs")
-        # -> None (ディレクトリ output/logs を作成)
-    """
-    Path(target_dir_path).mkdir(parents=is_create_parents,exist_ok=is_exist_ok)
-
-def create_empty_file(target_file_path:str|Path)-> None:
-    """
-    Summary:
-        指定されたパスに空のファイルを作成する
-    Description:
-        指定されたパスに空のファイルを作成する。既に存在する場合は更新します。
-    Args:
-        target_file_path: str|Path - ファイルパス（文字列またはPathオブジェクト）
-    Returns:
-        None - 戻り値なし。
-    Example:
-        create_empty_file("output/ready.flag")
-        # -> None (空ファイルを作成)
-    """
-    Path(target_file_path).touch(exist_ok=True)
-
-def string_to_path(target_path: str | Path) -> Path:
-    """
-    Summary:
-        文字列またはPathオブジェクトを、前後のクォーテーションや空白を除去して安全な Path に変換します。
-    Description:
-        渡された文字列またはPathオブジェクトの前後の空白およびシングルクォート・ダブルクォートを除去し、Pathオブジェクトへ正規化して返します。
-    Args:
-        target_path: str | Path - 対象のパス
-    Returns:
-        Path - 正規化された Path オブジェクト
-    Example:
-        string_to_path('  "data/config.json"  ')
-        # -> Path('data/config.json')
-    """
-    # 前後の空白、ダブルクォーテーション、シングルクォーテーションを除去
-    cleaned_str: str = str(target_path).strip().strip('"\'')
-    return Path(cleaned_str)
-
-
-def search_dirs_by_keyword(
-    root_dir: str | Path,
-    keyword: str,
-    max_depth: int = 1,
-) -> list[Path]:
-    """
-    Summary:
-        起点ディレクトリ配下からキーワード（階層区切り・ワイルドカード対応）に一致するディレクトリを指定階層まで探索します。
-    Description:
-        起点ディレクトリ直下を深さ 1 として max_depth 階層までのディレクトリを対象に、
-        区切り文字（\\ または /）で分割したパターン列（ワイルドカード * / ? または部分一致、大文字小文字無視）で検索し、
-        昇順ソート済みの Path リストを返却します。
-        有効なパターンが空の場合、max_depth が 1 未満の場合、または起点ディレクトリが存在しない場合は空リストを返却します。
-    Args:
-        root_dir: str | Path - 探索の起点ディレクトリパス。
-        keyword: str - 検索キーワード文字列（\\ または / 区切りおよび * / ? ワイルドカード指定可）。
-        max_depth: int - 探索する最大階層数（起点直下が 1）。デフォルトは 1。
-    Returns:
-        list[Path] - 条件に一致したディレクトリの昇順ソート済み Path リスト。
-    Example:
-        search_dirs_by_keyword("fws_apps", "data", max_depth=2)
-        # -> [Path('fws_apps/app_a/data'), Path('fws_apps/app_b/data')]
-    """
-    # Windows/POSIX双方の区切り文字を統一し、空セグメントを除外して大文字小文字無視で比較する
-    patterns: list[str] = [
-        part.strip().lower()
-        for part in keyword.replace("/", "\\").split("\\")
-        if part.strip()
-    ]
-    root_path: Path = Path(root_dir)
-    if not patterns or max_depth < 1 or not root_path.is_dir():
-        return []
-
-    matched_dirs: list[Path] = []
-    current_dirs: list[Path] = [root_path]
-    # 深さ1からmax_depthまで幅優先で走査（権限不足等のアクセス不能ディレクトリはスキップ）
-    for _ in range(max_depth):
-        next_dirs: list[Path] = []
-        for current_dir in current_dirs:
-            try:
-                entries: Iterator[Path] = current_dir.iterdir()
-            except OSError:
-                continue
-            for entry in entries:
-                if entry.is_dir():
-                    next_dirs.append(entry)
-                    rel_parts: tuple[str, ...] = entry.relative_to(root_path).parts
-                    if _matches_dir_patterns(rel_parts, patterns):
-                        matched_dirs.append(entry)
-        if not next_dirs:
-            break
-        current_dirs = next_dirs
-
-    return sorted(matched_dirs)
-
-
-def find_first_dir_by_path_segments(
-    root_dir: str | Path,
-    segment_keywords: Sequence[str],
-) -> Path | None:
-    """
-    Summary:
-        階層ごとのキーワード配列に従い、各階層で最初に一致したディレクトリを辿って最終パスを返却します。
-    Description:
-        segment_keywords の各要素を前後空白除去・小文字化して階層パターンとし、
-        root_dir を起点に os.scandir で各階層を先頭から走査して最初に一致した1ディレクトリへ降下します。
-        ソートや他候補へのバックトラックは行わず、途中の階層で一致なしまたはアクセス失敗（OSError）となった場合、
-        もしくは segment_keywords が空または空文字セグメントを含む場合は即座に None を返却します。
-    Args:
-        root_dir: str | Path - 探索の起点ディレクトリパス。
-        segment_keywords: Sequence[str] - 上位階層から順に指定するディレクトリ名検索パターン列。
-    Returns:
-        Path | None - 最終階層で一致したディレクトリの Path。見つからない場合は None。
-    Example:
-        find_first_dir_by_path_segments("fws_apps", ["app_a", "data"])
-        # -> Path('fws_apps/app_a/data')
-    """
-    # 各階層パターンを前後空白除去・小文字化し、空配列または空セグメントを含む場合は無効として即終了する
-    patterns: list[str] = [part.strip().lower() for part in segment_keywords]
-    if not patterns or any(not pattern for pattern in patterns):
-        return None
-
-    current_dir: Path = Path(root_dir)
-    # ソートやバックトラックは行わず、os.scandir で各階層先頭一致1件へ即降下して高速化する
-    for pattern in patterns:
-        matched_dir: Path | None = None
-        try:
-            with os.scandir(current_dir) as entries:
-                for entry in entries:
-                    if (
-                        # シンボリックリンク経由のループを防止
-                        entry.is_dir(follow_symlinks=False)
-                        and _matches_dir_segment(entry.name.lower(), pattern)
-                    ):
-                        matched_dir = Path(entry.path)
-                        break
-        except OSError:
-            return None
-
-        if matched_dir is None:
-            return None
-        current_dir = matched_dir
-
-    return current_dir
-
-
-def copy_file_with_timestamp(source_file_path: str | Path, dest_dir: str | Path) -> Path:
-    """
-    Summary:
-        ファイルをタイムスタンプ付きのファイル名で指定ディレクトリへコピーします。
-    Description:
-        コピー先ディレクトリが存在しない場合は親階層を含めて自動作成し、
-        現在日時のミリ秒付きタイムスタンプ（YYYYMMDD_HHMMSS_mmm）をファイル名末尾へ付与して
-        メタデータを保持したままファイルをコピーします。
-    Args:
-        source_file_path: str | Path - コピー元のファイルパス。
-        dest_dir: str | Path - コピー先のディレクトリパス。
-    Returns:
-        Path - 作成されたコピー先ファイルの Path オブジェクト。
-    Example:
-        copy_file_with_timestamp("data/config.json", "backup")
-        # -> Path('backup/config_20260401_120000_123.json')
-    """
-    dest_dir_path: Path = Path(dest_dir)
-    dest_dir_path.mkdir(parents=True, exist_ok=True)
-
-    # ミリ秒精度のタイムスタンプを生成して同秒内の連続コピー衝突を低減
-    now: datetime = datetime.now()
-    timestamp: str = f"{now:%Y%m%d_%H%M%S}_{now.microsecond // 1000:03d}"
-
-    source_path: Path = Path(source_file_path)
-    dest_path: Path = dest_dir_path / f"{source_path.stem}_{timestamp}{source_path.suffix}"
-    shutil.copy2(source_path, dest_path)
-    return dest_path
-
-
-def sanitize_filename(name: str, replacement: str = "_") -> str:
-    """
-    Summary:
-        ファイル名として使用できない文字や予約語を安全な文字列へ無害化します。
-    Description:
-        Windows/OSで禁止されている記号および制御文字を replacement に置換し、
-        前後の空白・ドットを除去します。空になった場合は "untitled" を返却し、
-        Windows予約デバイス名（CON, PRN, AUX, NUL, COM1-9, LPT1-9）に該当する場合は
-        ベース名先頭へ replacement を付与します。
-    Args:
-        name: str - サニタイズ対象の元ファイル名文字列。
-        replacement: str - 禁止文字置換および予約語回避用の文字。デフォルトは "_"。
-    Returns:
-        str - 無害化された安全なファイル名文字列。
-    Example:
-        sanitize_filename("report:2026/04.txt")
-        # -> 'report_2026_04.txt'
-        sanitize_filename("CON.txt")
-        # -> '_CON.txt'
-    """
-    cleaned: str = _INVALID_FILENAME_PATTERN.sub(replacement, name).strip(" .")
-    if not cleaned:
-        return "untitled"
-
-    stem, dot, ext = cleaned.partition(".")
-    # Windowsは拡張子や末尾空白を除いたベース名も予約語として解釈するため大文字化して判定
-    if stem.rstrip(" ").upper() in _WINDOWS_RESERVED_NAMES:
-        stem = f"{replacement}{stem}"
-    return f"{stem}{dot}{ext}"
-
-
-def make_unique_path(target_path: str | Path) -> Path:
-    """
-    Summary:
-        既存ファイルと重複しない一意なファイルパスを生成して返却します。
-    Description:
-        target_path が存在しない場合はそのまま Path として返却し、
-        既に存在する場合はファイル名末尾へ連番（_1, _2, ...）を付与して未存在パスを探索します。
-    Args:
-        target_path: str | Path - 基準となるファイルパス。
-    Returns:
-        Path - 既存エントリと重複しない Path オブジェクト。
-    Example:
-        make_unique_path("output/result.csv")
-        # -> Path('output/result_1.csv')
-    """
-    path: Path = Path(target_path)
-    if not path.exists():
-        return path
-
-    index: int = 1
-    while True:
-        candidate: Path = path.with_name(f"{path.stem}_{index}{path.suffix}")
-        if not candidate.exists():
-            return candidate
-        index += 1
-
-#endregion
-
-
-#region Private Functions
-def _matches_dir_segment(dir_name_lower: str, segment_pattern: str) -> bool:
-    """
-    Summary:
-        単一ディレクトリ名がセグメントパターンに一致するか判定します。
-    Description:
-        パターンにワイルドカード（* または ?）が含まれる場合は fnmatchcase で一致判定を行い、
-        含まれない場合は小文字化済みの部分一致で判定します。
-    Args:
-        dir_name_lower: str - 小文字化済みのディレクトリ名。
-        segment_pattern: str - 小文字化済みのパターン文字列。
-    Returns:
-        bool - 一致する場合は True、一致しない場合は False。
-    """
-    if "*" in segment_pattern or "?" in segment_pattern:
-        return fnmatch.fnmatchcase(dir_name_lower, segment_pattern)
-    return segment_pattern in dir_name_lower
-
-
-def _matches_dir_patterns(rel_parts: tuple[str, ...], patterns: list[str]) -> bool:
-    """
-    Summary:
-        起点からの相対ディレクトリパス列が階層パターン列に一致するか判定します。
-    Description:
-        対象ディレクトリ名（rel_parts[-1]）が最終パターン（patterns[-1]）に一致し、
-        かつ親階層パス列（rel_parts[:-1]）に patterns[:-1] が出現順序通り含まれるかを判定します。
-    Args:
-        rel_parts: tuple[str, ...] - 起点ディレクトリからの相対パスパーツ列。
-        patterns: list[str] - 小文字化済みの階層パターン文字列リスト。
-    Returns:
-        bool - 条件に一致する場合は True、一致しない場合は False。
-    """
-    # 最終セグメントは対象ディレクトリ名自身と一致必須
-    if not _matches_dir_segment(rel_parts[-1].lower(), patterns[-1]):
-        return False
-
-    parent_patterns: list[str] = patterns[:-1]
-    if not parent_patterns:
-        return True
-
-    # 親階層の途中スキップを許容しつつ、指定パターンが出現順序通りに含まれるかを部分列判定
-    pattern_idx: int = 0
-    for part in rel_parts[:-1]:
-        if _matches_dir_segment(part.lower(), parent_patterns[pattern_idx]):
-            pattern_idx += 1
-            if pattern_idx == len(parent_patterns):
-                return True
-    return False
-#endregion
-
-<<<FWS_FILE_END path="general/fws_file.py" >>>
-<<<FWS_FILE_BEGIN path="general/fws_json.py" sha256="956fa4aebac26254b9fc11e2537e7d373ec4b5ffd4c9a58e30673ff777984d53" eof_nl="1" >>>
-"""
-Summary:
-    fws_lib 共通のJSON操作ユーティリティモジュール。
-Description:
-    JSON 形式のファイル読み込み、書き出し、部分更新、デフォルト補完等の操作を提供します。
-Attachment:
-    なし
-Version:
-    2.6.0.0
-"""
-#region imports
-import copy
-import json
-import os
-from pathlib import Path
-import tempfile
-from typing import Any
-
-from fws_lib.constant import fws_const_lib
-from fws_lib.general import fws_file
-#endregion
-
-
-#region Public Methods
-def load_json(
-    path: str | Path,
-    defaults: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """
-    Summary:
-        JSON ファイルを読み込み、辞書として返します。
-    Description:
-        指定されたファイルからJSONデータをパースし、辞書型で返します。
-        ファイルが存在しない場合は defaults のディープコピー（未指定時は空の辞書）を返します。
-        defaults が指定されている場合は不足キーを再帰的に補完した辞書を返します。
-    Args:
-        path: str | Path - 対象のファイルパス。
-        defaults: dict[str, Any] | None - ファイル未存在時やキー不足時に補完するデフォルト設定辞書。
-    Returns:
-        dict[str, Any] - パースおよび補完された JSON データ。
-    Example:
-        load_json("config.json", defaults={"timeout": 30, "theme": "light"})
-        # -> {'timeout': 30, 'theme': 'light'}
-    """
-    if not fws_file.is_exists_path(path):
-        # 呼び出し元によるデフォルト辞書破壊を防ぐためディープコピーを返却
-        return copy.deepcopy(defaults) if defaults is not None else {}
-
-    try:
-        content: str = fws_file.read_text_all(path, fws_const_lib.ENCODING_TYPE_UTF_8)
-        loaded: Any = json.loads(content)
-    except json.JSONDecodeError as e:
-        raise ValueError(f"{fws_const_lib.ERROR_PREFIX} Failed to parse JSON at {path}: {e}")
-    except OSError as e:
-        raise OSError(f"{fws_const_lib.ERROR_PREFIX} Failed to read file at {path}: {e}")
-
-    if not isinstance(loaded, dict):
-        raise ValueError(f"{fws_const_lib.ERROR_PREFIX} JSON root must be a dict at {path}")
-
-    if defaults is not None:
-        # 既存設定を保持しつつ、バージョンアップ等で追加された不足キーのみを再帰補完
-        return _merge_defaults(defaults, loaded)
-    return loaded
-
-
-def save_json(path: str | Path, data: dict[str, Any], indent: int = 4) -> None:
-    """
-    Summary:
-        辞書データを JSON ファイルとしてアトミックに保存します。
-    Description:
-        与えられた辞書データをJSON形式で整形し、親ディレクトリを自動作成した上で
-        保存先と同一ディレクトリに一時ファイルを作成・フラッシュ・fsync し、
-        クローズ確定後に os.replace() で置換することで書き込み途中の破損を防止します。
-    Args:
-        path: str | Path - 保存先のファイルパス。
-        data: dict[str, Any] - 保存するデータ。
-        indent: int - JSON のインデント (デフォルト: 4)。
-    Returns:
-        None - 戻り値なし。
-    Example:
-        save_json("config.json", {"timeout": 30, "theme": "dark"})
-        # -> None (JSONファイルへアトミック保存)
-    """
-    target_path: Path = Path(path).resolve()
-    content: str = json.dumps(data, indent=indent, ensure_ascii=False)
-    tmp_path: Path | None = None
-    try:
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        # 同一ファイルシステム上で原子置換(os.replace)を行うため、保存先と同階層に一時ファイルを生成する
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding=fws_const_lib.ENCODING_TYPE_UTF_8,
-            dir=target_path.parent,
-            prefix=f".{target_path.stem}_",
-            suffix=".tmp",
-            delete=False,
-        ) as tmp_file:
-            tmp_path = Path(tmp_file.name)
-            tmp_file.write(content)
-            tmp_file.flush()
-            os.fsync(tmp_file.fileno())
-        # Windows環境でファイルロック競合を防ぐため、withブロックを抜けてクローズ確定後に置換する
-        os.replace(tmp_path, target_path)
-    except OSError as e:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
-        raise OSError(f"{fws_const_lib.ERROR_PREFIX} Failed to write file at {path}: {e}") from e
-    except Exception:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
-        raise
-
-
-def update_json_value(path: str | Path, key: str, value: Any, indent: int = 4) -> None:
-    """
-    Summary:
-        JSONファイルの特定のキーの値を更新します。
-    Description:
-        既存のJSONを読み込み、指定されたキーの値を上書き（または追加）して保存します。
-    Args:
-        path: str | Path - 対象のファイルパス。
-        key: str - 更新するキー。
-        value: Any - 設定する値。
-        indent: int - JSON のインデント (デフォルト: 4)。
-    Returns:
-        None - 戻り値なし。
-    Example:
-        update_json_value("config.json", "timeout", 60)
-        # -> None (timeout キーを 60 に更新して保存)
-    """
-    data: dict[str, Any] = load_json(path)
-    data[key] = value
-    save_json(path, data, indent)
-#endregion
-
-
-#region Private Methods
-def _merge_defaults(
-    defaults: dict[str, Any],
-    loaded: dict[str, Any],
-) -> dict[str, Any]:
-    """
-    Summary:
-        デフォルト設定辞書に読み込み済み設定を再帰的に上書きマージします。
-    Description:
-        defaults をディープコピーした辞書をベースに、loaded のキーと値を再帰的に上書きします。
-        双方の値が辞書型である場合のみネスト内部まで再帰的にマージします。
-    Args:
-        defaults: dict[str, Any] - 基準となるデフォルト設定辞書。
-        loaded: dict[str, Any] - ファイルから読み込んだ設定辞書。
-    Returns:
-        dict[str, Any] - デフォルト値で不足キーを補完した新しい辞書。
-    """
-    merged: dict[str, Any] = copy.deepcopy(defaults)
-    for key, value in loaded.items():
-        base_value: Any = merged.get(key)
-        # 双方とも辞書の場合のみネスト内部を再帰マージし、それ以外は読み込み値で丸ごと上書き
-        if isinstance(base_value, dict) and isinstance(value, dict):
-            merged[key] = _merge_defaults(base_value, value)
-        else:
-            merged[key] = copy.deepcopy(value)
-    return merged
-#endregion
-<<<FWS_FILE_END path="general/fws_json.py" >>>

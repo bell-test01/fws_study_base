@@ -4,11 +4,12 @@ Summary:
 Description:
     show_info / show_warning / show_error / ask_yes_no / ask_ok_cancel / ask_string /
     ask_open_file / ask_open_dir / ask_save_as_file の各種ダイアログ、
+    子ウィジェット（ttk.Frame）を parent に渡す表示ケース、
     および最前面(-topmost)・透過(-alpha)親からの継承・Enter/Escape応答をボタン操作トリガーで確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    5.4.0.0
+    5.5.0.0
 """
 
 from collections.abc import Callable
@@ -58,6 +59,34 @@ def _on_show_info_click(
     )
     lbl_result.configure(text="結果: show_info を閉じました")
     log_callback("fws_gui_util_dialog", "show_info() 完了")
+
+
+def _on_frame_parent_info_click(
+    parent_frame: ttk.Frame,
+    ent_message: ttk.Entry,
+    lbl_result: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        子ウィジェット（ttk.Frame）を parent に直接渡して show_info ダイアログを表示します。
+    Description:
+        トップレベルウィンドウへ変換せず ttk.Frame をそのまま parent へ渡し、
+        正常にモーダル表示・中央配置されることを確認します。
+    Args:
+        parent_frame: ttk.Frame - 親として直接渡すデモルートフレーム。
+        ent_message: ttk.Entry - メッセージ入力欄。
+        lbl_result: ttk.Label - 実行結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    message: str = ent_message.get().strip() or "子ウィジェット(ttk.Frame)を親として表示した情報ダイアログです。"
+    fws_gui_util_dialog.show_info(
+        "情報 (Frame親)", message, parent=parent_frame
+    )
+    lbl_result.configure(text="結果: show_info (Frame親) を閉じました")
+    log_callback("fws_gui_util_dialog", "show_info(parent=ttk.Frame) 完了")
 
 
 def _on_show_warning_click(
@@ -433,7 +462,16 @@ def build_demo(
             _on_ask_ok_cancel_click, frm_root, ent_message, lbl_result, log_callback
         ),
     )
-    btn_ok_cancel.pack(side=tk.LEFT)
+    btn_ok_cancel.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_info_frame_parent: ttk.Button = ttk.Button(
+        frm_msg_buttons,
+        text="show_info (Frame親)",
+        command=partial(
+            _on_frame_parent_info_click, frm_root, ent_message, lbl_result, log_callback
+        ),
+    )
+    btn_info_frame_parent.pack(side=tk.LEFT)
 
     btn_topmost_yes_no: ttk.Button = ttk.Button(
         frm_topmost_buttons,

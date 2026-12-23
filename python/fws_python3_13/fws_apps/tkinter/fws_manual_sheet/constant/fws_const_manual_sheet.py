@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    0.8.2.0
+    0.10.0.0
 """
 #region imports
 from pathlib import Path
@@ -19,7 +19,7 @@ from fws_lib.gui.utils import fws_gui_util_event_exception
 #endregion
 
 #region constants
-APP_VERSION: str = "0.8.2.0"
+APP_VERSION: str = "0.10.0.0"
 """str - アプリケーションバージョン"""
 APP_NAME_ENGLISH: str = "fws_manual_sheet"
 """str - アプリケーション英語名称"""

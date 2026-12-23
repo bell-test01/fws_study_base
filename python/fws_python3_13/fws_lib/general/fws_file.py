@@ -6,7 +6,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.5.0.1
+    5.6.0.0
 """
 from collections.abc import Iterator, Sequence
 from datetime import datetime
@@ -35,6 +35,9 @@ _WINDOWS_RESERVED_NAMES: frozenset[str] = frozenset(
     | {f"LPT{i}" for i in range(1, 10)}
 )
 """frozenset[str] - Windows環境でファイル名として予約されているデバイス名集合"""
+
+_FILE_SIZE_UNITS: tuple[str, ...] = ("B", "KB", "MB", "GB", "TB", "PB")
+"""tuple[str, ...] - バイトサイズ整形時に使用する単位表記（1024進法）"""
 #endregion
 
 
@@ -464,6 +467,36 @@ def make_unique_path(target_path: str | Path) -> Path:
         if not candidate.exists():
             return candidate
         index += 1
+
+
+def format_file_size(size_bytes: int) -> str:
+    """
+    Summary:
+        バイト数を人間が読みやすい単位付き文字列（B / KB / MB 等）へ整形します。
+    Description:
+        1024進法で適切な単位へ換算し、バイト単位は整数表記、KB以上は小数第1位表記で返却します。
+        負の値が渡された場合は ValueError を送出します。
+    Args:
+        size_bytes: int - 整形対象のファイルサイズ（バイト数、0以上）。
+    Returns:
+        str - 単位付きサイズ文字列（例: "512 B", "1.5 KB", "2.0 MB"）。
+    Raises:
+        ValueError: size_bytes が負の値の場合。
+    Example:
+        format_file_size(1536)
+        # -> '1.5 KB'
+    """
+    if size_bytes < 0:
+        raise ValueError(f"size_bytes には0以上の整数を指定してください: {size_bytes}")
+
+    size: float = float(size_bytes)
+    for unit in _FILE_SIZE_UNITS[:-1]:
+        if size < 1024.0:
+            if unit == "B":
+                return f"{size_bytes} B"
+            return f"{size:.1f} {unit}"
+        size /= 1024.0
+    return f"{size:.1f} {_FILE_SIZE_UNITS[-1]}"
 
 #endregion
 

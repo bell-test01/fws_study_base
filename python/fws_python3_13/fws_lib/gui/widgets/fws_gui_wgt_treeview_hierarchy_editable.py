@@ -5,11 +5,12 @@ Description:
     ttk.Treeview を単一継承し、外枠コンテナへのスクロールバー配置、
     ノード×列単位のエディタ切替（READONLY / ENTRY / COMBOBOX_READONLY / COMBOBOX_EDITABLE）、
     #0 ツリー列編集、Tab / Shift+Tab による可視編集可能セル連続移動、
+    インジケータ以外の行ダブルクリックによる自動開閉抑止、
     および同一親内での兄弟ノード D&D 並べ替え機能を提供します。
 Attachment:
     なし
 Version:
-    5.4.0.0
+    5.9.0.0
 """
 #region imports
 from dataclasses import dataclass
@@ -187,7 +188,6 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
             highlightthickness=0,
         )
         """tk.Frame - D&D 挿入位置を示す水平インジケータ"""
-        self.refresh_theme()
 
         super().grid(row=0, column=0, sticky=tk.NSEW)
         self.scb_vertical, self.scb_horizontal = fws_gui_internal_scroll.attach_scrollbars(
@@ -198,6 +198,7 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
         self._bind_events()
         # 呼び出し元の pack/grid/place 操作を外枠コンテナへ転送し、単一 Treeview のように扱わせる
         fws_gui_internal_geometry.bind_container_geometry(self, self._fws_managed_container_obj)
+        fws_gui_util_style.apply_widget_theme(self)
 
     def _bind_events(self) -> None:
         """
@@ -802,11 +803,11 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
     def _on_double_click(self, event: tk.Event) -> str | None:
         """
         Summary:
-            セルまたは #0 ツリー項目のダブルクリックでインライン編集を開始します。
+            セルまたは #0 ツリー項目のダブルクリックでインライン編集を開始し、自動開閉を抑止します。
         Args:
             event: tk.Event - マウスダブルクリックイベント。
         Returns:
-            str | None - #0 編集を開始した場合のみ開閉抑止のため "break"。
+            str | None - インジケータ以外の行領域では自動開閉抑止のため "break"、それ以外は None。
         """
         region: str = self.identify_region(event.x, event.y)
         if region not in ("tree", "cell"):
@@ -825,15 +826,13 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
             try:
                 col_key = str(self.column(col_id, "id"))
             except tk.TclError:
-                return None
+                return "break"
             if not col_key:
-                return None
+                return "break"
 
-        started: bool = self.start_edit(item_id, col_key)
-        # #0 列の編集を開始できた場合のみダブルクリックによる自動開閉トグルを抑止する
-        if started and col_key == "#0":
-            return "break"
-        return None
+        self.start_edit(item_id, col_key)
+        # インジケータ以外の行ダブルクリックでは編集可否にかかわらず標準の開閉トグルを抑止する
+        return "break"
 
     def _on_edit_key_press(self, _event: tk.Event) -> str | None:
         """

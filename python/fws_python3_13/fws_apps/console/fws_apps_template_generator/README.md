@@ -1,38 +1,22 @@
 # fws_apps_template_generator
 
 ## 概要
-`fws_apps_template_generator` は、fwsプロジェクトの新規アプリケーション開発用ファイル・ディレクトリ構成を自動生成するコンソールアプリです。
-事前に定義された GUI / CLI の標準構成や構造定義ファイル (`git_structure.txt` 等) からの構成展開に加え、`git clone` 不可環境向けの Web コピペ配布用ソースバンドル（`git_source/git_source_*.txt`）の生成（Export）と検証付き展開・差分反映（Import）を行うことができます。
+`fws_apps_template_generator` は、fwsプロジェクト配下のアプリケーション（`fws_apps/console/<app_name>`、`fws_apps/tkinter/<app_name>`）および共通ライブラリ（`fws_lib`）の初期ワークスペース作成と、`git_structure.txt` / `git_source/git_source_*.txt` を用いた同期・展開を行う対話型コンソールアプリです。
 
 ## 使い方
 
 ```powershell
-# ヘルプと使い方を表示
-python fws_apps_template_generator.py -h
-
-# 対話メニュー（4択：GUIテンプレート / CLIテンプレート / 構造定義ファイル展開 / ソースバンドル操作）で実行
 python fws_apps_template_generator.py
-
-# 指定したパスにGUIアプリ用のテンプレートを展開する（デフォルト）
-python fws_apps_template_generator.py -p ./my_gui_app -n my_gui_app
-
-# 指定したパスにCLIアプリ用のテンプレートを展開する
-python fws_apps_template_generator.py -p ./my_cli_app -n my_cli_app -t cli
-
-# 既存の git_structure.txt などの構造定義ファイルを元に展開する
-python fws_apps_template_generator.py -p ./custom_app -f ./path/to/git_structure.txt
-
-# 対象アプリ（または fws_lib）から git_structure.txt と git_source/git_source_*.txt を生成する（Export）
-python fws_apps_template_generator.py -e ./path/to/target_app --max-kb 400 --no-pause
-
-# git_source フォルダ（または結合テキストファイル）を検証し、対象ディレクトリへ展開・差分反映する（Import）
-python fws_apps_template_generator.py -s ./path/to/git_source -p ./target_app -f ./path/to/git_structure.txt --no-pause
 ```
 
-## 除外設定（.templateignore）
-`data/.templateignore` にファイルパターン（ワイルドカード対応）を記述することで、テンプレート展開時に指定したファイルやフォルダの生成を自動的にスキップできます（`git_source`, `__pycache__`, `.git`, `.agent_tmp`, `.venv`, `venv`, `docs_*` 等を除外）。除外されたファイルの親ディレクトリは空フォルダとして作成されます。
+起動すると、`0` を選択するまで以下のメインメニューを繰り返し表示します。
 
-詳細は `docs_fws_apps_template_generator/01_architecture_and_spec.md` を参照してください。
+- `1: 初期ディレクトリ作成`
+  ルートディレクトリ・対象種別（`1: console` / `2: tkinter` / `3: fws_lib`）・アプリ名（`1` / `2` のみ）を入力し、対象ディレクトリ、`git_structure.txt`、`git_source/`、`git_source/git_source_01.txt` を非上書きで作成して `[Created]` / `[Skipped]` を表示します。
+- `2: アプリファイル同期・展開`
+  `git_structure.txt` と `git_source/git_source_*.txt` の整合性および双方向完全一致を検証した上で、一時バックアップ（`output/tmp/`）を作成して不要ファイル・空ディレクトリ削除および差分展開を行います。失敗時はバックアップから自動ロールバックします。
+- `0: 終了`
+  アプリケーションを終了します。
 
 ## バージョン別更新ファイル履歴
 

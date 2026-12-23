@@ -4,11 +4,11 @@ Summary:
 Description:
     ワークスペースの実ファイルには一切触れず、tempfile.TemporaryDirectory 配下の
     隔離サンドボックス内でのみ作成・読込・コピー・タイムスタンプ付きコピー・移動・
-    ファイル名無害化・重複回避パス生成・ディレクトリ探索を安全に確認するデモUIを構築します。
+    ファイル名無害化・重複回避パス生成・バイトサイズ整形・ディレクトリ探索を安全に確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    2.4.0.0
+    5.6.0.0
 """
 
 from collections.abc import Callable
@@ -300,6 +300,37 @@ def _on_make_unique_path_click(
     log_callback("fws_file", f"make_unique_path() 完了: {rel_path_str}")
 
 
+def _on_format_file_size_click(
+    txt_preview: tk.Text,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        代表的なバイト数および負値に対して format_file_size を実行します。
+    Description:
+        0 / 1023 / 1024 / 1536 / 1048576 / 1024**3 および -1（ValueError 捕捉）の
+        変換結果をプレビュー欄とイベントログへ出力します。
+    Args:
+        txt_preview: tk.Text - 変換結果表示用テキスト欄。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    test_sizes: tuple[int, ...] = (0, 1023, 1024, 1536, 1048576, 1024**3, -1)
+    lines: list[str] = ["[format_file_size 変換結果]"]
+    for size_bytes in test_sizes:
+        try:
+            formatted: str = fws_file.format_file_size(size_bytes)
+            lines.append(f"{size_bytes} -> {formatted!r}")
+        except ValueError as exc:
+            lines.append(f"{size_bytes} -> ValueError: {exc}")
+
+    result_text: str = "\n".join(lines)
+    txt_preview.delete("1.0", tk.END)
+    txt_preview.insert("1.0", result_text)
+    log_callback("fws_file", f"format_file_size() 確認完了:\n{result_text}")
+
+
 def _on_container_destroy(
     container: ttk.Frame,
     sandbox_state: dict[str, Any],
@@ -465,6 +496,13 @@ def build_demo(
             log_callback,
         ),
     )
-    btn_unique.pack(side=tk.LEFT)
+    btn_unique.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_format_size: ttk.Button = ttk.Button(
+        frm_toolbar_ext,
+        text="サイズ整形 (format_file_size)",
+        command=partial(_on_format_file_size_click, txt_preview, log_callback),
+    )
+    btn_format_size.pack(side=tk.LEFT)
 
     _refresh_sandbox_tree(sandbox_root, lst_entries)

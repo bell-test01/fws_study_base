@@ -22,6 +22,21 @@
 
 バージョンごとに新規作成・更新したファイル一覧を記録します（今後のバージョンアップ時は新しいバージョン見出しを追記してください）。
 
+### 5.5.0.0
+
+- `README.md`
+- `constant/fws_const_lib.py`
+- `demos/gui/utils/fws_gui_util_dialog_demo.py`
+- `demos/gui/utils/fws_gui_util_tkinter_demo.py`
+- `docs_fws_lib/01_architecture_and_spec.md`
+- `docs_fws_lib/02_active_tasks_and_handover.md`
+- `docs_fws_lib/03_resolved_archive.md`
+- `git_source/git_source_01.txt`
+- `git_source/git_source_02.txt`
+- `git_structure.txt`
+- `gui/utils/fws_gui_util_dialog.py`
+- `gui/utils/fws_gui_util_tkinter.py`
+
 ### 5.4.0.0
 
 - `README.md`

@@ -8,13 +8,14 @@ Description:
 Attachment:
     なし
 Version:
-    5.0.0.0
+    5.6.0.0
 """
 #region imports
 from datetime import date
 from enum import StrEnum
 from operator import itemgetter
 from pathlib import Path
+import re
 from typing import Any
 
 from fws_lib.general import fws_file
@@ -26,6 +27,9 @@ from fws_lib.general import fws_string
 #region constants
 COMMON_TOOL_ID: str = "T0000"
 """str - 全アプリ共通マスタ用のツールID"""
+
+_PLACEHOLDER_PATTERN: re.Pattern[str] = re.compile(r"\{(\d+)\}")
+"""re.Pattern[str] - メッセージ内の数値プレースホルダー（{0}, {1} 等）検出パターン"""
 
 
 class FwsMasterValueTypeEnum(StrEnum):
@@ -177,7 +181,8 @@ def get_message(message_id: str, params: list[Any] | tuple[Any, ...] | None = No
         メッセージIDおよび置換パラメータから表示用メッセージ文字列を取得します。
     Description:
         内部キャッシュからメッセージテンプレートを取得し、params が指定されている場合は
-        各パラメータについても内部キャッシュから埋め込み語句を解決した上でプレースホルダーを置換します。
+        各パラメータについても内部キャッシュから埋め込み語句を解決した上で、
+        逐次置換によるパラメータ内プレースホルダーの二重置換を防ぐ1パス置換を行います。
         未登録のメッセージIDが指定された場合は message_id をそのまま返却します。
     Args:
         message_id: str - 取得対象のメッセージID。
@@ -191,9 +196,18 @@ def get_message(message_id: str, params: list[Any] | tuple[Any, ...] | None = No
     # 未登録IDはID文字列のままフォールバックし、置換パラメータ自体もマスタ語句IDとして解決する
     message_text: str = _MESSAGES_DATA.get(message_id, message_id)
     if params:
-        for idx, param in enumerate(params):
-            resolved_param: str = _MESSAGES_DATA.get(str(param), str(param))
-            message_text = message_text.replace(f"{{{idx}}}", resolved_param)
+        resolved_params: list[str] = [
+            _MESSAGES_DATA.get(str(param), str(param)) for param in params
+        ]
+
+        def _replace_placeholder(match: re.Match[str]) -> str:
+            idx: int = int(match.group(1))
+            if 0 <= idx < len(resolved_params):
+                return resolved_params[idx]
+            return match.group(0)
+
+        # 逐次 replace によるパラメータ内プレースホルダーの二重置換を防ぐため1パスで置換する
+        message_text = _PLACEHOLDER_PATTERN.sub(_replace_placeholder, message_text)
     return message_text
 
 

@@ -8,7 +8,7 @@ Description:
 Attachment:
     なし
 Version:
-    5.4.0.0
+    5.6.1.0
 """
 
 from collections.abc import Callable
@@ -28,24 +28,41 @@ def _populate_sample_tree(
     Summary:
         複数機器 × 基本情報・パーツS/Nの3階層サンプルデータをツリーへ投入します。
     Description:
-        親・中分類ノードは readonly_parent_nodes=True により編集不可となり、
+        親・中分類ノードは readonly_parent_nodes=True により既定で編集不可となりますが、
+        dev_a の value 列のみ個別設定（set_node_editor）で ENTRY 編集可能に上書きします。
         葉ノードには ENTRY / COMBOBOX_READONLY / COMBOBOX_EDITABLE / READONLY を混在配置します。
     Args:
         fws_treeview_hierarchy_editable_obj: fws_gui_wgt_treeview_hierarchy_editable.FwsTreeviewHierarchyEditable - 投入先ツリー。
     Returns:
         None - 戻り値なし。
     """
-    device_specs: tuple[tuple[str, str, str, str, str], ...] = (
-        ("dev_a", "検査装置 A", "DEV-A-001", "稼働中", "192.168.10.11"),
-        ("dev_b", "検査装置 B", "DEV-B-002", "保守中", "192.168.10.12"),
+    device_specs: tuple[tuple[str, str, str, str, str, str, str], ...] = (
+        (
+            "dev_a",
+            "検査装置 A",
+            "第1工場",
+            "機器ノード (value=ENTRY)",
+            "DEV-A-001",
+            "稼働中",
+            "192.168.10.11",
+        ),
+        (
+            "dev_b",
+            "検査装置 B",
+            "",
+            "機器ノード (READONLY)",
+            "DEV-B-002",
+            "保守中",
+            "192.168.10.12",
+        ),
     )
-    for dev_id, dev_name, asset_code, status, ip_addr in device_specs:
+    for dev_id, dev_name, dev_value, dev_note, asset_code, status, ip_addr in device_specs:
         fws_treeview_hierarchy_editable_obj.insert(
             "",
             tk.END,
             iid=dev_id,
             text=dev_name,
-            values=("", "機器ノード"),
+            values=(dev_value, dev_note),
             open=True,
         )
 
@@ -133,6 +150,13 @@ def _populate_sample_tree(
                 column="note",
                 values=("Rev.A", "Rev.B", "Rev.C"),
             )
+
+    # 子ノードを持つ親ノードでも個別指定（set_node_editor）による編集可能セルの挙動を確認できるようにする
+    fws_treeview_hierarchy_editable_obj.set_node_editor(
+        "dev_a",
+        fws_gui_wgt_treeview_hierarchy_editable.FwsTreeEditorTypeEnum.ENTRY,
+        column="value",
+    )
 
 
 def _set_all_open_state(
@@ -346,6 +370,7 @@ def build_demo(
         frm_root,
         text=(
             "ダブルクリック / F2 / Return でセル編集、Tab / Shift+Tab で展開中の編集可能セルを連続移動します。"
+            "行ダブルクリックでは自動開閉せず、▶/▼ インジケータまたは左右キーで開閉します。"
             "既定では「パーツS/N」配下のみ同一親内ドラッグ並べ替えが可能です。"
         ),
     )

@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.5.0.1
+    5.8.0.0
 """
 
 import tkinter as tk
@@ -345,7 +345,7 @@ def _on_mousewheel(event: Any) -> str | None:
     try:
         # フォーカス先ではなくマウスカーソル直下のホバー中ウィジェットを探索起点とする
         target_widget = event.widget.winfo_containing(event.x_root, event.y_root)
-    except Exception:
+    except (tk.TclError, KeyError):
         target_widget = getattr(event, "widget", None)
     if target_widget is None:
         return None
@@ -353,23 +353,17 @@ def _on_mousewheel(event: Any) -> str | None:
     # 優先度1: target_widget またはその祖先が tk.Text の場合
     text_widget: tk.Text | None = _find_ancestor_widget(target_widget, tk.Text)
     if text_widget is not None:
-        try:
-            top, bottom = text_widget.yview()
-            if (scroll_units < 0 and top <= 0.001) or (scroll_units > 0 and bottom >= 0.999):
-                # 端到達: 親方向のCanvasへ多段バブリング伝播
-                _bubble_canvas_scroll(getattr(text_widget, "master", None), scroll_units)
-            else:
-                text_widget.yview_scroll(scroll_units, "units")
-            return "break"
-        except Exception:
-            pass
+        top, bottom = text_widget.yview()
+        if (scroll_units < 0 and top <= 0.001) or (scroll_units > 0 and bottom >= 0.999):
+            # 端到達: 親方向のCanvasへ多段バブリング伝播
+            _bubble_canvas_scroll(getattr(text_widget, "master", None), scroll_units)
+        else:
+            text_widget.yview_scroll(scroll_units, "units")
+        return "break"
 
     # 優先度2: target_widget の祖先にある tk.Canvas を自動探索（多段バブリング）
-    try:
-        if _bubble_canvas_scroll(target_widget, scroll_units):
-            return "break"
-    except Exception:
-        pass
+    if _bubble_canvas_scroll(target_widget, scroll_units):
+        return "break"
 
     return None
 #endregion

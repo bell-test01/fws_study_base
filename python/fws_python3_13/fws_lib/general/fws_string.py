@@ -6,11 +6,12 @@ Description:
 Attachment:
     なし
 Version:
-    2.7.0.0
+    5.9.0.0
 """
 #region imports
 from datetime import datetime
 from typing import Literal
+import unicodedata
 #endregion
 
 
@@ -141,4 +142,52 @@ def unescape_newlines(text: str) -> str:
         result_chars.append(current_char)
         index += 1
     return "".join(result_chars)
+
+
+def truncate_text(text: str, max_length: int, suffix: str = "...") -> str:
+    """
+    Summary:
+        文字列が指定最大文字数を超える場合に末尾を省略記号付きで切り詰めます。
+    Description:
+        text の長さが max_length 以下の場合はそのまま返却します。
+        max_length を超える場合は、結果全体の長さが max_length 以内になるよう末尾へ suffix を付与して返却します。
+    Args:
+        text: str - 整形対象の文字列。
+        max_length: int - 許容する最大文字数（0以上）。
+        suffix: str - 省略時に末尾へ付与する記号文字列（デフォルト: "..."）。
+    Returns:
+        str - 最大文字数以内に収められた文字列。
+    Raises:
+        ValueError - max_length が負の値の場合。
+    Example:
+        truncate_text("長すぎるタイトル文字列です", 8)
+        # -> '長すぎるタ...'
+    """
+    if max_length < 0:
+        raise ValueError(f"max_length には0以上の整数を指定してください: {max_length}")
+    if len(text) <= max_length:
+        return text
+    # 負スライスによる誤切り出しを防ぎ、結果長が max_length 以内に収まるよう suffix を切り出す
+    if max_length <= len(suffix):
+        return suffix[:max_length]
+    return f"{text[:max_length - len(suffix)]}{suffix}"
+
+
+def normalize_search_text(text: str) -> str:
+    """
+    Summary:
+        検索・照合向けに全角半角・大文字小文字・連続空白を正規化した文字列を返却します。
+    Description:
+        Unicode の NFKC 正規化により全角英数や半角カタカナの表記揺れを統一し、
+        casefold() で大文字小文字を正規化した上で、前後の空白除去および連続空白の単一スペース化を行います。
+    Args:
+        text: str - 正規化対象の文字列。
+    Returns:
+        str - 検索照合用に正規化された文字列。
+    Example:
+        normalize_search_text("　ＡＢＣ　ｱｲｳ　123 ")
+        # -> 'abc アイウ 123'
+    """
+    normalized: str = unicodedata.normalize("NFKC", text).casefold()
+    return " ".join(normalized.split())
 #endregion

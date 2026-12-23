@@ -9,7 +9,7 @@ Description:
 Attachment:
     なし
 Version:
-    4.1.0.0
+    5.9.0.0
 """
 
 #region imports
@@ -115,7 +115,7 @@ class FwsWindowControlBar(ttk.Frame):
 
         self._init_layout(scale_length)
         self._bind_events()
-        self.refresh_theme()
+        fws_gui_util_style.apply_widget_theme(self)
         self._apply_topmost()
         self._apply_effective_alpha()
 

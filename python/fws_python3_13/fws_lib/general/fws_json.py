@@ -6,7 +6,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.6.0.0
+    5.8.0.0
 """
 #region imports
 import copy
@@ -46,13 +46,8 @@ def load_json(
         # 呼び出し元によるデフォルト辞書破壊を防ぐためディープコピーを返却
         return copy.deepcopy(defaults) if defaults is not None else {}
 
-    try:
-        content: str = fws_file.read_text_all(path, fws_const_lib.ENCODING_TYPE_UTF_8)
-        loaded: Any = json.loads(content)
-    except json.JSONDecodeError as e:
-        raise ValueError(f"{fws_const_lib.ERROR_PREFIX} Failed to parse JSON at {path}: {e}")
-    except OSError as e:
-        raise OSError(f"{fws_const_lib.ERROR_PREFIX} Failed to read file at {path}: {e}")
+    content: str = fws_file.read_text_all(path, fws_const_lib.ENCODING_TYPE_UTF_8)
+    loaded: Any = json.loads(content)
 
     if not isinstance(loaded, dict):
         raise ValueError(f"{fws_const_lib.ERROR_PREFIX} JSON root must be a dict at {path}")
@@ -101,10 +96,6 @@ def save_json(path: str | Path, data: dict[str, Any], indent: int = 4) -> None:
             os.fsync(tmp_file.fileno())
         # Windows環境でファイルロック競合を防ぐため、withブロックを抜けてクローズ確定後に置換する
         os.replace(tmp_path, target_path)
-    except OSError as e:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
-        raise OSError(f"{fws_const_lib.ERROR_PREFIX} Failed to write file at {path}: {e}") from e
     except Exception:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)

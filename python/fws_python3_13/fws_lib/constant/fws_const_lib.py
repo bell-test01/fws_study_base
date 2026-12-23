@@ -7,11 +7,11 @@ Description:
 Attachment:
     なし
 Version:
-    5.4.0.0
+    5.9.0.0
 """
 
 #region constants
-APP_VERSION: str = "5.4.0.0"
+APP_VERSION: str = "5.9.0.0"
 """str - アプリケーション/ライブラリバージョン"""
 
 LIB_VERSION: str = APP_VERSION

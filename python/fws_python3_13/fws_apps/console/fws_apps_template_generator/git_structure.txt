@@ -1,6 +1,4 @@
 README.md
 constant/fws_apps_template_generator_const.py
-core/fws_apps_template_generator_core.py
 core/fws_git_source_bundle_core.py
-data/.templateignore
 fws_apps_template_generator.py

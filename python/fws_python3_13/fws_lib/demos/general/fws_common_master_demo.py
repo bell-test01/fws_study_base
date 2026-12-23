@@ -9,7 +9,7 @@ Description:
 Attachment:
     なし
 Version:
-    5.0.0.0
+    5.6.0.0
 """
 
 from collections.abc import Callable
@@ -263,6 +263,33 @@ def _btn_msg_click(
     resolved: str = fws_common_master.get_message(message_id, params=params)
     lbl_output.configure(text=f"解決メッセージ:\n{resolved}")
     log_callback("fws_common_master", f"get_message('{message_id}') -> {resolved!r}")
+
+
+def _btn_msg_no_double_click(
+    lbl_output: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        二重置換防止確認ボタン押下時のイベント処理を行います。
+    Description:
+        パラメータ値に別プレースホルダー（{1}）を含む引数リストを I003 へ渡し、
+        1パス置換によって二重置換が発生しない結果をラベルとログへ表示します。
+    Args:
+        lbl_output: ttk.Label - 実行結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    UserAction:
+        二重置換防止確認ボタンクリック - {1}_backup.txt が二重置換されずに表示される。
+    """
+    params: list[str] = ["{1}_backup.txt", "output", "P001", "P002"]
+    resolved: str = fws_common_master.get_message("I003", params=params)
+    lbl_output.configure(text=f"二重置換防止確認 (I003):\n{resolved}")
+    log_callback(
+        "fws_common_master",
+        f"二重置換防止確認 get_message('I003', {params}) -> {resolved!r}",
+    )
 
 
 def _btn_code_single_click(
@@ -587,4 +614,11 @@ def build_demo(
         text="未登録キー KeyError 確認",
         command=partial(_btn_key_error_click, lbl_output, log_callback),
     )
-    btn_key_error.pack(side=tk.LEFT)
+    btn_key_error.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_msg_no_double: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="二重置換防止確認",
+        command=partial(_btn_msg_no_double_click, lbl_output, log_callback),
+    )
+    btn_msg_no_double.pack(side=tk.LEFT)

@@ -3,11 +3,13 @@ Summary:
     fws_string 単体動作確認デモモジュール。
 Description:
     is_empty_or_whitespace 判定、get_datetime_to_format_string による日時書式変換、
-    および escape_newlines / unescape_newlines による可逆改行エスケープを確認するデモUIを構築します。
+    escape_newlines / unescape_newlines による可逆改行エスケープ、
+    truncate_text による文字数省略整形、および normalize_search_text による
+    検索用テキスト正規化を確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    2.7.0.0
+    5.9.0.0
 """
 
 #region imports
@@ -30,7 +32,7 @@ def build_demo(
     Summary:
         fws_string の単体動作確認ステージを構築します。
     Description:
-        空文字判定・日時書式変換・可逆改行エスケープの3セクションを配置したデモUIを構築します。
+        空文字判定・日時書式変換・可逆改行エスケープ・文字数省略整形・検索用テキスト正規化の5セクションを配置したデモUIを構築します。
     Args:
         parent: ttk.Frame - デモウィジェット配置先の親フレーム。
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
@@ -129,6 +131,79 @@ def build_demo(
         command=partial(_on_unescape_click, txt_newlines, log_callback),
     )
     btn_unescape.pack(side=tk.LEFT)
+
+    frm_truncate: ttk.LabelFrame = ttk.LabelFrame(
+        frm_root, text="4. 文字数省略整形 (truncate_text)", padding=6
+    )
+    frm_truncate.grid(row=3, column=0, pady=(6, 0), sticky=tk.EW)
+    frm_truncate.columnconfigure(1, weight=1)
+
+    lbl_truncate_text: ttk.Label = ttk.Label(frm_truncate, text="対象:")
+    lbl_truncate_text.grid(row=0, column=0, padx=(0, 4))
+
+    ent_truncate_text: ttk.Entry = ttk.Entry(frm_truncate)
+    ent_truncate_text.insert(0, "長すぎるタイトル文字列です")
+    ent_truncate_text.grid(row=0, column=1, padx=(0, 6), sticky=tk.EW)
+
+    lbl_truncate_max: ttk.Label = ttk.Label(frm_truncate, text="最大:")
+    lbl_truncate_max.grid(row=0, column=2, padx=(0, 4))
+
+    ent_truncate_max: ttk.Entry = ttk.Entry(frm_truncate, width=6)
+    ent_truncate_max.insert(0, "8")
+    ent_truncate_max.grid(row=0, column=3, padx=(0, 6))
+
+    lbl_truncate_suffix: ttk.Label = ttk.Label(frm_truncate, text="記号:")
+    lbl_truncate_suffix.grid(row=0, column=4, padx=(0, 4))
+
+    ent_truncate_suffix: ttk.Entry = ttk.Entry(frm_truncate, width=8)
+    ent_truncate_suffix.insert(0, "...")
+    ent_truncate_suffix.grid(row=0, column=5, padx=(0, 6))
+
+    lbl_truncate_result: ttk.Label = ttk.Label(frm_truncate, text="結果: -")
+    lbl_truncate_result.grid(
+        row=1, column=0, columnspan=7, pady=(6, 0), sticky=tk.W
+    )
+
+    btn_truncate: ttk.Button = ttk.Button(
+        frm_truncate,
+        text="省略実行",
+        command=partial(
+            _on_truncate_click,
+            ent_truncate_text,
+            ent_truncate_max,
+            ent_truncate_suffix,
+            lbl_truncate_result,
+            log_callback,
+        ),
+    )
+    btn_truncate.grid(row=0, column=6)
+
+    frm_normalize: ttk.LabelFrame = ttk.LabelFrame(
+        frm_root, text="5. 検索用テキスト正規化 (normalize_search_text)", padding=6
+    )
+    frm_normalize.grid(row=4, column=0, pady=(6, 0), sticky=tk.EW)
+    frm_normalize.columnconfigure(0, weight=1)
+
+    ent_normalize: ttk.Entry = ttk.Entry(frm_normalize)
+    ent_normalize.insert(0, "　ＡＢＣ　ｱｲｳ　123 ")
+    ent_normalize.grid(row=0, column=0, padx=(0, 6), sticky=tk.EW)
+
+    lbl_normalize_result: ttk.Label = ttk.Label(frm_normalize, text="結果: -")
+    lbl_normalize_result.grid(
+        row=1, column=0, columnspan=2, pady=(6, 0), sticky=tk.W
+    )
+
+    btn_normalize: ttk.Button = ttk.Button(
+        frm_normalize,
+        text="正規化実行",
+        command=partial(
+            _on_normalize_search_click,
+            ent_normalize,
+            lbl_normalize_result,
+            log_callback,
+        ),
+    )
+    btn_normalize.grid(row=0, column=1)
 #endregion
 
 
@@ -225,4 +300,69 @@ def _on_unescape_click(
     txt_newlines.delete("1.0", tk.END)
     txt_newlines.insert("1.0", restored)
     log_callback("fws_string", f"unescape_newlines() 完了: {restored!r}")
+
+
+def _on_truncate_click(
+    ent_truncate_text: ttk.Entry,
+    ent_truncate_max: ttk.Entry,
+    ent_truncate_suffix: ttk.Entry,
+    lbl_truncate_result: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        truncate_text() の実行結果を表示・記録します。
+    Description:
+        入力文字列・最大文字数・省略記号を取得して文字数省略整形を実行し、
+        結果文字列と文字数をラベルとログへ出力します。非整数または負数指定時は
+        ValueError を捕捉してエラー内容を表示・記録します。
+    Args:
+        ent_truncate_text: ttk.Entry - 整形対象文字列の入力欄。
+        ent_truncate_max: ttk.Entry - 最大文字数の入力欄。
+        ent_truncate_suffix: ttk.Entry - 省略記号の入力欄。
+        lbl_truncate_result: ttk.Label - 整形結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    target_text: str = ent_truncate_text.get()
+    suffix: str = ent_truncate_suffix.get()
+    try:
+        max_length: int = int(ent_truncate_max.get())
+        truncated: str = fws_string.truncate_text(target_text, max_length, suffix)
+    except ValueError as err:
+        lbl_truncate_result.configure(text=f"結果: エラー ({err})")
+        log_callback("fws_string", f"truncate_text() エラー: {err}")
+        return
+    lbl_truncate_result.configure(text=f"結果: {truncated!r} ({len(truncated)} 文字)")
+    log_callback(
+        "fws_string",
+        f"truncate_text({target_text!r}, {max_length}, {suffix!r}) -> {truncated!r} ({len(truncated)} 文字)",
+    )
+
+
+def _on_normalize_search_click(
+    ent_normalize: ttk.Entry,
+    lbl_normalize_result: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        normalize_search_text() の正規化結果を表示・記録します。
+    Description:
+        入力文字列を検索照合向けに正規化し、結果ラベルとログへ出力します。
+    Args:
+        ent_normalize: ttk.Entry - 正規化対象文字列の入力欄。
+        lbl_normalize_result: ttk.Label - 正規化結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    raw_text: str = ent_normalize.get()
+    normalized: str = fws_string.normalize_search_text(raw_text)
+    lbl_normalize_result.configure(text=f"結果: {normalized!r}")
+    log_callback(
+        "fws_string",
+        f"normalize_search_text({raw_text!r}) -> {normalized!r}",
+    )
 #endregion

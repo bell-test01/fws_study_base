@@ -7,12 +7,14 @@ Description:
 Attachment:
     なし
 Version:
-    2.7.0.0
+    5.9.0.0
 """
 #region imports
 from collections.abc import Mapping, Sequence
 import csv
+import os
 from pathlib import Path
+import tempfile
 from typing import Any
 
 from fws_lib.constant import fws_const_lib
@@ -44,15 +46,10 @@ def read_csv_dicts(
         # -> [{'id': '1', 'name': 'Alice'}, {'id': '2', 'name': 'Bob'}]
     """
     target_path: Path = Path(path)
-    try:
-        # csv モジュール側で改行を正しく処理させるため newline="" で開く
-        with target_path.open(mode="r", encoding=encoding, newline="") as csv_file:
-            reader: csv.DictReader = csv.DictReader(csv_file, delimiter=delimiter)
-            return [dict(row) for row in reader]
-    except OSError as e:
-        raise OSError(
-            f"{fws_const_lib.ERROR_PREFIX} Failed to read CSV at {path}: {e}"
-        ) from e
+    # csv モジュール側で改行を正しく処理させるため newline="" で開く
+    with target_path.open(mode="r", encoding=encoding, newline="") as csv_file:
+        reader: csv.DictReader = csv.DictReader(csv_file, delimiter=delimiter)
+        return [dict(row) for row in reader]
 
 
 def write_csv_dicts(
@@ -64,9 +61,12 @@ def write_csv_dicts(
 ) -> None:
     """
     Summary:
-        辞書のシーケンスを CSV/TSV ファイルとして書き出します。
+        辞書のシーケンスを CSV/TSV ファイルとしてアトミックに書き出します。
     Description:
-        親ディレクトリが存在しない場合は自動作成した上で、ヘッダ行と各データ行を出力します。
+        親ディレクトリが存在しない場合は自動作成した上で、fws_json.save_json() に準拠した
+        同一ディレクトリ一時ファイル・flush()・os.fsync()・クローズ確定後 os.replace() により
+        ヘッダ行と各データ行をアトミックに保存します。保存失敗時は作成した一時ファイル（.tmp）を削除し、
+        UnicodeEncodeError や PermissionError 等の本来の例外をそのまま送出します。
         fieldnames 省略時は rows 先頭要素のキー順をヘッダとして採用します。
     Args:
         path: str | Path - 出力先のファイルパス。
@@ -77,8 +77,9 @@ def write_csv_dicts(
     Returns:
         None - 戻り値なし。
     Raises:
-        ValueError - rows が空かつ fieldnames が未指定（または空）の場合。
-        OSError - ディレクトリ作成またはファイル書き込みに失敗した場合。
+        ValueError - fieldnames が空、または rows が空かつ fieldnames が未指定の場合。
+        UnicodeEncodeError - 指定された文字コードでエンコードできない文字が含まれる場合。
+        OSError - ディレクトリ作成・一時ファイル書き込み・置換（PermissionError 等を含む）に失敗した場合。
     Example:
         write_csv_dicts("sample.csv", [{"id": 1, "name": "Alice"}])
         # -> None (ヘッダ付き CSV ファイルへ書き出し)
@@ -94,10 +95,21 @@ def write_csv_dicts(
         )
 
     target_path: Path = Path(path).resolve()
+    tmp_path: Path | None = None
     try:
         target_path.parent.mkdir(parents=True, exist_ok=True)
-        # Windows 環境での余分な空行（\r\r\n）混入を防ぐため newline="" を指定して書き込む
-        with target_path.open(mode="w", encoding=encoding, newline="") as csv_file:
+        # 同一ファイルシステム上で原子置換(os.replace)を行うため、保存先と同階層に一時ファイルを生成する
+        # Windows 環境での余分な空行（\r\r\n）混入を防ぐため newline="" を指定する
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding=encoding,
+            newline="",
+            dir=target_path.parent,
+            prefix=f".{target_path.stem}_",
+            suffix=".tmp",
+            delete=False,
+        ) as csv_file:
+            tmp_path = Path(csv_file.name)
             writer: csv.DictWriter = csv.DictWriter(
                 csv_file,
                 fieldnames=resolved_fields,
@@ -106,8 +118,12 @@ def write_csv_dicts(
             )
             writer.writeheader()
             writer.writerows(rows)
-    except OSError as e:
-        raise OSError(
-            f"{fws_const_lib.ERROR_PREFIX} Failed to write CSV at {path}: {e}"
-        ) from e
+            csv_file.flush()
+            os.fsync(csv_file.fileno())
+        # Windows 環境でファイルロック競合を防ぐため、with ブロックを抜けてクローズ確定後に置換する
+        os.replace(tmp_path, target_path)
+    except Exception:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+        raise
 #endregion

@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    5.2.0.0
+    5.6.0.0
 """
 
 #region imports
@@ -74,9 +74,9 @@ def center_window(window: tk.Tk | tk.Toplevel, width: int, height: int) -> None:
     screen_width: int = window.winfo_screenwidth()
     screen_height: int = window.winfo_screenheight()
 
-    # 中央に配置するためのX, Y座標を計算
-    x: int = int((screen_width - width) / 2)
-    y: int = int((screen_height - height) / 2)
+    # 高DPIスケーリングや小型画面で負座標による不正ジオメトリ（+-）やタイトルバー見切れを防ぐため0以上へ補正する
+    x: int = max(0, (screen_width - width) // 2)
+    y: int = max(0, (screen_height - height) // 2)
 
     # ジオメトリを設定
     window.geometry(f"{width}x{height}+{x}+{y}")

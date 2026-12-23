@@ -4,12 +4,12 @@ Summary:
 Description:
     create_scrollable_treeview による縦横スクロール付き Treeview 構築、
     ボタンで開く専用 Toplevel を対象とした save_geometry / restore_geometry 動作、
-    および FwsDebouncer による連続キー入力の遅延集約・キャンセル動作を
-    確認するデモUIを構築します。
+    FwsDebouncer による連続キー入力の遅延集約・キャンセル動作、
+    および copy_to_clipboard / get_clipboard_text の動作を確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    2.5.0.0
+    5.5.0.0
 """
 
 from collections.abc import Callable
@@ -274,6 +274,53 @@ def _on_tree_select(
     log_callback("create_scrollable_treeview", f"選択行: {values}")
 
 
+def _on_copy_clipboard_click(
+    parent_frame: ttk.Frame,
+    ent_clipboard: ttk.Entry,
+    lbl_clipboard_result: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        入力欄のテキストを copy_to_clipboard でクリップボードへコピーします。
+    Description:
+        子ウィジェット（ttk.Frame）を渡してクリップボードへ文字列を格納し、結果ラベルとログを更新します。
+    Args:
+        parent_frame: ttk.Frame - copy_to_clipboard へ渡す親フレーム（子ウィジェット）。
+        ent_clipboard: ttk.Entry - コピー対象テキスト入力欄。
+        lbl_clipboard_result: ttk.Label - クリップボード操作結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    text: str = ent_clipboard.get()
+    fws_gui_util_tkinter.copy_to_clipboard(parent_frame, text)
+    lbl_clipboard_result.configure(text=f"結果: コピー完了 -> '{text}'")
+    log_callback("fws_gui_util_tkinter", f"copy_to_clipboard(frm_root, '{text}') 完了")
+
+
+def _on_get_clipboard_click(
+    parent_frame: ttk.Frame,
+    lbl_clipboard_result: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        get_clipboard_text でクリップボードの文字列を取得します。
+    Description:
+        子ウィジェット（ttk.Frame）を渡してクリップボード文字列を取得し、結果ラベルとログへ表示します。
+    Args:
+        parent_frame: ttk.Frame - get_clipboard_text へ渡す親フレーム（子ウィジェット）。
+        lbl_clipboard_result: ttk.Label - クリップボード操作結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    text: str = fws_gui_util_tkinter.get_clipboard_text(parent_frame, default="(空)")
+    lbl_clipboard_result.configure(text=f"結果: 取得値 -> '{text}'")
+    log_callback("fws_gui_util_tkinter", f"get_clipboard_text(frm_root) -> '{text}'")
+
+
 def build_demo(
     parent: ttk.Frame,
     log_callback: Callable[[str, str], None],
@@ -284,12 +331,16 @@ def build_demo(
     Description:
         create_scrollable_treeview による縦横スクロール付き Treeview、
         隔離 Toplevel 上で save_geometry / restore_geometry を試すツールバー、
-        および FwsDebouncer の遅延集約・キャンセルを確認するセクションを構築します。
+        FwsDebouncer の遅延集約・キャンセルを確認するセクション、
+        および copy_to_clipboard / get_clipboard_text を確認するセクションを構築します。
     Args:
         parent: ttk.Frame - デモウィジェット配置先の親フレーム。
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
+    Example:
+        build_demo(parent_frame, log_callback)
+        # -> None（各種 Tkinter ユーティリティ動作確認用のデモUIを構築）
     """
     parent.columnconfigure(0, weight=1)
     parent.rowconfigure(0, weight=1)
@@ -418,3 +469,46 @@ def build_demo(
         partial(_on_debounce_key_release, debounce_state, lbl_debounce_result),
         add="+",
     )
+
+    frm_clipboard: ttk.LabelFrame = ttk.LabelFrame(
+        frm_root,
+        text="クリップボード操作 (copy_to_clipboard / get_clipboard_text)",
+        padding=8,
+    )
+    frm_clipboard.grid(row=3, column=0, pady=(8, 0), sticky=tk.EW)
+    frm_clipboard.columnconfigure(1, weight=1)
+
+    lbl_clipboard_input: ttk.Label = ttk.Label(frm_clipboard, text="対象文字列:")
+    lbl_clipboard_input.grid(row=0, column=0, padx=(0, 6), sticky=tk.W)
+
+    ent_clipboard: ttk.Entry = ttk.Entry(frm_clipboard)
+    ent_clipboard.insert(0, "fws_lib クリップボードテスト")
+    ent_clipboard.grid(row=0, column=1, padx=(0, 8), sticky=tk.EW)
+
+    lbl_clipboard_result: ttk.Label = ttk.Label(frm_clipboard, text="結果: 待機中")
+    lbl_clipboard_result.grid(row=1, column=0, columnspan=4, pady=(6, 0), sticky=tk.W)
+
+    btn_copy_clipboard: ttk.Button = ttk.Button(
+        frm_clipboard,
+        text="コピー (copy_to_clipboard)",
+        command=partial(
+            _on_copy_clipboard_click,
+            frm_root,
+            ent_clipboard,
+            lbl_clipboard_result,
+            log_callback,
+        ),
+    )
+    btn_copy_clipboard.grid(row=0, column=2, padx=(0, 6))
+
+    btn_get_clipboard: ttk.Button = ttk.Button(
+        frm_clipboard,
+        text="取得 (get_clipboard_text)",
+        command=partial(
+            _on_get_clipboard_click,
+            frm_root,
+            lbl_clipboard_result,
+            log_callback,
+        ),
+    )
+    btn_get_clipboard.grid(row=0, column=3, sticky=tk.E)

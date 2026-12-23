@@ -9,7 +9,7 @@ Description:
 Attachment:
     なし
 Version:
-    5.4.0.0
+    5.9.0.0
 """
 
 #region imports
@@ -132,7 +132,7 @@ class FwsTextDiff(ttk.Frame):
 
         self._init_layout(left_title, right_title)
         self._bind_events()
-        self.refresh_theme()
+        fws_gui_util_style.apply_widget_theme(self)
 
     def _init_layout(self, left_title: str, right_title: str) -> None:
         """
@@ -514,7 +514,7 @@ class FwsTextDiff(ttk.Frame):
         Description:
             fws_gui_util_style.is_dark_mode() に従い、本文とガターの通常コントラスト配色、
             選択配色、および全6種類の差分強調タグの背景色を更新します。
-            apply_widget_theme() 実行後に呼び出すことで disabled テキストの低コントラスト上書きを防ぎます。
+            apply_widget_theme() / apply_color_mode() 実行時に子孫走査後へ自動連動し、disabled テキストの低コントラスト上書きを防ぎます。
         Args:
             なし
         Returns:
