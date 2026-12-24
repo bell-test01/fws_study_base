@@ -8,7 +8,7 @@ Description:
 Attachment:
     なし
 Version:
-    0.8.0.0
+    0.11.0.0
 """
 #region imports
 import math
@@ -568,6 +568,23 @@ class FwsViewComponentWorkflowCanvas(ttk.Frame):
         scroll_width: float = max_x + self._margin_x
         scroll_height: float = max_y + self._margin_y
         self.cvs_workflow.configure(scrollregion=(0, 0, scroll_width, scroll_height))
+
+    def refresh_theme(self) -> None:
+        """
+        Summary:
+            現在のカラーモードパレットに合わせてワークフローキャンバスを再描画します。
+        Description:
+            fws_gui_util_style のテーマ再適用走査から呼び出されるフックメソッドとして、
+            redraw() を実行して配色のみを即時反映します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_workflow_canvas_obj.refresh_theme()
+            # -> 現在のカラーモードでワークフローキャンバスが再描画される
+        """
+        self.redraw()
     #endregion
 
     #region Private Methods

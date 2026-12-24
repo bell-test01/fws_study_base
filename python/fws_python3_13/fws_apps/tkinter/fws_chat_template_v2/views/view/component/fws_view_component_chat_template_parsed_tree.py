@@ -9,7 +9,7 @@ Description:
 Attachment:
     なし
 Version:
-    0.9.0.0
+    0.9.1.0
 """
 
 #region imports
@@ -100,7 +100,7 @@ class FwsViewComponentChatTemplateParsedTree(ttk.Frame):
         self._scb_h.grid(row=1, column=0, sticky=tk.EW)
 
         self._configure_columns(is_diff_mode=False)
-        self.refresh_theme()
+        fws_gui_util_style.apply_widget_theme(self)
 
     def set_normal_data(self, data: fws_types_chat_template.FwsDescriptionImportData) -> None:
         """

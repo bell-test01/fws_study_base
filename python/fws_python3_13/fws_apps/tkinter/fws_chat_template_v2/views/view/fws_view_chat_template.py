@@ -10,7 +10,7 @@ Description:
 Attachment:
     なし
 Version:
-    0.9.0.0
+    0.9.1.0
 """
 
 #region imports
@@ -134,8 +134,8 @@ class FwsViewChatTemplate(tk.Tk):
         Summary:
             メイン画面の初期構成を構築します。
         Description:
-            内部の画面初期化処理でテーマとスクロール連動を適用した後に、
-            ウィジェットを生成・配置し、差分強調スタイルと解析結果ツリー配色を同期します。
+            内部の画面初期化処理でテーマ・差分強調スタイル・スクロール連動を適用した後に、
+            各ウィジェット（子ウィジェット個別の初期テーマ適用を含む）を生成・配置します。
         Args:
             なし
         Returns:
@@ -147,25 +147,24 @@ class FwsViewChatTemplate(tk.Tk):
         self._init_screen()
         # apply_color_mode で Border.TFrame を定義した後に制御バーおよび各ペインを生成する
         self._create_widgets()
-        self.refresh_theme()
 
     def refresh_theme(self) -> None:
         """
         Summary:
-            現在のカラーモードに応じてカスタム差分スタイルと子コンポーネント配色を再適用します。
+            現在のカラーモードに応じてカスタム差分スタイル（Diff.TCombobox）を再適用します。
         Description:
-            Diff.TCombobox スタイル、解析結果ツリーの差分タグ配色、およびDescription差分ビュー配色を更新します。
+            Diff.TCombobox スタイルを現在のライト／ダーク配色へ更新します。
+            子コンポーネントの refresh_theme() は fws_gui_util_style の再帰走査で自動適用されます。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         Example:
             fws_view_chat_template_obj.refresh_theme()
-            # -> None（差分強調スタイルと各差分ビューの配色を更新）
+            # -> None（Diff.TCombobox スタイルの配色を更新）
         """
+        # _init_screen() 内の apply_color_mode() 時点で子ウィジェット未生成のため親自身のスタイルのみ更新する
         self._configure_diff_styles()
-        self.wgt_parsed_tree.refresh_theme()
-        self.wgt_description_diff.refresh_theme()
 
     def get_ticket_form_data(self) -> fws_types_chat_template.FwsTicketFormData:
         """
@@ -395,7 +394,6 @@ class FwsViewChatTemplate(tk.Tk):
         self.wgt_description_diff.set_texts(db_description, current_description)
         self.txt_description.grid_remove()
         self.wgt_description_diff.grid(row=0, column=0, sticky=tk.NSEW)
-        self.wgt_description_diff.refresh_theme()
         self.blk_description.set_title("Description:（DB差分あり）")
         self.btn_toggle_description_diff.configure(text="編集へ切替")
         self.btn_toggle_description_diff.pack(side=tk.RIGHT, padx=(0, 6))
@@ -427,7 +425,6 @@ class FwsViewChatTemplate(tk.Tk):
         else:
             self.txt_description.grid_remove()
             self.wgt_description_diff.grid(row=0, column=0, sticky=tk.NSEW)
-            self.wgt_description_diff.refresh_theme()
             self.btn_toggle_description_diff.configure(text="編集へ切替")
             self._is_showing_description_diff = True
 

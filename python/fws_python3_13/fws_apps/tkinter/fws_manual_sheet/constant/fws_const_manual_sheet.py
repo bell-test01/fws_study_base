@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    0.10.0.0
+    0.11.0.0
 """
 #region imports
 from pathlib import Path
@@ -19,7 +19,7 @@ from fws_lib.gui.utils import fws_gui_util_event_exception
 #endregion
 
 #region constants
-APP_VERSION: str = "0.10.0.0"
+APP_VERSION: str = "0.11.0.0"
 """str - アプリケーションバージョン"""
 APP_NAME_ENGLISH: str = "fws_manual_sheet"
 """str - アプリケーション英語名称"""
@@ -38,6 +38,7 @@ MIN_WINDOW_HEIGHT: int = 520
 DEFAULT_SESSION: dict[str, Any] = {
     "window_width": DEFAULT_WINDOW_WIDTH,
     "window_height": DEFAULT_WINDOW_HEIGHT,
+    "dark_mode": False,
 }
 """dict[str, Any] - セッション設定ファイルの既定値"""
 SHEET_TYPE_TEMPLATE: str = "TEMPLATE"

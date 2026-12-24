@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    0.9.0.0
+    0.9.1.0
 """
 
 #region imports
@@ -69,7 +69,7 @@ class FwsViewChatTemplateDescriptionImport(tk.Toplevel):
             Description取込子画面のUI構築・テーマ適用・親中央配置を行います。
         Description:
             ウィンドウ基本設定と1ペインのウィジェット配置を完了させた後、
-            現在テーマを子孫ウィジェットおよびステータスバーへ適用し、
+            現在テーマを子孫ウィジェット（独自テーマ更新メソッドを含む）へ一括適用し、
             親ウィンドウ中央へ配置します。
         Args:
             なし
@@ -82,7 +82,6 @@ class FwsViewChatTemplateDescriptionImport(tk.Toplevel):
         self._init_screen()
         self._create_widgets()
         fws_gui_util_style.apply_widget_theme(self)
-        self.frm_status_bar.refresh_theme()
         self.update_idletasks()
         default_geometry: str = (
             f"{fws_const_chat_template.DEFAULT_DESC_IMPORT_WIDTH}"

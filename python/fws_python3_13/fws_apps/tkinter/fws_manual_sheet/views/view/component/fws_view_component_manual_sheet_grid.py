@@ -10,7 +10,7 @@ Description:
 Attachment:
     なし
 Version:
-    0.10.0.0
+    0.11.0.0
 """
 #region imports
 import bisect
@@ -913,6 +913,23 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         self.cvs_row_header.configure(scrollregion=(0, 0, rh_w, total_height))
         self.cvs_col_header.xview_moveto(self.cvs_sheet.xview()[0])
         self.cvs_row_header.yview_moveto(self.cvs_sheet.yview()[0])
+
+    def refresh_theme(self) -> None:
+        """
+        Summary:
+            現在のカラーモードパレットに合わせて方眼紙グリッドを再描画します。
+        Description:
+            fws_gui_util_style のテーマ再適用走査から呼び出されるフックメソッドとして、
+            redraw_sheet() を実行して配色のみを即時反映します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_manual_sheet_grid_obj.refresh_theme()
+            # -> 現在のカラーモードで方眼紙グリッドが再描画される
+        """
+        self.redraw_sheet()
     #endregion
 
     #region Private Methods

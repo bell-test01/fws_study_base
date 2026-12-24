@@ -726,7 +726,7 @@ class FwsDatabaseAccessManualSheet:
     #endregion
 #endregion
 <<<FWS_FILE_END path="businesses/database_access/fws_database_access_manual_sheet.py" >>>
-<<<FWS_FILE_BEGIN path="constant/fws_const_manual_sheet.py" sha256="2dd34a38c61302dd6d17cae1b0fea1833dd3dd7a83bfb9d197ef9d2be08bd579" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="constant/fws_const_manual_sheet.py" sha256="a47c7393e2618818129753d29217dee59b14b3b3f1422bfa850b7c9c4f2be150" eof_nl="1" >>>
 """
 Summary:
     手順書シート管理アプリケーションの共通定数およびパス初期化モジュール。
@@ -736,7 +736,7 @@ Description:
 Attachment:
     なし
 Version:
-    0.10.0.0
+    0.11.0.0
 """
 #region imports
 from pathlib import Path
@@ -748,7 +748,7 @@ from fws_lib.gui.utils import fws_gui_util_event_exception
 #endregion
 
 #region constants
-APP_VERSION: str = "0.10.0.0"
+APP_VERSION: str = "0.11.0.0"
 """str - アプリケーションバージョン"""
 APP_NAME_ENGLISH: str = "fws_manual_sheet"
 """str - アプリケーション英語名称"""
@@ -767,6 +767,7 @@ MIN_WINDOW_HEIGHT: int = 520
 DEFAULT_SESSION: dict[str, Any] = {
     "window_width": DEFAULT_WINDOW_WIDTH,
     "window_height": DEFAULT_WINDOW_HEIGHT,
+    "dark_mode": False,
 }
 """dict[str, Any] - セッション設定ファイルの既定値"""
 SHEET_TYPE_TEMPLATE: str = "TEMPLATE"
@@ -895,19 +896,19 @@ def main() -> None:
 if __name__ == "__main__":
     main()
 <<<FWS_FILE_END path="fws_manual_sheet.pyw" >>>
-<<<FWS_FILE_BEGIN path="views/event/fws_event_manual_sheet.py" sha256="deb1f857473d44f92de3d31fe979ebd8edf7bed418db5e308330a473a4e10d89" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/event/fws_event_manual_sheet.py" sha256="78b049f956908bfc542f67e102ae34628856fa8f2769ad499b05e0f8bef98ba7" eof_nl="1" >>>
 """
 Summary:
     手順書シート管理アプリケーションのメイン画面イベントハンドラモジュール。
 Description:
-    検索・原本/実行記録一覧選択・新規原本作成・実行コピー作成・保存（Ctrl+S含む）・削除・
-    セッション保存および例外ハンドリングを含む画面全体のイベント制御を提供します。
+    ダークモード切替・検索・原本/実行記録一覧選択・新規原本作成・実行コピー作成・保存（Ctrl+S含む）・削除・
+    セッション復元保存および例外ハンドリングを含む画面全体のイベント制御を提供します。
 ScreenName:
     手順書シート管理画面
 Attachment:
     なし
 Version:
-    0.10.0.0
+    0.11.0.0
 """
 #region imports
 from pathlib import Path
@@ -997,6 +998,7 @@ class FwsEventManualSheet:
         self._fws_view_manual_sheet_obj.protocol("WM_DELETE_WINDOW", self.win_main_close)
         self._fws_view_manual_sheet_obj.bind("<Control-s>", self.win_main_save_key_press)
         self._fws_view_manual_sheet_obj.bind("<Control-S>", self.win_main_save_key_press)
+        self._fws_view_manual_sheet_obj.chk_dark_mode.configure(command=self.chk_dark_mode_click)
         self._fws_view_manual_sheet_obj.ent_search.bind("<KeyRelease>", self.ent_search_change)
         self._fws_view_manual_sheet_obj.lst_templates.bind(
             "<<ListboxSelect>>",
@@ -1039,9 +1041,27 @@ class FwsEventManualSheet:
         self._fws_view_manual_sheet_obj.geometry(
             f"{int(session['window_width'])}x{int(session['window_height'])}"
         )
+        self._fws_view_manual_sheet_obj.apply_color_mode(bool(session["dark_mode"]))
         self._refresh_manual_list()
         self._reset_to_new_template()
         self._fws_view_manual_sheet_obj.mainloop()
+
+    @fws_const_manual_sheet.APP_EVENT_EXCEPTION.catch_exception
+    def chk_dark_mode_click(self) -> None:
+        """
+        Summary:
+            ダークモードチェックボックス切替時に画面全体の配色を切り替えます。
+        Description:
+            現在のチェック状態を取得し、メイン画面および全コンポーネントへカラーモードを即時適用します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ダークモードチェックボックスクリック - 画面全体がダークモードまたはライトモードに切り替わる。
+        """
+        is_dark: bool = self._fws_view_manual_sheet_obj.get_dark_mode()
+        self._fws_view_manual_sheet_obj.apply_color_mode(is_dark)
 
     @fws_const_manual_sheet.APP_EVENT_EXCEPTION.catch_exception
     def ent_search_change(self, _event: tk.Event) -> None:
@@ -1256,27 +1276,32 @@ class FwsEventManualSheet:
     def _save_session(self) -> None:
         """
         Summary:
-            通常表示時のウィンドウサイズをセッションファイルへ保存します。
+            通常表示時のウィンドウサイズおよびダークモード状態をセッションファイルへ保存します。
         Description:
-            最大化・最小化・未描画状態でない場合のみ幅・高さを取得して保存します。
+            既存のセッション設定を読み込んだ上で、最大化・最小化・未描画状態でない場合のみ幅・高さを更新し、
+            ダークモード状態を常に最新値で保存します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        # 画面表示規約に従い表示位置（X/Y座標）は保存せず、通常状態時の幅・高さのみ記録する
+        session_data: dict[str, Any] = fws_json.load_json(
+            fws_const_manual_sheet.APP_PATHS.path_app_session_file,
+            fws_const_manual_sheet.DEFAULT_SESSION,
+        )
+        # 画面表示規約に従い表示位置（X/Y座標）は保存せず、通常状態時の幅・高さのみ更新する
         window_size: tuple[int, int] | None = fws_gui_util_window.get_normal_window_size(
             self._fws_view_manual_sheet_obj
         )
         if window_size is not None:
             window_width, window_height = window_size
-            fws_json.save_json(
-                fws_const_manual_sheet.APP_PATHS.path_app_session_file,
-                {
-                    "window_width": window_width,
-                    "window_height": window_height,
-                },
-            )
+            session_data["window_width"] = window_width
+            session_data["window_height"] = window_height
+        session_data["dark_mode"] = self._fws_view_manual_sheet_obj.get_dark_mode()
+        fws_json.save_json(
+            fws_const_manual_sheet.APP_PATHS.path_app_session_file,
+            session_data,
+        )
     def _save_current_manual(self) -> None:
         """
         Summary:
@@ -1417,7 +1442,7 @@ class FwsEventManualSheet:
     #endregion
 #endregion
 <<<FWS_FILE_END path="views/event/fws_event_manual_sheet.py" >>>
-<<<FWS_FILE_BEGIN path="views/view/component/fws_view_component_manual_sheet_grid.py" sha256="cf9a5d283d4173fcf5d50389fede765fd851617d382d20cc4db0bc80102ebf80" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/view/component/fws_view_component_manual_sheet_grid.py" sha256="df6798f2345154ec1c4ba44baf9eeb0c331c6254d2572fbb36e8d5f13f81b3ed" eof_nl="1" >>>
 """
 Summary:
     手順書シート管理アプリケーションの方眼紙グリッドUIコンポーネントモジュール。
@@ -1430,7 +1455,7 @@ Description:
 Attachment:
     なし
 Version:
-    0.10.0.0
+    0.11.0.0
 """
 #region imports
 import bisect
@@ -2333,6 +2358,23 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
         self.cvs_row_header.configure(scrollregion=(0, 0, rh_w, total_height))
         self.cvs_col_header.xview_moveto(self.cvs_sheet.xview()[0])
         self.cvs_row_header.yview_moveto(self.cvs_sheet.yview()[0])
+
+    def refresh_theme(self) -> None:
+        """
+        Summary:
+            現在のカラーモードパレットに合わせて方眼紙グリッドを再描画します。
+        Description:
+            fws_gui_util_style のテーマ再適用走査から呼び出されるフックメソッドとして、
+            redraw_sheet() を実行して配色のみを即時反映します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_manual_sheet_grid_obj.refresh_theme()
+            # -> 現在のカラーモードで方眼紙グリッドが再描画される
+        """
+        self.redraw_sheet()
     #endregion
 
     #region Private Methods
@@ -4398,7 +4440,7 @@ class FwsViewComponentManualSheetGrid(ttk.Frame):
     #endregion
 #endregion
 <<<FWS_FILE_END path="views/view/component/fws_view_component_manual_sheet_grid.py" >>>
-<<<FWS_FILE_BEGIN path="views/view/component/fws_view_component_workflow_canvas.py" sha256="11bd4601647273b69e3f4df8b72d80d3f4444062178b9b215b29f39903600038" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/view/component/fws_view_component_workflow_canvas.py" sha256="655859c241bacfeaf4e225a2f742a993f973da6ae7e922a6d6c9fd53c5525c8c" eof_nl="1" >>>
 """
 Summary:
     ノードと直角折れ線矢印でワークフロー図を描画・編集する汎用キャンバスUIコンポーネントモジュール。
@@ -4409,7 +4451,7 @@ Description:
 Attachment:
     なし
 Version:
-    0.8.0.0
+    0.11.0.0
 """
 #region imports
 import math
@@ -4969,6 +5011,23 @@ class FwsViewComponentWorkflowCanvas(ttk.Frame):
         scroll_width: float = max_x + self._margin_x
         scroll_height: float = max_y + self._margin_y
         self.cvs_workflow.configure(scrollregion=(0, 0, scroll_width, scroll_height))
+
+    def refresh_theme(self) -> None:
+        """
+        Summary:
+            現在のカラーモードパレットに合わせてワークフローキャンバスを再描画します。
+        Description:
+            fws_gui_util_style のテーマ再適用走査から呼び出されるフックメソッドとして、
+            redraw() を実行して配色のみを即時反映します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_workflow_canvas_obj.refresh_theme()
+            # -> 現在のカラーモードでワークフローキャンバスが再描画される
+        """
+        self.redraw()
     #endregion
 
     #region Private Methods
@@ -6297,17 +6356,18 @@ class FwsViewComponentWorkflowCanvas(ttk.Frame):
     #endregion
 #endregion
 <<<FWS_FILE_END path="views/view/component/fws_view_component_workflow_canvas.py" >>>
-<<<FWS_FILE_BEGIN path="views/view/fws_view_manual_sheet.py" sha256="216139d2ea5ea3449e0f391ac01a8b14b358144ed9ee3f985366a1fa66d81e8b" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/view/fws_view_manual_sheet.py" sha256="e25889dc998accc3bd000532a000d4470aa8a30b22c8e0f0544192490d53bfa0" eof_nl="1" >>>
 """
 Summary:
     手順書シート管理アプリケーションのメイン画面ビューモジュール。
 Description:
-    Tkinter ルートウィンドウを継承し、原本・実行記録の2段手順書一覧ペイン、ヘッダ操作部、
+    Tkinter ルートウィンドウを継承し、最上部のウィンドウ制御バー（最前面固定・透過度調整）、
+    ダークモード切替チェックボックス、原本・実行記録の2段手順書一覧ペイン、ヘッダ操作部、
     方眼紙グリッドコンポーネント、ワークフローキャンバスコンポーネント、およびメモ欄を統合したメイン画面 UI を提供します。
 Attachment:
     なし
 Version:
-    0.10.0.0
+    0.11.0.0
 """
 #region imports
 import tkinter as tk
@@ -6315,6 +6375,7 @@ from tkinter import ttk
 from typing import Any
 
 from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.widgets import fws_gui_wgt_window_control_bar
 
 from fws_apps.tkinter.fws_manual_sheet.constant import fws_const_manual_sheet
 from fws_apps.tkinter.fws_manual_sheet.views.view.component import (
@@ -6332,7 +6393,7 @@ class FwsViewManualSheet(tk.Tk):
     Summary:
         手順書シート管理画面のルートウィンドウビュークラス。
     Description:
-        左右分割レイアウト、手順書検索・一覧表示、タイトル編集ヘッダ、
+        最上部のウィンドウ制御バー配置に加え、左右分割レイアウト、ダークモード切替、手順書検索・一覧表示、タイトル編集ヘッダ、
         方眼紙グリッドコンポーネント、およびワークフローキャンバスコンポーネントの配置・双方向連携・データ入出力を管理します。
     Example:
         fws_view_manual_sheet_obj = FwsViewManualSheet()
@@ -6362,12 +6423,18 @@ class FwsViewManualSheet(tk.Tk):
         )
         self.minsize(fws_const_manual_sheet.MIN_WINDOW_WIDTH, fws_const_manual_sheet.MIN_WINDOW_HEIGHT)
         self.columnconfigure(0, weight=1)
-        self.rowconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
 
+        self.frm_window_control: fws_gui_wgt_window_control_bar.FwsWindowControlBar
+        """fws_gui_wgt_window_control_bar.FwsWindowControlBar - ウィンドウ最前面固定・透過度制御バー"""
         self.pwd_main: ttk.PanedWindow
         """ttk.PanedWindow - 左右ペイン分割コンテナ"""
         self.frm_left: ttk.Frame
         """ttk.Frame - 左側検索・一覧ペインフレーム"""
+        self._var_dark_mode: tk.BooleanVar = tk.BooleanVar(self, value=False)
+        """tk.BooleanVar - ダークモード有効状態フラグ"""
+        self.chk_dark_mode: ttk.Checkbutton
+        """ttk.Checkbutton - ダークモード切替チェックボックス"""
         self.ent_search: ttk.Entry
         """ttk.Entry - 検索キーワード入力欄"""
         self.lst_templates: tk.Listbox
@@ -6432,8 +6499,9 @@ class FwsViewManualSheet(tk.Tk):
         Summary:
             メイン画面の全ウィジェット配置、コンポーネント構築、およびスタイル適用を行います。
         Description:
-            左右ペイン（検索・一覧とヘッダ・方眼紙グリッドコンポーネント）を構築し、
-            ライトモードテーマ適用後に方眼紙グリッドを再描画します。
+            最上部にウィンドウ制御バー（最前面固定・透過度調整）を配置し、
+            左右ペイン（ダークモード切替・検索・一覧とヘッダ・方眼紙グリッドコンポーネント）を構築して、
+            初期カラーモード（ライトモード）を適用します。
         Args:
             なし
         Returns:
@@ -6442,24 +6510,34 @@ class FwsViewManualSheet(tk.Tk):
             fws_view_manual_sheet_obj.build_ui()
             # -> メイン画面UIが構築され初期描画される
         """
+        self.frm_window_control = fws_gui_wgt_window_control_bar.FwsWindowControlBar(self)
+        self.frm_window_control.grid(row=0, column=0, sticky=tk.EW, padx=8, pady=(8, 0))
+
         self.pwd_main = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
-        self.pwd_main.grid(row=0, column=0, sticky=tk.NSEW, padx=8, pady=8)
+        self.pwd_main.grid(row=1, column=0, sticky=tk.NSEW, padx=8, pady=(4, 8))
 
         self.frm_left = ttk.Frame(self.pwd_main, padding=8, style="Border.TFrame")
         self.frm_left.columnconfigure(0, weight=1)
-        self.frm_left.rowconfigure(3, weight=1)
-        self.frm_left.rowconfigure(6, weight=1)
+        self.frm_left.rowconfigure(4, weight=1)
+        self.frm_left.rowconfigure(7, weight=1)
+
+        self.chk_dark_mode = ttk.Checkbutton(
+            self.frm_left,
+            text="ダークモード",
+            variable=self._var_dark_mode,
+        )
+        self.chk_dark_mode.grid(row=0, column=0, sticky=tk.W, pady=(0, 6))
 
         lbl_search: ttk.Label = ttk.Label(self.frm_left, text="検索")
-        lbl_search.grid(row=0, column=0, sticky=tk.W)
+        lbl_search.grid(row=1, column=0, sticky=tk.W)
         self.ent_search = ttk.Entry(self.frm_left)
-        self.ent_search.grid(row=1, column=0, sticky=tk.EW, pady=(2, 8))
+        self.ent_search.grid(row=2, column=0, sticky=tk.EW, pady=(2, 8))
 
         lbl_templates: ttk.Label = ttk.Label(self.frm_left, text="原本")
-        lbl_templates.grid(row=2, column=0, sticky=tk.W)
+        lbl_templates.grid(row=3, column=0, sticky=tk.W)
 
         frm_templates: ttk.Frame = ttk.Frame(self.frm_left)
-        frm_templates.grid(row=3, column=0, sticky=tk.NSEW, pady=(2, 8))
+        frm_templates.grid(row=4, column=0, sticky=tk.NSEW, pady=(2, 8))
         frm_templates.columnconfigure(0, weight=1)
         frm_templates.rowconfigure(0, weight=1)
 
@@ -6475,7 +6553,7 @@ class FwsViewManualSheet(tk.Tk):
         self.lst_templates.configure(yscrollcommand=self.scr_templates_y.set)
 
         frm_left_buttons: ttk.Frame = ttk.Frame(self.frm_left)
-        frm_left_buttons.grid(row=4, column=0, sticky=tk.EW, pady=(0, 8))
+        frm_left_buttons.grid(row=5, column=0, sticky=tk.EW, pady=(0, 8))
         frm_left_buttons.columnconfigure(0, weight=1)
         frm_left_buttons.columnconfigure(1, weight=1)
 
@@ -6485,10 +6563,10 @@ class FwsViewManualSheet(tk.Tk):
         self.btn_copy_execution.grid(row=0, column=1, sticky=tk.EW, padx=(4, 0))
 
         lbl_executions: ttk.Label = ttk.Label(self.frm_left, text="実行記録")
-        lbl_executions.grid(row=5, column=0, sticky=tk.W)
+        lbl_executions.grid(row=6, column=0, sticky=tk.W)
 
         frm_executions: ttk.Frame = ttk.Frame(self.frm_left)
-        frm_executions.grid(row=6, column=0, sticky=tk.NSEW, pady=(2, 0))
+        frm_executions.grid(row=7, column=0, sticky=tk.NSEW, pady=(2, 0))
         frm_executions.columnconfigure(0, weight=1)
         frm_executions.rowconfigure(0, weight=1)
 
@@ -6602,10 +6680,46 @@ class FwsViewManualSheet(tk.Tk):
         self.pwd_main.add(self.frm_left, weight=0)
         self.pwd_main.add(self.frm_right, weight=1)
 
-        # clam テーマ・標準フォントを先に確定させ、その配色パレットで初期方眼紙とワークフローを描画する
-        fws_gui_util_style.apply_color_mode(self, is_dark=False, app_font=self._cell_font)
-        self._fws_view_component_manual_sheet_grid_obj.redraw_sheet()
-        self._fws_view_component_workflow_canvas_obj.redraw()
+        # apply_color_mode 内の再帰走査が子コンポーネントの refresh_theme() も一括実行する
+        self.apply_color_mode(False)
+
+    def get_dark_mode(self) -> bool:
+        """
+        Summary:
+            現在のダークモード有効状態を取得します。
+        Description:
+            チェックボックスに紐付く BooleanVar の現在値を bool として返却します。
+        Args:
+            なし
+        Returns:
+            bool - ダークモードが有効な場合は True、ライトモードの場合は False。
+        Example:
+            is_dark = fws_view_manual_sheet_obj.get_dark_mode()
+            # -> False
+        """
+        return bool(self._var_dark_mode.get())
+
+    def apply_color_mode(self, is_dark: bool) -> None:
+        """
+        Summary:
+            画面全体および子コンポーネントへ指定のカラーモードを即時適用します。
+        Description:
+            チェックボックスの状態変数を更新した上で、
+            fws_gui_util_style.apply_color_mode() によりテーマ配色と各コンポーネントの refresh_theme() を適用します。
+        Args:
+            is_dark: bool - ダークモードを適用する場合は True、ライトモードの場合は False。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_manual_sheet_obj.apply_color_mode(True)
+            # -> 全画面および子コンポーネントがダークモード配色へ切り替わる
+        """
+        self._var_dark_mode.set(is_dark)
+        fws_gui_util_style.apply_color_mode(
+            self,
+            is_dark=is_dark,
+            app_font=self._cell_font,
+        )
 
     def set_manual_lists(
         self,

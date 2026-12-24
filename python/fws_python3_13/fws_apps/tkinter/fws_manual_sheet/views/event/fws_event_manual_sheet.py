@@ -2,14 +2,14 @@
 Summary:
     手順書シート管理アプリケーションのメイン画面イベントハンドラモジュール。
 Description:
-    検索・原本/実行記録一覧選択・新規原本作成・実行コピー作成・保存（Ctrl+S含む）・削除・
-    セッション保存および例外ハンドリングを含む画面全体のイベント制御を提供します。
+    ダークモード切替・検索・原本/実行記録一覧選択・新規原本作成・実行コピー作成・保存（Ctrl+S含む）・削除・
+    セッション復元保存および例外ハンドリングを含む画面全体のイベント制御を提供します。
 ScreenName:
     手順書シート管理画面
 Attachment:
     なし
 Version:
-    0.10.0.0
+    0.11.0.0
 """
 #region imports
 from pathlib import Path
@@ -99,6 +99,7 @@ class FwsEventManualSheet:
         self._fws_view_manual_sheet_obj.protocol("WM_DELETE_WINDOW", self.win_main_close)
         self._fws_view_manual_sheet_obj.bind("<Control-s>", self.win_main_save_key_press)
         self._fws_view_manual_sheet_obj.bind("<Control-S>", self.win_main_save_key_press)
+        self._fws_view_manual_sheet_obj.chk_dark_mode.configure(command=self.chk_dark_mode_click)
         self._fws_view_manual_sheet_obj.ent_search.bind("<KeyRelease>", self.ent_search_change)
         self._fws_view_manual_sheet_obj.lst_templates.bind(
             "<<ListboxSelect>>",
@@ -141,9 +142,27 @@ class FwsEventManualSheet:
         self._fws_view_manual_sheet_obj.geometry(
             f"{int(session['window_width'])}x{int(session['window_height'])}"
         )
+        self._fws_view_manual_sheet_obj.apply_color_mode(bool(session["dark_mode"]))
         self._refresh_manual_list()
         self._reset_to_new_template()
         self._fws_view_manual_sheet_obj.mainloop()
+
+    @fws_const_manual_sheet.APP_EVENT_EXCEPTION.catch_exception
+    def chk_dark_mode_click(self) -> None:
+        """
+        Summary:
+            ダークモードチェックボックス切替時に画面全体の配色を切り替えます。
+        Description:
+            現在のチェック状態を取得し、メイン画面および全コンポーネントへカラーモードを即時適用します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ダークモードチェックボックスクリック - 画面全体がダークモードまたはライトモードに切り替わる。
+        """
+        is_dark: bool = self._fws_view_manual_sheet_obj.get_dark_mode()
+        self._fws_view_manual_sheet_obj.apply_color_mode(is_dark)
 
     @fws_const_manual_sheet.APP_EVENT_EXCEPTION.catch_exception
     def ent_search_change(self, _event: tk.Event) -> None:
@@ -358,27 +377,32 @@ class FwsEventManualSheet:
     def _save_session(self) -> None:
         """
         Summary:
-            通常表示時のウィンドウサイズをセッションファイルへ保存します。
+            通常表示時のウィンドウサイズおよびダークモード状態をセッションファイルへ保存します。
         Description:
-            最大化・最小化・未描画状態でない場合のみ幅・高さを取得して保存します。
+            既存のセッション設定を読み込んだ上で、最大化・最小化・未描画状態でない場合のみ幅・高さを更新し、
+            ダークモード状態を常に最新値で保存します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        # 画面表示規約に従い表示位置（X/Y座標）は保存せず、通常状態時の幅・高さのみ記録する
+        session_data: dict[str, Any] = fws_json.load_json(
+            fws_const_manual_sheet.APP_PATHS.path_app_session_file,
+            fws_const_manual_sheet.DEFAULT_SESSION,
+        )
+        # 画面表示規約に従い表示位置（X/Y座標）は保存せず、通常状態時の幅・高さのみ更新する
         window_size: tuple[int, int] | None = fws_gui_util_window.get_normal_window_size(
             self._fws_view_manual_sheet_obj
         )
         if window_size is not None:
             window_width, window_height = window_size
-            fws_json.save_json(
-                fws_const_manual_sheet.APP_PATHS.path_app_session_file,
-                {
-                    "window_width": window_width,
-                    "window_height": window_height,
-                },
-            )
+            session_data["window_width"] = window_width
+            session_data["window_height"] = window_height
+        session_data["dark_mode"] = self._fws_view_manual_sheet_obj.get_dark_mode()
+        fws_json.save_json(
+            fws_const_manual_sheet.APP_PATHS.path_app_session_file,
+            session_data,
+        )
     def _save_current_manual(self) -> None:
         """
         Summary:

@@ -8,7 +8,7 @@ Description:
 Attachment:
     なし
 Version:
-    0.9.0.0
+    0.9.1.0
 """
 
 #region imports
@@ -22,7 +22,7 @@ from fws_lib.general import fws_sqlite
 #endregion
 
 #region constants
-APP_VERSION: str = "0.9.0.0"
+APP_VERSION: str = "0.9.1.0"
 """str - アプリケーションバージョン"""
 
 APP_TOOL_ID: str = "T0004"
