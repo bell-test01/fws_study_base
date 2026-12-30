@@ -8,7 +8,7 @@ Description:
 Attachment:
     なし
 Version:
-    1.0.0.0
+    1.1.0.0
 """
 #region imports
 from pathlib import Path
@@ -23,7 +23,7 @@ from fws_lib.gui.utils import fws_gui_util_exception_handler
 
 
 #region constants
-APP_VERSION: str = "1.0.0.0"
+APP_VERSION: str = "1.1.0.0"
 """str - アプリケーションバージョン"""
 
 APP_TOOL_ID: str = "T0009"
@@ -62,8 +62,11 @@ SESSION_KEY_DARK_MODE: str = "dark_mode"
 SESSION_KEY_FONT_SIZE: str = "font_size"
 """str - セッションJSON上のフォントサイズキー"""
 
-SESSION_KEY_SASH_POSITIONS: str = "sash_positions"
-"""str - セッションJSON上の左右分割サッシュ位置キー"""
+SESSION_KEY_MAIN_SASH_POSITIONS: str = "main_sash_positions"
+"""str - セッションJSON上のメイン横3分割サッシュ位置キー"""
+
+SESSION_KEY_GLOSSARY_SASH_POSITIONS: str = "glossary_vertical_sash_positions"
+"""str - セッションJSON上の右ペイン用語集上下分割サッシュ位置キー"""
 
 CODE_GROUP_APP_FONT: str = "APP_FONT"
 """str - アプリ共通フォント設定の固定値グループID"""
@@ -89,8 +92,14 @@ CODE_ID_MIN_WINDOW_WIDTH: str = "C0003"
 CODE_ID_MIN_WINDOW_HEIGHT: str = "C0004"
 """str - メインウィンドウ最小高さの固定値ID"""
 
-CODE_ID_DEFAULT_MAIN_SASH_RATIO: str = "C0005"
-"""str - メイン左右分割ペイン初期サッシュ位置比率の固定値ID"""
+CODE_ID_DEFAULT_MAIN_SASH_RATIO_1: str = "C0005"
+"""str - 横3分割メインペイン第1サッシュ初期比率の固定値ID"""
+
+CODE_ID_DEFAULT_MAIN_SASH_RATIO_2: str = "C0006"
+"""str - 横3分割メインペイン第2サッシュ初期比率の固定値ID"""
+
+CODE_ID_DEFAULT_GLOSSARY_SASH_RATIO: str = "C0007"
+"""str - 右ペイン用語集上下分割初期比率の固定値ID"""
 
 CODE_GROUP_DEFAULT_ACTION_TAGS: str = "GC0002"
 """str - 既定の行動タグ候補の固定値グループID"""
@@ -137,6 +146,27 @@ MSG_WARN_NO_DELETE_TARGET: str = "W107"
 MSG_CONFIRM_DELETE_WORK_LOG: str = "Q101"
 """str - 行動記録の削除確認メッセージID"""
 
+MSG_INFO_GLOSSARY_CREATED: str = "I201"
+"""str - 用語新規登録完了通知メッセージID"""
+
+MSG_INFO_GLOSSARY_UPDATED: str = "I202"
+"""str - 用語更新完了通知メッセージID"""
+
+MSG_INFO_GLOSSARY_DELETED: str = "I203"
+"""str - 用語削除完了通知メッセージID"""
+
+MSG_INFO_GLOSSARY_SEARCH_COUNT: str = "I204"
+"""str - 用語検索結果件数通知メッセージID"""
+
+MSG_WARN_GLOSSARY_TERM_REQUIRED: str = "W201"
+"""str - 用語保存時の必須未入力警告メッセージID"""
+
+MSG_WARN_GLOSSARY_NO_DELETE_TARGET: str = "W202"
+"""str - 用語削除時の対象未選択警告メッセージID"""
+
+MSG_CONFIRM_DELETE_GLOSSARY: str = "Q201"
+"""str - 用語の削除確認メッセージID"""
+
 FWS_APP_PATHS: fws_app_paths.FwsAppPaths
 """fws_app_paths.FwsAppPaths - アプリケーション各種パス集約オブジェクト（実行時設定）"""
 
@@ -161,8 +191,14 @@ MIN_WINDOW_WIDTH: int
 MIN_WINDOW_HEIGHT: int
 """int - メインウィンドウの最小高さ（px）（共通マスタから読込）"""
 
-DEFAULT_MAIN_SASH_RATIO: float
-"""float - メイン左右分割ペインの初期サッシュ位置比率（共通マスタから読込）"""
+DEFAULT_MAIN_SASH_RATIO_1: float
+"""float - 横3分割メインペイン第1サッシュ初期比率（共通マスタから読込）"""
+
+DEFAULT_MAIN_SASH_RATIO_2: float
+"""float - 横3分割メインペイン第2サッシュ初期比率（共通マスタから読込）"""
+
+DEFAULT_GLOSSARY_SASH_RATIO: float
+"""float - 右ペイン用語集上下分割初期比率（共通マスタから読込）"""
 
 DEFAULT_ACTION_TAGS: list[str]
 """list[str] - 共通マスタから読み込んだ既定の行動タグ候補一覧"""
@@ -224,12 +260,13 @@ def reload_master_values() -> None:
     Example:
         reload_master_values()
         print(DEFAULT_WINDOW_WIDTH)
-        # -> 1100
+        # -> 1400
     """
     global APP_FONT_NAME, APP_FONT_SIZE
     global DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT
     global MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT
-    global DEFAULT_MAIN_SASH_RATIO, DEFAULT_ACTION_TAGS
+    global DEFAULT_MAIN_SASH_RATIO_1, DEFAULT_MAIN_SASH_RATIO_2
+    global DEFAULT_GLOSSARY_SASH_RATIO, DEFAULT_ACTION_TAGS
 
     APP_FONT_NAME = fws_common_master.get_code_value(
         CODE_GROUP_APP_FONT,
@@ -255,9 +292,17 @@ def reload_master_values() -> None:
         CODE_GROUP_WINDOW_SETTINGS,
         CODE_ID_MIN_WINDOW_HEIGHT,
     )
-    DEFAULT_MAIN_SASH_RATIO = fws_common_master.get_code_value(
+    DEFAULT_MAIN_SASH_RATIO_1 = fws_common_master.get_code_value(
         CODE_GROUP_WINDOW_SETTINGS,
-        CODE_ID_DEFAULT_MAIN_SASH_RATIO,
+        CODE_ID_DEFAULT_MAIN_SASH_RATIO_1,
+    )
+    DEFAULT_MAIN_SASH_RATIO_2 = fws_common_master.get_code_value(
+        CODE_GROUP_WINDOW_SETTINGS,
+        CODE_ID_DEFAULT_MAIN_SASH_RATIO_2,
+    )
+    DEFAULT_GLOSSARY_SASH_RATIO = fws_common_master.get_code_value(
+        CODE_GROUP_WINDOW_SETTINGS,
+        CODE_ID_DEFAULT_GLOSSARY_SASH_RATIO,
     )
     tag_map: dict[Any, str] = fws_common_master.get_code_value(CODE_GROUP_DEFAULT_ACTION_TAGS)
     DEFAULT_ACTION_TAGS = [str(tag) for tag in tag_map.keys() if str(tag).strip()]

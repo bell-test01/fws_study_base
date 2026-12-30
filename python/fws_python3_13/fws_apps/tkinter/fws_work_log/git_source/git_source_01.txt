@@ -1,0 +1,5806 @@
+<<<FWS_BUNDLE_META app="fws_work_log" part="1/1" files="15" >>>
+<<<FWS_FILE_BEGIN path="README.md" sha256="c3f13b247c427aad24c58d4f4191b1278053b49029cd193d063368677ea03879" eof_nl="1" >>>
+# fws_work_log
+
+## 概要
+
+仕事中の行動記録（行動タグ・日付・時間・メモ）と、業務でよく使う用語・言葉（業務・タイミング・用語・説明/メモ）を **横 3 ペインの 1 画面完結レイアウト** で一元管理・検索できる Tkinter デスクトップアプリケーションです。
+
+## 前提環境
+
+1. OS: Windows
+1. Python: 3.13.x（外部ライブラリ不要、標準ライブラリのみ）
+1. 依存共通ライブラリ: `fws_lib`（ツール ID: `T0009`）
+
+## アーキテクチャと構成
+
+`Logic` 層を持たない 3 層構成（`Event → Business → DAO`）で設計しています。層間のデータ受け渡しは `dict` と `constant/fws_types_work_log.py` の `TypedDict` で統一しています。
+
+```text
+fws_work_log/
+    fws_work_log.pyw
+    README.md
+    constant/
+        fws_const_work_log.py
+        fws_types_work_log.py
+    data/
+        init_db.sql
+        session.json
+    businesses/
+        business/
+            fws_business_work_log.py
+            fws_business_work_log_glossary.py
+        database_access/
+            fws_database_access_work_log.py
+            fws_database_access_work_log_glossary.py
+    views/
+        event/
+            fws_event_work_log.py
+        view/
+            fws_view_work_log.py
+            component/
+                fws_view_component_work_log_form_pane.py
+                fws_view_component_work_log_glossary_form_pane.py
+                fws_view_component_work_log_glossary_list_pane.py
+                fws_view_component_work_log_list_pane.py
+    log/
+        fws_work_log.log
+```
+
+## 主な画面構成と機能
+
+1. 上部ウィンドウ制御バー（最前面固定・透過度調整・ダークモード・文字サイズ切替）
+1. **左ペイン（行動記録 登録・編集フォーム）**
+    1. 行動タグ（共通マスタ既定タグ＋過去登録タグの部分一致絞り込みコンボボックス、自由入力対応）
+    1. 日付（`YYYY-MM-DD`・「今日」ボタン）、時間（`HH:MM`・「今」ボタン）
+    1. メモ（複数行・Undo/Redo対応、入力中に Excel 互換の **`Ctrl+;` で現在日付挿入 / `Ctrl+:`（US配列は `Ctrl+Shift+;`）で現在時刻挿入**に対応）
+1. **中央ペイン（行動記録 検索・一覧）**
+    1. 行動タグ・日付期間（開始日〜終了日、「今日」ボタン・「クリア」ボタン）による絞り込み
+    1. 行動タグ・日付・時間・メモの 4 列一覧テーブル（列ソート・行選択で左フォームへ読込）
+1. **右ペイン（用語集 上下分割：上段 検索・一覧 / 下段 登録・編集フォーム）**
+    1. 上段: 半角・全角スペース区切りの横断 AND キーワード検索（インクリメンタル検索＋Enter即時検索）・業務絞り込み・タイミング絞り込み・4 列一覧テーブル
+    1. 下段: 業務・タイミング（過去登録候補補完コンボボックス）・用語・よく使う言葉（必須）・説明・メモの 4 項目登録・編集フォーム
+1. 下部ステータスバー（登録・更新・削除・検索件数・警告の通知）
+1. ショートカットキー
+    1. `Ctrl+S`: フォーカス中のペイン（行動記録／用語集）の登録／更新
+    1. `Ctrl+Alt+N`: フォーカス中のペイン（行動記録／用語集）の新規入力切替
+    1. `Ctrl+Alt+F5`: 共通マスタ・テーマ・フォント・全ペインの候補および一覧の再読み込み
+    1. `Ctrl+;`（左ペイン メモ欄）: カーソル位置へ現在日付（`YYYY-MM-DD`）を挿入
+    1. `Ctrl+:` / `Ctrl+Shift+;`（左ペイン メモ欄）: カーソル位置へ現在時刻（`HH:MM`）を挿入
+1. ウィンドウサイズ・制御バー状態・横 3 分割および右ペイン上下サッシュ位置の `data/session.json` 自動保存・復元
+
+## データベース構成
+
+データベースファイルはモノレポ共通の `db/` 配下に格納します。
+
+1. ローカル DB: `db/fws_work_log.db`（2 テーブル）
+    1. `work_logs`
+    1. `glossary_entries`
+1. マスタ DB
+    1. `db/fws_master_common.db`（共通マスタ、`T0009` のウィンドウ設定・既定行動タグ候補・メッセージ）
+
+## 起動方法
+
+1. リポジトリの `fws_python3_13/fws_apps/tkinter/fws_work_log/fws_work_log.pyw` をダブルクリック、または以下のコマンドで起動します。
+
+```text
+python fws_python3_13/fws_apps/tkinter/fws_work_log/fws_work_log.pyw
+```
+<<<FWS_FILE_END path="README.md" >>>
+<<<FWS_FILE_BEGIN path="businesses/business/fws_business_work_log.py" sha256="74f0213ce2f092da34c2c14174f2552df03e2fd645894f8221c26cbdfba79dd2" eof_nl="1" >>>
+"""
+Summary:
+    行動記録ツールの業務ロジックモジュール。
+Description:
+    行動記録の入力検証、日付・時間書式チェック、ID 採番、登録・更新・論理削除、
+    行動タグおよび日付期間による検索、ならびに行動タグ候補一覧の統合を担当します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+#region imports
+from datetime import datetime
+from pathlib import Path
+import uuid
+
+from fws_apps.tkinter.fws_work_log.businesses.database_access import (
+    fws_database_access_work_log,
+)
+from fws_apps.tkinter.fws_work_log.constant import fws_const_work_log
+from fws_apps.tkinter.fws_work_log.constant import fws_types_work_log
+#endregion
+
+
+#region classes
+class FwsBusinessWorkLog:
+    """
+    Summary:
+        行動記録管理の業務ロジックを提供するクラス。
+    Description:
+        下位層の FwsDatabaseAccessWorkLog を内部で生成し、
+        行動記録の検索・単件取得・登録／更新・論理削除・タグ候補統合を提供します。
+    Example:
+        fws_business_work_log_obj = FwsBusinessWorkLog(Path("db/fws_work_log.db"))
+        # -> <FwsBusinessWorkLog object>
+    """
+
+    #region Constructor
+    def __init__(self, db_path: Path) -> None:
+        """
+        Summary:
+            行動記録業務ロジックを初期化し、内部 DAO を生成します。
+        Description:
+            指定された DB パスで FwsDatabaseAccessWorkLog インスタンスを生成して保持します。
+        Args:
+            db_path: Path - 自アプリ SQLite データベースファイルパス。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_business_work_log_obj = FwsBusinessWorkLog(Path("db/fws_work_log.db"))
+            # -> <FwsBusinessWorkLog object>
+        """
+        self._fws_database_access_work_log_obj: (
+            fws_database_access_work_log.FwsDatabaseAccessWorkLog
+        ) = fws_database_access_work_log.FwsDatabaseAccessWorkLog(db_path)
+        """fws_database_access_work_log.FwsDatabaseAccessWorkLog - work_logs テーブル DAO"""
+    #endregion
+
+    #region Public Methods
+    def search_work_logs(
+        self,
+        criteria: fws_types_work_log.FwsWorkLogSearchCriteria,
+    ) -> list[fws_types_work_log.FwsWorkLogRecord]:
+        """
+        Summary:
+            検索条件を検証した上で条件に一致する行動記録一覧を取得します。
+        Description:
+            開始日・終了日が指定されている場合は YYYY-MM-DD の実在日付および前後関係を検証し、
+            DAO へ委譲して日時降順の行動記録一覧を返却します。
+        Args:
+            criteria: fws_types_work_log.FwsWorkLogSearchCriteria - 行動タグ・開始日・終了日の検索条件辞書。
+        Returns:
+            list[fws_types_work_log.FwsWorkLogRecord] - 条件に一致する未削除の行動記録一覧。
+        Raises:
+            ValueError: 開始日・終了日の書式が不正、または開始日が終了日より後の場合。
+        Example:
+            rows = fws_business_work_log_obj.search_work_logs(
+                {"action_tag": "調査", "date_from": "2026-12-01", "date_to": "2026-12-31"}
+            )
+            # -> [{'log_id': 'L...', 'action_tag': '調査', ...}]
+        """
+        trimmed_tag: str = criteria["action_tag"].strip()
+        trimmed_date_from: str = criteria["date_from"].strip()
+        trimmed_date_to: str = criteria["date_to"].strip()
+
+        normalized_from: str = ""
+        if trimmed_date_from:
+            normalized_from = self._validate_date(
+                trimmed_date_from,
+                fws_const_work_log.MSG_WARN_SEARCH_DATE_FROM_INVALID,
+            )
+
+        normalized_to: str = ""
+        if trimmed_date_to:
+            normalized_to = self._validate_date(
+                trimmed_date_to,
+                fws_const_work_log.MSG_WARN_SEARCH_DATE_TO_INVALID,
+            )
+
+        if normalized_from and normalized_to and normalized_from > normalized_to:
+            raise ValueError(
+                fws_const_work_log.get_message(
+                    fws_const_work_log.MSG_WARN_SEARCH_DATE_RANGE_INVALID
+                )
+            )
+
+        return self._fws_database_access_work_log_obj.select_work_logs(
+            action_tag=trimmed_tag,
+            date_from=normalized_from,
+            date_to=normalized_to,
+        )
+
+    def get_work_log(self, log_id: str) -> fws_types_work_log.FwsWorkLogRecord:
+        """
+        Summary:
+            指定された行動記録IDの詳細レコードを取得します。
+        Description:
+            DAO へ委譲して未削除の行動記録1件を返却します。
+        Args:
+            log_id: str - 取得対象の行動記録ID。
+        Returns:
+            fws_types_work_log.FwsWorkLogRecord - 取得した行動記録レコード辞書。
+        Raises:
+            ValueError: 対象の未削除行動記録が存在しない場合。
+        Example:
+            row = fws_business_work_log_obj.get_work_log("L20261230093000123_ab12")
+            # -> {'log_id': 'L20261230093000123_ab12', 'action_tag': '調査', ...}
+        """
+        return self._fws_database_access_work_log_obj.select_work_log_by_id(log_id)
+
+    def get_action_tag_candidates(self) -> list[str]:
+        """
+        Summary:
+            共通マスタの既定タグと DB 登録済みタグを統合した行動タグ候補一覧を取得します。
+        Description:
+            共通マスタ（GC0002）の定義順を優先して先頭に配置し、
+            DB の未削除レコードに存在する独自タグを重複排除した上で末尾へ追加して返却します。
+        Args:
+            なし
+        Returns:
+            list[str] - 重複排除済みの行動タグ候補リスト。
+        Example:
+            tags = fws_business_work_log_obj.get_action_tag_candidates()
+            # -> ['調査', '設計', '実装', ...]
+        """
+        candidates: list[str] = []
+        seen: set[str] = set()
+        for tag in fws_const_work_log.DEFAULT_ACTION_TAGS:
+            cleaned: str = tag.strip()
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                candidates.append(cleaned)
+
+        db_tags: list[str] = (
+            self._fws_database_access_work_log_obj.select_distinct_action_tags()
+        )
+        for tag in db_tags:
+            cleaned = tag.strip()
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                candidates.append(cleaned)
+        return candidates
+
+    def save_work_log(
+        self,
+        log_id: str,
+        form_input: fws_types_work_log.FwsWorkLogFormInput,
+    ) -> tuple[str, bool]:
+        """
+        Summary:
+            行動記録を検証して新規登録または上書き更新し、(行動記録ID, 新規フラグ) を返却します。
+        Description:
+            行動タグの必須チェックおよび日付（YYYY-MM-DD）・時間（HH:MM）の厳密な書式検証を行います。
+            log_id が空文字の場合は新規採番して INSERT し、非空の場合は既存レコードを UPDATE します。
+        Args:
+            log_id: str - 更新対象の行動記録ID（新規登録時は空文字）。
+            form_input: fws_types_work_log.FwsWorkLogFormInput - フォームから取得した入力値辞書。
+        Returns:
+            tuple[str, bool] - (保存された行動記録ID, 新規登録の場合は True / 更新の場合は False)。
+        Raises:
+            ValueError: 行動タグ未入力、または日付・時間の形式が不正な場合。
+        Example:
+            saved_id, is_new = fws_business_work_log_obj.save_work_log(
+                "",
+                {"action_tag": "調査", "action_date": "2026-12-30", "action_time": "09:30", "memo": "確認"},
+            )
+            # -> ('L20261230093000123_ab12', True)
+        """
+        trimmed_tag: str = form_input["action_tag"].strip()
+        if not trimmed_tag:
+            raise ValueError(
+                fws_const_work_log.get_message(fws_const_work_log.MSG_WARN_TAG_REQUIRED)
+            )
+
+        normalized_date: str = self._validate_date(
+            form_input["action_date"].strip(),
+            fws_const_work_log.MSG_WARN_DATE_INVALID,
+        )
+        normalized_time: str = self._validate_time(
+            form_input["action_time"].strip(),
+            fws_const_work_log.MSG_WARN_TIME_INVALID,
+        )
+        memo_text: str = form_input["memo"].rstrip("\r\n")
+
+        now: datetime = datetime.now()
+        now_iso: str = now.isoformat(timespec="milliseconds")
+
+        if log_id:
+            self._fws_database_access_work_log_obj.update_work_log(
+                {
+                    "log_id": log_id,
+                    "action_tag": trimmed_tag,
+                    "action_date": normalized_date,
+                    "action_time": normalized_time,
+                    "memo": memo_text,
+                    "updated_at": now_iso,
+                }
+            )
+            return (log_id, False)
+
+        new_log_id: str = (
+            f"L{now:%Y%m%d%H%M%S}{now.microsecond // 1000:03d}_{uuid.uuid4().hex[:4]}"
+        )
+        self._fws_database_access_work_log_obj.insert_work_log(
+            {
+                "log_id": new_log_id,
+                "action_tag": trimmed_tag,
+                "action_date": normalized_date,
+                "action_time": normalized_time,
+                "memo": memo_text,
+                "created_at": now_iso,
+                "updated_at": now_iso,
+            }
+        )
+        return (new_log_id, True)
+
+    def delete_work_log(self, log_id: str) -> None:
+        """
+        Summary:
+            指定した行動記録を論理削除します。
+        Description:
+            現在日時を更新日時として DAO の論理削除処理へ委譲します。
+        Args:
+            log_id: str - 削除対象の行動記録ID。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_business_work_log_obj.delete_work_log("L20261230093000123_ab12")
+            # -> None（対象レコードを論理削除）
+        """
+        now_iso: str = datetime.now().isoformat(timespec="milliseconds")
+        self._fws_database_access_work_log_obj.logical_delete_work_log(log_id, now_iso)
+
+    def get_current_date_str(self) -> str:
+        """
+        Summary:
+            現在日付を YYYY-MM-DD 形式の文字列で取得します。
+        Description:
+            フォームおよび検索条件の「今日」ボタン入力用に当日日付文字列を返却します。
+        Args:
+            なし
+        Returns:
+            str - 現在日付文字列（YYYY-MM-DD）。
+        Example:
+            today = fws_business_work_log_obj.get_current_date_str()
+            # -> '2026-12-30'
+        """
+        return datetime.now().strftime(fws_const_work_log.DATE_FORMAT)
+
+    def get_current_time_str(self) -> str:
+        """
+        Summary:
+            現在時刻を HH:MM 形式の文字列で取得します。
+        Description:
+            フォームの初期値設定および「今」ボタン入力用に現在時刻文字列を返却します。
+        Args:
+            なし
+        Returns:
+            str - 現在時刻文字列（HH:MM）。
+        Example:
+            now_time = fws_business_work_log_obj.get_current_time_str()
+            # -> '09:30'
+        """
+        return datetime.now().strftime(fws_const_work_log.TIME_FORMAT)
+    #endregion
+
+    #region Private Methods
+    def _validate_date(self, date_text: str, error_message_id: str) -> str:
+        """
+        Summary:
+            日付文字列が YYYY-MM-DD 形式の実在日付であることを検証します。
+        Description:
+            文字列長10文字の YYYY-MM-DD 厳密形式かつカレンダー上実在する日付かを判定し、
+            不正な場合は共通マスタの警告メッセージ付き ValueError を送出します。
+        Args:
+            date_text: str - 検証対象の日付文字列（前後トリム済み）。
+            error_message_id: str - 不正時に使用する共通マスタメッセージID。
+        Returns:
+            str - 検証済みの YYYY-MM-DD 文字列。
+        Raises:
+            ValueError: YYYY-MM-DD 形式でない、または実在しない日付の場合。
+        """
+        try:
+            parsed: datetime = datetime.strptime(date_text, fws_const_work_log.DATE_FORMAT)
+        except ValueError as err:
+            raise ValueError(fws_const_work_log.get_message(error_message_id)) from err
+        formatted: str = parsed.strftime(fws_const_work_log.DATE_FORMAT)
+        # "2026-1-5" のような0埋め不足を弾き、DB の文字列範囲比較の整合性を保つ
+        if date_text != formatted:
+            raise ValueError(fws_const_work_log.get_message(error_message_id))
+        return formatted
+
+    def _validate_time(self, time_text: str, error_message_id: str) -> str:
+        """
+        Summary:
+            時間文字列が HH:MM 形式の実在時刻であることを検証します。
+        Description:
+            文字列長5文字の HH:MM 厳密形式（00:00〜23:59）かを判定し、
+            不正な場合は共通マスタの警告メッセージ付き ValueError を送出します。
+        Args:
+            time_text: str - 検証対象の時間文字列（前後トリム済み）。
+            error_message_id: str - 不正時に使用する共通マスタメッセージID。
+        Returns:
+            str - 検証済みの HH:MM 文字列。
+        Raises:
+            ValueError: HH:MM 形式でない、または実在しない時刻の場合。
+        """
+        try:
+            parsed: datetime = datetime.strptime(time_text, fws_const_work_log.TIME_FORMAT)
+        except ValueError as err:
+            raise ValueError(fws_const_work_log.get_message(error_message_id)) from err
+        formatted: str = parsed.strftime(fws_const_work_log.TIME_FORMAT)
+        # "9:5" のような0埋め不足を弾き、DB の文字列ソート順の整合性を保つ
+        if time_text != formatted:
+            raise ValueError(fws_const_work_log.get_message(error_message_id))
+        return formatted
+    #endregion
+#endregion
+<<<FWS_FILE_END path="businesses/business/fws_business_work_log.py" >>>
+<<<FWS_FILE_BEGIN path="businesses/business/fws_business_work_log_glossary.py" sha256="7a2e7f551c5fc45d1d414a155802a54e657e96b3f145a3b889cc18613df435d9" eof_nl="1" >>>
+"""
+Summary:
+    行動記録ツールの用語集機能業務ロジックモジュール。
+Description:
+    用語レコードの入力検証、ID 採番、登録・更新・論理削除、
+    半角／全角スペース区切りキーワードの分割によるAND検索、
+    および業務・タイミング候補一覧の取得を担当します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+#region imports
+from datetime import datetime
+from pathlib import Path
+import uuid
+
+from fws_apps.tkinter.fws_work_log.businesses.database_access import (
+    fws_database_access_work_log_glossary,
+)
+from fws_apps.tkinter.fws_work_log.constant import fws_const_work_log
+from fws_apps.tkinter.fws_work_log.constant import fws_types_work_log
+#endregion
+
+
+#region classes
+class FwsBusinessWorkLogGlossary:
+    """
+    Summary:
+        用語集管理の業務ロジックを提供するクラス。
+    Description:
+        下位層の FwsDatabaseAccessWorkLogGlossary を内部で生成し、
+        業務・タイミング・スペース区切りANDキーワードによる検索、単件取得、
+        新規・更新保存、論理削除、および入力候補一覧取得を提供します。
+    Example:
+        fws_business_work_log_glossary_obj = FwsBusinessWorkLogGlossary(Path("db/fws_work_log.db"))
+        # -> <FwsBusinessWorkLogGlossary object>
+    """
+
+    #region Constructor
+    def __init__(self, db_path: Path) -> None:
+        """
+        Summary:
+            用語集業務ロジックを初期化し、内部 DAO を生成します。
+        Description:
+            指定された DB パスで FwsDatabaseAccessWorkLogGlossary インスタンスを生成して保持します。
+        Args:
+            db_path: Path - 自アプリ SQLite データベースファイルパス。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_business_work_log_glossary_obj = FwsBusinessWorkLogGlossary(Path("db/fws_work_log.db"))
+            # -> <FwsBusinessWorkLogGlossary object>
+        """
+        self._fws_database_access_work_log_glossary_obj: (
+            fws_database_access_work_log_glossary.FwsDatabaseAccessWorkLogGlossary
+        ) = fws_database_access_work_log_glossary.FwsDatabaseAccessWorkLogGlossary(db_path)
+        """fws_database_access_work_log_glossary.FwsDatabaseAccessWorkLogGlossary - glossary_entries テーブル DAO"""
+    #endregion
+
+    #region Public Methods
+    def search_glossary_entries(
+        self,
+        criteria: fws_types_work_log.FwsGlossarySearchCriteria,
+    ) -> list[fws_types_work_log.FwsGlossaryRecord]:
+        """
+        Summary:
+            業務・タイミングおよびスペース区切りANDキーワードで用語一覧を検索します。
+        Description:
+            キーワード文字列に含まれる全角スペース・半角スペースを区切り文字として分解し、
+            重複を除去したトークン列を DAO の AND 検索クエリへ渡します。
+        Args:
+            criteria: fws_types_work_log.FwsGlossarySearchCriteria - 業務・タイミング・キーワードの検索条件辞書。
+        Returns:
+            list[fws_types_work_log.FwsGlossaryRecord] - 条件に一致する未削除の用語一覧。
+        Example:
+            rows = fws_business_work_log_glossary_obj.search_glossary_entries(
+                {"work_category": "障害対応", "timing": "", "keyword": "疎通　ping"}
+            )
+            # -> [{'entry_id': 'G...', 'term': '疎通確認', ...}]
+        """
+        trimmed_category: str = criteria["work_category"].strip()
+        trimmed_timing: str = criteria["timing"].strip()
+        keywords: list[str] = self._split_and_keywords(criteria["keyword"])
+        return self._fws_database_access_work_log_glossary_obj.select_glossary_entries(
+            work_category=trimmed_category,
+            timing=trimmed_timing,
+            keywords=keywords,
+        )
+
+    def get_glossary_entry(
+        self,
+        entry_id: str,
+    ) -> fws_types_work_log.FwsGlossaryRecord:
+        """
+        Summary:
+            指定された用語IDの詳細レコードを取得します。
+        Description:
+            DAO へ委譲して未削除の用語レコード1件を返却します。
+        Args:
+            entry_id: str - 取得対象の用語レコードID。
+        Returns:
+            fws_types_work_log.FwsGlossaryRecord - 取得した用語レコード辞書。
+        Raises:
+            ValueError: 対象の未削除用語レコードが存在しない場合。
+        Example:
+            row = fws_business_work_log_glossary_obj.get_glossary_entry("G20261230100000123_ab12")
+            # -> {'entry_id': 'G20261230100000123_ab12', 'term': '疎通確認', ...}
+        """
+        return self._fws_database_access_work_log_glossary_obj.select_glossary_entry_by_id(
+            entry_id
+        )
+
+    def get_work_category_candidates(self) -> list[str]:
+        """
+        Summary:
+            登録済みの業務候補一覧を取得します。
+        Args:
+            なし
+        Returns:
+            list[str] - 重複排除済みの業務名一覧（昇順）。
+        Example:
+            categories = fws_business_work_log_glossary_obj.get_work_category_candidates()
+            # -> ['保守手配', '障害対応']
+        """
+        return self._fws_database_access_work_log_glossary_obj.select_distinct_work_categories()
+
+    def get_timing_candidates(self) -> list[str]:
+        """
+        Summary:
+            登録済みのタイミング候補一覧を取得します。
+        Args:
+            なし
+        Returns:
+            list[str] - 重複排除済みのタイミング名一覧（昇順）。
+        Example:
+            timings = fws_business_work_log_glossary_obj.get_timing_candidates()
+            # -> ['一次切り分け', '完了報告']
+        """
+        return self._fws_database_access_work_log_glossary_obj.select_distinct_timings()
+
+    def save_glossary_entry(
+        self,
+        entry_id: str,
+        form_input: fws_types_work_log.FwsGlossaryFormInput,
+    ) -> tuple[str, bool]:
+        """
+        Summary:
+            用語レコードを検証して新規登録または上書き更新し、(用語ID, 新規フラグ) を返却します。
+        Description:
+            用語・よく使う言葉の必須チェックを行い、entry_id が空文字の場合は新規採番して INSERT、
+            非空の場合は既存レコードを UPDATE します。
+        Args:
+            entry_id: str - 更新対象の用語ID（新規登録時は空文字）。
+            form_input: fws_types_work_log.FwsGlossaryFormInput - フォームから取得した入力値辞書。
+        Returns:
+            tuple[str, bool] - (保存された用語ID, 新規登録の場合は True / 更新の場合は False)。
+        Raises:
+            ValueError: 用語・よく使う言葉が未入力の場合。
+        Example:
+            saved_id, is_new = fws_business_work_log_glossary_obj.save_glossary_entry(
+                "",
+                {"work_category": "障害対応", "timing": "一次切り分け", "term": "疎通確認", "description": "ping確認"},
+            )
+            # -> ('G20261230100000123_ab12', True)
+        """
+        trimmed_term: str = form_input["term"].strip()
+        if not trimmed_term:
+            raise ValueError(
+                fws_const_work_log.get_message(
+                    fws_const_work_log.MSG_WARN_GLOSSARY_TERM_REQUIRED
+                )
+            )
+
+        trimmed_category: str = form_input["work_category"].strip()
+        trimmed_timing: str = form_input["timing"].strip()
+        description_text: str = form_input["description"].rstrip("\r\n")
+
+        now: datetime = datetime.now()
+        now_iso: str = now.isoformat(timespec="milliseconds")
+
+        if entry_id:
+            self._fws_database_access_work_log_glossary_obj.update_glossary_entry(
+                {
+                    "entry_id": entry_id,
+                    "work_category": trimmed_category,
+                    "timing": trimmed_timing,
+                    "term": trimmed_term,
+                    "description": description_text,
+                    "updated_at": now_iso,
+                }
+            )
+            return (entry_id, False)
+
+        new_entry_id: str = (
+            f"G{now:%Y%m%d%H%M%S}{now.microsecond // 1000:03d}_{uuid.uuid4().hex[:4]}"
+        )
+        self._fws_database_access_work_log_glossary_obj.insert_glossary_entry(
+            {
+                "entry_id": new_entry_id,
+                "work_category": trimmed_category,
+                "timing": trimmed_timing,
+                "term": trimmed_term,
+                "description": description_text,
+                "created_at": now_iso,
+                "updated_at": now_iso,
+            }
+        )
+        return (new_entry_id, True)
+
+    def delete_glossary_entry(self, entry_id: str) -> None:
+        """
+        Summary:
+            指定した用語レコードを論理削除します。
+        Description:
+            現在日時を更新日時として DAO の論理削除処理へ委譲します。
+        Args:
+            entry_id: str - 削除対象の用語レコードID。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_business_work_log_glossary_obj.delete_glossary_entry("G20261230100000123_ab12")
+            # -> None（対象レコードを論理削除）
+        """
+        now_iso: str = datetime.now().isoformat(timespec="milliseconds")
+        self._fws_database_access_work_log_glossary_obj.logical_delete_glossary_entry(
+            entry_id,
+            now_iso,
+        )
+    #endregion
+
+    #region Private Methods
+    def _split_and_keywords(self, raw_keyword: str) -> list[str]:
+        """
+        Summary:
+            半角・全角スペース区切りのキーワード文字列を重複排除したトークン一覧へ分解します。
+        Args:
+            raw_keyword: str - 検索欄へ入力された生キーワード文字列。
+        Returns:
+            list[str] - 空文字を除き順序を保って重複排除したキーワード一覧。
+        """
+        # 日本語IME環境で入力されやすい全角スペースも半角スペースと同様にAND区切りとして扱う
+        normalized: str = raw_keyword.replace("\u3000", " ")
+        tokens: list[str] = []
+        seen_lower: set[str] = set()
+        for token in normalized.split():
+            lower_token: str = token.lower()
+            if lower_token not in seen_lower:
+                seen_lower.add(lower_token)
+                tokens.append(token)
+        return tokens
+    #endregion
+#endregion
+<<<FWS_FILE_END path="businesses/business/fws_business_work_log_glossary.py" >>>
+<<<FWS_FILE_BEGIN path="businesses/database_access/fws_database_access_work_log.py" sha256="a50a21c0bfad85b3b72609cca49d4ba9b76087548e51bfe42c02319f31aad07c" eof_nl="1" >>>
+"""
+Summary:
+    行動記録ツールの work_logs テーブルデータアクセスモジュール。
+Description:
+    work_logs テーブルに対する条件検索・単件取得・使用済み行動タグ一覧取得・
+    新規登録・更新・論理削除の SQL 発行のみを担当します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+#region imports
+from pathlib import Path
+from typing import Any
+
+from fws_lib.general import fws_sqlite
+
+from fws_apps.tkinter.fws_work_log.constant import fws_types_work_log
+#endregion
+
+
+#region classes
+class FwsDatabaseAccessWorkLog:
+    """
+    Summary:
+        work_logs テーブル専用のデータベースアクセスクラス。
+    Description:
+        SQLite 接続と純粋な SQL 実行のみを担当し、業務ロジックや UI 処理は保持しません。
+    Example:
+        fws_database_access_work_log_obj = FwsDatabaseAccessWorkLog(Path("db/fws_work_log.db"))
+        # -> <FwsDatabaseAccessWorkLog object>
+    """
+
+    #region Constructor
+    def __init__(self, db_path: Path) -> None:
+        """
+        Summary:
+            接続先のデータベースパスを保持して初期化します。
+        Description:
+            各クエリ実行時に with FwsSqlite(self._db_path) で接続を開くためのパスを格納します。
+        Args:
+            db_path: Path - 接続対象の自アプリ SQLite データベースファイルパス。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_database_access_work_log_obj = FwsDatabaseAccessWorkLog(Path("db/fws_work_log.db"))
+            # -> <FwsDatabaseAccessWorkLog object>
+        """
+        self._db_path: Path = db_path
+        """Path - 接続対象の自アプリ SQLite データベースファイルパス"""
+    #endregion
+
+    #region Public Methods
+    def select_work_logs(
+        self,
+        action_tag: str,
+        date_from: str,
+        date_to: str,
+    ) -> list[fws_types_work_log.FwsWorkLogRecord]:
+        """
+        Summary:
+            行動タグおよび日付期間条件に一致する未削除の行動記録一覧を取得します。
+        Description:
+            行動タグは LIKE のワイルドカード文字（%, _）誤一致を防ぐため INSTR + LOWER で
+            リテラル部分一致判定を行い、日付・時間・ID の降順で返却します。
+            各条件が空文字の場合は該当条件を無視します。
+        Args:
+            action_tag: str - 前後トリム済みの行動タグ絞り込み文字列（空文字時は条件なし）。
+            date_from: str - 検索開始日（YYYY-MM-DD、空文字時は下限なし）。
+            date_to: str - 検索終了日（YYYY-MM-DD、空文字時は上限なし）。
+        Returns:
+            list[fws_types_work_log.FwsWorkLogRecord] - 条件に一致する未削除の行動記録一覧。
+        Example:
+            rows = fws_database_access_work_log_obj.select_work_logs("調査", "2026-12-01", "2026-12-31")
+            # -> [{'log_id': 'L...', 'action_tag': '調査', ...}]
+        """
+        # LIKE の % / _ ワイルドカード誤爆を避けるため INSTR + LOWER でリテラル部分一致判定を行う
+        sql_text: str = (
+            "SELECT "
+            "    log_id, "
+            "    action_tag, "
+            "    action_date, "
+            "    action_time, "
+            "    memo, "
+            "    created_at, "
+            "    updated_at "
+            "FROM work_logs "
+            "WHERE is_deleted = 0 "
+            "  AND (? = '' OR INSTR(LOWER(action_tag), LOWER(?)) > 0) "
+            "  AND (? = '' OR action_date >= ?) "
+            "  AND (? = '' OR action_date <= ?) "
+            "ORDER BY action_date DESC, action_time DESC, log_id DESC;"
+        )
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            rows: list[Any] = fws_sqlite_obj.execute_fetch_all(
+                sql_text,
+                (action_tag, action_tag, date_from, date_from, date_to, date_to),
+            )
+        return [
+            {
+                "log_id": str(row["log_id"]),
+                "action_tag": str(row["action_tag"]),
+                "action_date": str(row["action_date"]),
+                "action_time": str(row["action_time"]),
+                "memo": str(row["memo"]),
+                "created_at": str(row["created_at"]),
+                "updated_at": str(row["updated_at"]),
+            }
+            for row in rows
+        ]
+
+    def select_work_log_by_id(self, log_id: str) -> fws_types_work_log.FwsWorkLogRecord:
+        """
+        Summary:
+            指定された行動記録IDの未削除レコードを1件取得します。
+        Description:
+            work_logs から該当レコードを取得して FwsWorkLogRecord として返却します。
+            該当する未削除レコードが存在しない場合は ValueError を送出します。
+        Args:
+            log_id: str - 取得対象の行動記録ID。
+        Returns:
+            fws_types_work_log.FwsWorkLogRecord - 取得した行動記録レコード辞書。
+        Raises:
+            ValueError: 対象の未削除行動記録が存在しない場合。
+        Example:
+            row = fws_database_access_work_log_obj.select_work_log_by_id("L20261230093000123_ab12")
+            # -> {'log_id': 'L20261230093000123_ab12', 'action_tag': '調査', ...}
+        """
+        sql_text: str = (
+            "SELECT "
+            "    log_id, "
+            "    action_tag, "
+            "    action_date, "
+            "    action_time, "
+            "    memo, "
+            "    created_at, "
+            "    updated_at "
+            "FROM work_logs "
+            "WHERE log_id = ? AND is_deleted = 0;"
+        )
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            row: Any = fws_sqlite_obj.execute_fetch_one(sql_text, (log_id,))
+        if row is None:
+            raise ValueError(f"行動記録が見つかりません: {log_id}")
+        return {
+            "log_id": str(row["log_id"]),
+            "action_tag": str(row["action_tag"]),
+            "action_date": str(row["action_date"]),
+            "action_time": str(row["action_time"]),
+            "memo": str(row["memo"]),
+            "created_at": str(row["created_at"]),
+            "updated_at": str(row["updated_at"]),
+        }
+
+    def select_distinct_action_tags(self) -> list[str]:
+        """
+        Summary:
+            未削除レコードに登録されている行動タグの重複排除一覧を取得します。
+        Description:
+            コンボボックスの入力補完・検索候補生成用に、使用中の行動タグを昇順で返却します。
+        Args:
+            なし
+        Returns:
+            list[str] - 重複排除された行動タグ一覧（昇順）。
+        Example:
+            tags = fws_database_access_work_log_obj.select_distinct_action_tags()
+            # -> ['実装', '調査']
+        """
+        sql_text: str = (
+            "SELECT DISTINCT action_tag "
+            "FROM work_logs "
+            "WHERE is_deleted = 0 "
+            "ORDER BY action_tag ASC;"
+        )
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            rows: list[Any] = fws_sqlite_obj.execute_fetch_all(sql_text)
+        return [str(row["action_tag"]) for row in rows if str(row["action_tag"]).strip()]
+
+    def insert_work_log(self, record: fws_types_work_log.FwsWorkLogInsertRecord) -> None:
+        """
+        Summary:
+            行動記録レコードを work_logs テーブルへ新規登録します。
+        Description:
+            渡された登録用レコード辞書の内容をそのまま INSERT します。
+        Args:
+            record: fws_types_work_log.FwsWorkLogInsertRecord - 登録対象の行動記録レコード辞書。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_database_access_work_log_obj.insert_work_log(insert_record)
+            # -> None（1件登録）
+        """
+        sql_text: str = (
+            "INSERT INTO work_logs ("
+            "    log_id, "
+            "    action_tag, "
+            "    action_date, "
+            "    action_time, "
+            "    memo, "
+            "    created_at, "
+            "    updated_at"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?);"
+        )
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            fws_sqlite_obj.execute_non_query(
+                sql_text,
+                (
+                    record["log_id"],
+                    record["action_tag"],
+                    record["action_date"],
+                    record["action_time"],
+                    record["memo"],
+                    record["created_at"],
+                    record["updated_at"],
+                ),
+            )
+
+    def update_work_log(self, record: fws_types_work_log.FwsWorkLogUpdateRecord) -> None:
+        """
+        Summary:
+            既存の未削除行動記録レコードを上書き更新します。
+        Description:
+            log_id が一致する未削除レコードの行動タグ・日付・時間・メモ・更新日時を更新します。
+        Args:
+            record: fws_types_work_log.FwsWorkLogUpdateRecord - 更新対象の行動記録レコード辞書。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_database_access_work_log_obj.update_work_log(update_record)
+            # -> None（対象1件を上書き更新）
+        """
+        sql_text: str = (
+            "UPDATE work_logs "
+            "SET action_tag = ?, action_date = ?, action_time = ?, memo = ?, updated_at = ? "
+            "WHERE log_id = ? AND is_deleted = 0;"
+        )
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            fws_sqlite_obj.execute_non_query(
+                sql_text,
+                (
+                    record["action_tag"],
+                    record["action_date"],
+                    record["action_time"],
+                    record["memo"],
+                    record["updated_at"],
+                    record["log_id"],
+                ),
+            )
+
+    def logical_delete_work_log(self, log_id: str, updated_at: str) -> None:
+        """
+        Summary:
+            指定した行動記録レコードを論理削除します。
+        Description:
+            log_id が一致する未削除レコードの is_deleted を 1 に更新します。
+        Args:
+            log_id: str - 削除対象の行動記録ID。
+            updated_at: str - 更新日時（ISO 8601 形式）。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_database_access_work_log_obj.logical_delete_work_log("L20261230093000123_ab12", "2026-12-30T10:00:00.000")
+            # -> None（対象1件を論理削除）
+        """
+        sql_text: str = (
+            "UPDATE work_logs "
+            "SET is_deleted = 1, updated_at = ? "
+            "WHERE log_id = ? AND is_deleted = 0;"
+        )
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            fws_sqlite_obj.execute_non_query(
+                sql_text,
+                (updated_at, log_id),
+            )
+    #endregion
+#endregion
+<<<FWS_FILE_END path="businesses/database_access/fws_database_access_work_log.py" >>>
+<<<FWS_FILE_BEGIN path="businesses/database_access/fws_database_access_work_log_glossary.py" sha256="353ff944c66e9e01f8cd9bb857ba224f720243921abc7a371516a8c601f0decc" eof_nl="1" >>>
+"""
+Summary:
+    行動記録ツールの glossary_entries テーブルデータアクセスモジュール。
+Description:
+    glossary_entries テーブルに対する業務・タイミング・スペース区切りANDキーワード検索、
+    単件取得、業務／タイミング候補一覧取得、新規登録、更新、論理削除の SQL 発行のみを担当します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+#region imports
+from pathlib import Path
+from typing import Any
+
+from fws_lib.general import fws_sqlite
+
+from fws_apps.tkinter.fws_work_log.constant import fws_types_work_log
+#endregion
+
+
+#region classes
+class FwsDatabaseAccessWorkLogGlossary:
+    """
+    Summary:
+        glossary_entries テーブル専用のデータベースアクセスクラス。
+    Description:
+        SQLite 接続と純粋な SQL 実行のみを担当し、業務ロジックや UI 処理は保持しません。
+    Example:
+        fws_database_access_work_log_glossary_obj = FwsDatabaseAccessWorkLogGlossary(
+            Path("db/fws_work_log.db")
+        )
+        # -> <FwsDatabaseAccessWorkLogGlossary object>
+    """
+
+    #region Constructor
+    def __init__(self, db_path: Path) -> None:
+        """
+        Summary:
+            接続先のデータベースパスを保持して初期化します。
+        Description:
+            各クエリ実行時に with FwsSqlite(self._db_path) で接続を開くためのパスを格納します。
+        Args:
+            db_path: Path - 接続対象の自アプリ SQLite データベースファイルパス。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_database_access_work_log_glossary_obj = FwsDatabaseAccessWorkLogGlossary(
+                Path("db/fws_work_log.db")
+            )
+            # -> <FwsDatabaseAccessWorkLogGlossary object>
+        """
+        self._db_path: Path = db_path
+        """Path - 接続対象の自アプリ SQLite データベースファイルパス"""
+    #endregion
+
+    #region Public Methods
+    def select_glossary_entries(
+        self,
+        work_category: str,
+        timing: str,
+        keywords: list[str],
+    ) -> list[fws_types_work_log.FwsGlossaryRecord]:
+        """
+        Summary:
+            業務・タイミングおよび複数キーワード（AND条件）に一致する未削除の用語一覧を取得します。
+        Description:
+            LIKE のワイルドカード文字（%, _）誤一致を防ぐため INSTR + LOWER を使用し、
+            業務・タイミングの絞り込みに加えて、各キーワードが業務・タイミング・用語・説明のいずれかに
+            すべて一致するレコードを業務・タイミング・用語昇順で返却します。
+        Args:
+            work_category: str - 前後トリム済みの業務絞り込み文字列（空文字時は条件なし）。
+            timing: str - 前後トリム済みのタイミング絞り込み文字列（空文字時は条件なし）。
+            keywords: list[str] - AND検索対象のキーワード一覧（空リスト時はキーワード絞り込みなし）。
+        Returns:
+            list[fws_types_work_log.FwsGlossaryRecord] - 条件に一致する未削除の用語レコード一覧。
+        Example:
+            rows = fws_database_access_work_log_glossary_obj.select_glossary_entries(
+                "障害対応", "一次切り分け", ["疎通", "ping"]
+            )
+            # -> [{'entry_id': 'G...', 'term': '疎通確認', ...}]
+        """
+        where_clauses: list[str] = [
+            "is_deleted = 0",
+            "(? = '' OR INSTR(LOWER(work_category), LOWER(?)) > 0)",
+            "(? = '' OR INSTR(LOWER(timing), LOWER(?)) > 0)",
+        ]
+        params: list[str] = [work_category, work_category, timing, timing]
+
+        # 各キーワードが4項目のいずれかに含まれる条件を AND で連結し、横断的なAND検索を実現する
+        for keyword in keywords:
+            where_clauses.append(
+                "("
+                "INSTR(LOWER(work_category), LOWER(?)) > 0 "
+                "OR INSTR(LOWER(timing), LOWER(?)) > 0 "
+                "OR INSTR(LOWER(term), LOWER(?)) > 0 "
+                "OR INSTR(LOWER(description), LOWER(?)) > 0"
+                ")"
+            )
+            params.extend((keyword, keyword, keyword, keyword))
+
+        sql_text: str = (
+            "SELECT "
+            "    entry_id, "
+            "    work_category, "
+            "    timing, "
+            "    term, "
+            "    description, "
+            "    created_at, "
+            "    updated_at "
+            "FROM glossary_entries "
+            f"WHERE {' AND '.join(where_clauses)} "
+            "ORDER BY work_category ASC, timing ASC, term ASC, entry_id ASC;"
+        )
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            rows: list[Any] = fws_sqlite_obj.execute_fetch_all(sql_text, params)
+        return [
+            {
+                "entry_id": str(row["entry_id"]),
+                "work_category": str(row["work_category"]),
+                "timing": str(row["timing"]),
+                "term": str(row["term"]),
+                "description": str(row["description"]),
+                "created_at": str(row["created_at"]),
+                "updated_at": str(row["updated_at"]),
+            }
+            for row in rows
+        ]
+
+    def select_glossary_entry_by_id(
+        self,
+        entry_id: str,
+    ) -> fws_types_work_log.FwsGlossaryRecord:
+        """
+        Summary:
+            指定された用語IDの未削除レコードを1件取得します。
+        Description:
+            glossary_entries から該当レコードを取得して FwsGlossaryRecord として返却します。
+            該当する未削除レコードが存在しない場合は ValueError を送出します。
+        Args:
+            entry_id: str - 取得対象の用語レコードID。
+        Returns:
+            fws_types_work_log.FwsGlossaryRecord - 取得した用語レコード辞書。
+        Raises:
+            ValueError: 対象の未削除用語レコードが存在しない場合。
+        Example:
+            row = fws_database_access_work_log_glossary_obj.select_glossary_entry_by_id("G20261230100000123_ab12")
+            # -> {'entry_id': 'G20261230100000123_ab12', 'term': '疎通確認', ...}
+        """
+        sql_text: str = (
+            "SELECT "
+            "    entry_id, "
+            "    work_category, "
+            "    timing, "
+            "    term, "
+            "    description, "
+            "    created_at, "
+            "    updated_at "
+            "FROM glossary_entries "
+            "WHERE entry_id = ? AND is_deleted = 0;"
+        )
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            row: Any = fws_sqlite_obj.execute_fetch_one(sql_text, (entry_id,))
+        if row is None:
+            raise ValueError(f"用語が見つかりません: {entry_id}")
+        return {
+            "entry_id": str(row["entry_id"]),
+            "work_category": str(row["work_category"]),
+            "timing": str(row["timing"]),
+            "term": str(row["term"]),
+            "description": str(row["description"]),
+            "created_at": str(row["created_at"]),
+            "updated_at": str(row["updated_at"]),
+        }
+
+    def select_distinct_work_categories(self) -> list[str]:
+        """
+        Summary:
+            未削除レコードに登録されている業務の重複排除一覧を取得します。
+        Description:
+            空文字を除いた業務名一覧を昇順で返却します。
+        Args:
+            なし
+        Returns:
+            list[str] - 重複排除された業務一覧（昇順）。
+        Example:
+            categories = fws_database_access_work_log_glossary_obj.select_distinct_work_categories()
+            # -> ['保守手配', '障害対応']
+        """
+        sql_text: str = (
+            "SELECT DISTINCT work_category "
+            "FROM glossary_entries "
+            "WHERE is_deleted = 0 AND work_category <> '' "
+            "ORDER BY work_category ASC;"
+        )
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            rows: list[Any] = fws_sqlite_obj.execute_fetch_all(sql_text)
+        return [str(row["work_category"]) for row in rows if str(row["work_category"]).strip()]
+
+    def select_distinct_timings(self) -> list[str]:
+        """
+        Summary:
+            未削除レコードに登録されているタイミングの重複排除一覧を取得します。
+        Description:
+            空文字を除いたタイミング名一覧を昇順で返却します。
+        Args:
+            なし
+        Returns:
+            list[str] - 重複排除されたタイミング一覧（昇順）。
+        Example:
+            timings = fws_database_access_work_log_glossary_obj.select_distinct_timings()
+            # -> ['一次切り分け', '完了報告']
+        """
+        sql_text: str = (
+            "SELECT DISTINCT timing "
+            "FROM glossary_entries "
+            "WHERE is_deleted = 0 AND timing <> '' "
+            "ORDER BY timing ASC;"
+        )
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            rows: list[Any] = fws_sqlite_obj.execute_fetch_all(sql_text)
+        return [str(row["timing"]) for row in rows if str(row["timing"]).strip()]
+
+    def insert_glossary_entry(
+        self,
+        record: fws_types_work_log.FwsGlossaryInsertRecord,
+    ) -> None:
+        """
+        Summary:
+            用語レコードを glossary_entries テーブルへ新規登録します。
+        Description:
+            渡された登録用レコード辞書の内容をそのまま INSERT します。
+        Args:
+            record: fws_types_work_log.FwsGlossaryInsertRecord - 登録対象の用語レコード辞書。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_database_access_work_log_glossary_obj.insert_glossary_entry(insert_record)
+            # -> None（1件登録）
+        """
+        sql_text: str = (
+            "INSERT INTO glossary_entries ("
+            "    entry_id, "
+            "    work_category, "
+            "    timing, "
+            "    term, "
+            "    description, "
+            "    created_at, "
+            "    updated_at"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?);"
+        )
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            fws_sqlite_obj.execute_non_query(
+                sql_text,
+                (
+                    record["entry_id"],
+                    record["work_category"],
+                    record["timing"],
+                    record["term"],
+                    record["description"],
+                    record["created_at"],
+                    record["updated_at"],
+                ),
+            )
+
+    def update_glossary_entry(
+        self,
+        record: fws_types_work_log.FwsGlossaryUpdateRecord,
+    ) -> None:
+        """
+        Summary:
+            既存の未削除用語レコードを上書き更新します。
+        Description:
+            entry_id が一致する未削除レコードの業務・タイミング・用語・説明・更新日時を更新します。
+        Args:
+            record: fws_types_work_log.FwsGlossaryUpdateRecord - 更新対象の用語レコード辞書。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_database_access_work_log_glossary_obj.update_glossary_entry(update_record)
+            # -> None（対象1件を上書き更新）
+        """
+        sql_text: str = (
+            "UPDATE glossary_entries "
+            "SET work_category = ?, timing = ?, term = ?, description = ?, updated_at = ? "
+            "WHERE entry_id = ? AND is_deleted = 0;"
+        )
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            fws_sqlite_obj.execute_non_query(
+                sql_text,
+                (
+                    record["work_category"],
+                    record["timing"],
+                    record["term"],
+                    record["description"],
+                    record["updated_at"],
+                    record["entry_id"],
+                ),
+            )
+
+    def logical_delete_glossary_entry(self, entry_id: str, updated_at: str) -> None:
+        """
+        Summary:
+            指定した用語レコードを論理削除します。
+        Description:
+            entry_id が一致する未削除レコードの is_deleted を 1 に更新します。
+        Args:
+            entry_id: str - 削除対象の用語レコードID。
+            updated_at: str - 更新日時（ISO 8601 形式）。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_database_access_work_log_glossary_obj.logical_delete_glossary_entry(
+                "G20261230100000123_ab12", "2026-12-30T10:10:00.000"
+            )
+            # -> None（対象1件を論理削除）
+        """
+        sql_text: str = (
+            "UPDATE glossary_entries "
+            "SET is_deleted = 1, updated_at = ? "
+            "WHERE entry_id = ? AND is_deleted = 0;"
+        )
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            fws_sqlite_obj.execute_non_query(
+                sql_text,
+                (updated_at, entry_id),
+            )
+    #endregion
+#endregion
+<<<FWS_FILE_END path="businesses/database_access/fws_database_access_work_log_glossary.py" >>>
+<<<FWS_FILE_BEGIN path="constant/fws_const_work_log.py" sha256="91acb5a319541b84a05836de916beac5a8aeafa744ba10e2e0799eb4af10ca0a" eof_nl="1" >>>
+"""
+Summary:
+    行動記録ツールの定数および初期化処理モジュール。
+Description:
+    アプリケーションバージョン、ツールID、画面タイトル、セッションJSON識別定数、
+    共通マスタ識別定数、メッセージID定数、および共通マスタDBから読み込む実行時定数の定義と、
+    共通マスタDB・自アプリDB・パス情報・ロガー・Tkinter例外ハンドラの初期化関数を提供します。
+Attachment:
+    なし
+Version:
+    1.1.0.0
+"""
+#region imports
+from pathlib import Path
+from typing import Any
+
+from fws_lib.constant import fws_const_lib
+from fws_lib.general import fws_app_paths
+from fws_lib.general import fws_common_master
+from fws_lib.general import fws_log
+from fws_lib.gui.utils import fws_gui_util_exception_handler
+#endregion
+
+
+#region constants
+APP_VERSION: str = "1.1.0.0"
+"""str - アプリケーションバージョン"""
+
+APP_TOOL_ID: str = "T0009"
+"""str - 共通マスタDB上の自アプリツールID"""
+
+APP_NAME_ENGLISH: str = "fws_work_log"
+"""str - アプリケーション英語名称"""
+
+WINDOW_TITLE: str = "FWS 行動記録ツール"
+"""str - メインウィンドウおよびダイアログのタイトル文字列"""
+
+DATE_FORMAT: str = "%Y-%m-%d"
+"""str - 日付入力・保存の標準書式（YYYY-MM-DD）"""
+
+TIME_FORMAT: str = "%H:%M"
+"""str - 時間入力・保存の標準書式（HH:MM）"""
+
+SESSION_SECTION_MAIN: str = "main"
+"""str - セッションJSON上のメイン画面セクション名"""
+
+SESSION_KEY_WINDOW_WIDTH: str = "window_width"
+"""str - セッションJSON上のウィンドウ幅キー"""
+
+SESSION_KEY_WINDOW_HEIGHT: str = "window_height"
+"""str - セッションJSON上のウィンドウ高さキー"""
+
+SESSION_KEY_TOPMOST: str = "topmost"
+"""str - セッションJSON上の最前面固定フラグキー"""
+
+SESSION_KEY_ALPHA: str = "alpha"
+"""str - セッションJSON上の透過度キー"""
+
+SESSION_KEY_DARK_MODE: str = "dark_mode"
+"""str - セッションJSON上のダークモードフラグキー"""
+
+SESSION_KEY_FONT_SIZE: str = "font_size"
+"""str - セッションJSON上のフォントサイズキー"""
+
+SESSION_KEY_MAIN_SASH_POSITIONS: str = "main_sash_positions"
+"""str - セッションJSON上のメイン横3分割サッシュ位置キー"""
+
+SESSION_KEY_GLOSSARY_SASH_POSITIONS: str = "glossary_vertical_sash_positions"
+"""str - セッションJSON上の右ペイン用語集上下分割サッシュ位置キー"""
+
+CODE_GROUP_APP_FONT: str = "APP_FONT"
+"""str - アプリ共通フォント設定の固定値グループID"""
+
+CODE_ID_FONT_NAME: str = "FONT_NAME"
+"""str - 標準フォント名の固定値ID"""
+
+CODE_ID_FONT_SIZE: str = "FONT_SIZE"
+"""str - 標準フォントサイズの固定値ID"""
+
+CODE_GROUP_WINDOW_SETTINGS: str = "GC0001"
+"""str - ウィンドウ設定の固定値グループID"""
+
+CODE_ID_DEFAULT_WINDOW_WIDTH: str = "C0001"
+"""str - メインウィンドウ初期幅の固定値ID"""
+
+CODE_ID_DEFAULT_WINDOW_HEIGHT: str = "C0002"
+"""str - メインウィンドウ初期高さの固定値ID"""
+
+CODE_ID_MIN_WINDOW_WIDTH: str = "C0003"
+"""str - メインウィンドウ最小幅の固定値ID"""
+
+CODE_ID_MIN_WINDOW_HEIGHT: str = "C0004"
+"""str - メインウィンドウ最小高さの固定値ID"""
+
+CODE_ID_DEFAULT_MAIN_SASH_RATIO_1: str = "C0005"
+"""str - 横3分割メインペイン第1サッシュ初期比率の固定値ID"""
+
+CODE_ID_DEFAULT_MAIN_SASH_RATIO_2: str = "C0006"
+"""str - 横3分割メインペイン第2サッシュ初期比率の固定値ID"""
+
+CODE_ID_DEFAULT_GLOSSARY_SASH_RATIO: str = "C0007"
+"""str - 右ペイン用語集上下分割初期比率の固定値ID"""
+
+CODE_GROUP_DEFAULT_ACTION_TAGS: str = "GC0002"
+"""str - 既定の行動タグ候補の固定値グループID"""
+
+MSG_INFO_READY: str = "I001"
+"""str - ステータスバー初期待機表示メッセージID"""
+
+MSG_INFO_CREATED: str = "I101"
+"""str - 行動記録新規登録完了通知メッセージID"""
+
+MSG_INFO_UPDATED: str = "I102"
+"""str - 行動記録更新完了通知メッセージID"""
+
+MSG_INFO_DELETED: str = "I103"
+"""str - 行動記録削除完了通知メッセージID"""
+
+MSG_INFO_REFRESHED: str = "I104"
+"""str - 全体リフレッシュ完了通知メッセージID"""
+
+MSG_INFO_SEARCH_COUNT: str = "I105"
+"""str - 検索結果件数通知メッセージID"""
+
+MSG_WARN_TAG_REQUIRED: str = "W101"
+"""str - 保存時の行動タグ未入力警告メッセージID"""
+
+MSG_WARN_DATE_INVALID: str = "W102"
+"""str - 保存時の日付形式不正警告メッセージID"""
+
+MSG_WARN_TIME_INVALID: str = "W103"
+"""str - 保存時の時間形式不正警告メッセージID"""
+
+MSG_WARN_SEARCH_DATE_FROM_INVALID: str = "W104"
+"""str - 検索開始日の日付形式不正警告メッセージID"""
+
+MSG_WARN_SEARCH_DATE_TO_INVALID: str = "W105"
+"""str - 検索終了日の日付形式不正警告メッセージID"""
+
+MSG_WARN_SEARCH_DATE_RANGE_INVALID: str = "W106"
+"""str - 検索日付範囲の逆転警告メッセージID"""
+
+MSG_WARN_NO_DELETE_TARGET: str = "W107"
+"""str - 削除対象未選択警告メッセージID"""
+
+MSG_CONFIRM_DELETE_WORK_LOG: str = "Q101"
+"""str - 行動記録の削除確認メッセージID"""
+
+MSG_INFO_GLOSSARY_CREATED: str = "I201"
+"""str - 用語新規登録完了通知メッセージID"""
+
+MSG_INFO_GLOSSARY_UPDATED: str = "I202"
+"""str - 用語更新完了通知メッセージID"""
+
+MSG_INFO_GLOSSARY_DELETED: str = "I203"
+"""str - 用語削除完了通知メッセージID"""
+
+MSG_INFO_GLOSSARY_SEARCH_COUNT: str = "I204"
+"""str - 用語検索結果件数通知メッセージID"""
+
+MSG_WARN_GLOSSARY_TERM_REQUIRED: str = "W201"
+"""str - 用語保存時の必須未入力警告メッセージID"""
+
+MSG_WARN_GLOSSARY_NO_DELETE_TARGET: str = "W202"
+"""str - 用語削除時の対象未選択警告メッセージID"""
+
+MSG_CONFIRM_DELETE_GLOSSARY: str = "Q201"
+"""str - 用語の削除確認メッセージID"""
+
+FWS_APP_PATHS: fws_app_paths.FwsAppPaths
+"""fws_app_paths.FwsAppPaths - アプリケーション各種パス集約オブジェクト（実行時設定）"""
+
+APP_LOGGER: fws_log.FwsLogger
+"""fws_log.FwsLogger - アプリケーションロガー（実行時設定）"""
+
+APP_FONT_NAME: str
+"""str - 標準フォント名（共通マスタから読込）"""
+
+APP_FONT_SIZE: int
+"""int - 標準フォントサイズ（共通マスタから読込）"""
+
+DEFAULT_WINDOW_WIDTH: int
+"""int - メインウィンドウの初期幅（px）（共通マスタから読込）"""
+
+DEFAULT_WINDOW_HEIGHT: int
+"""int - メインウィンドウの初期高さ（px）（共通マスタから読込）"""
+
+MIN_WINDOW_WIDTH: int
+"""int - メインウィンドウの最小幅（px）（共通マスタから読込）"""
+
+MIN_WINDOW_HEIGHT: int
+"""int - メインウィンドウの最小高さ（px）（共通マスタから読込）"""
+
+DEFAULT_MAIN_SASH_RATIO_1: float
+"""float - 横3分割メインペイン第1サッシュ初期比率（共通マスタから読込）"""
+
+DEFAULT_MAIN_SASH_RATIO_2: float
+"""float - 横3分割メインペイン第2サッシュ初期比率（共通マスタから読込）"""
+
+DEFAULT_GLOSSARY_SASH_RATIO: float
+"""float - 右ペイン用語集上下分割初期比率（共通マスタから読込）"""
+
+DEFAULT_ACTION_TAGS: list[str]
+"""list[str] - 共通マスタから読み込んだ既定の行動タグ候補一覧"""
+#endregion
+
+
+#region Public Functions
+def initialize_application(project_dir: Path, app_dir: Path) -> None:
+    """
+    Summary:
+        共通マスタDBおよび自アプリDBを初期化し、実行時定数と各種パス情報を構築します。
+    Description:
+        FWS_APP_PATHS を生成して fws_common_master.setup_and_initialize() を呼び出し、
+        共通マスタDBスキーマ作成、data/init_db.sql 実行（自アプリDBスキーマ＋共通マスタ初期データ投入）、
+        およびキャッシュ読込を一括実行します。続けて reload_master_values() で実行時定数を取得し、
+        ロガー生成および Tkinter グローバル例外ハンドラ登録を行います。
+    Args:
+        project_dir: Path - プロジェクトルートディレクトリ。
+        app_dir: Path - アプリケーションルートディレクトリ。
+    Returns:
+        None - 戻り値なし。
+    Example:
+        initialize_application(
+            Path("fws_python3_13"),
+            Path("fws_python3_13/fws_apps/tkinter/fws_work_log"),
+        )
+        # -> None（DB初期化・定数読み込み・ロガー生成・例外ハンドラ登録を完了）
+    """
+    global FWS_APP_PATHS, APP_LOGGER
+
+    FWS_APP_PATHS = fws_app_paths.create_app_paths(project_dir, app_dir, APP_NAME_ENGLISH)
+    fws_common_master.setup_and_initialize(
+        FWS_APP_PATHS.path_master_common_db,
+        FWS_APP_PATHS.dir_app_data / fws_const_lib.FILE_NAME_INIT_DB_SQL,
+        APP_TOOL_ID,
+        app_db_path=FWS_APP_PATHS.path_app_db_file,
+    )
+    reload_master_values()
+    APP_LOGGER = fws_log.FwsLogger(APP_NAME_ENGLISH, FWS_APP_PATHS.path_app_log_file)
+    fws_gui_util_exception_handler.setup_tkinter_exception_handler(
+        APP_LOGGER,
+        error_dialog_title=WINDOW_TITLE,
+    )
+
+
+def reload_master_values() -> None:
+    """
+    Summary:
+        共通マスタキャッシュからフォント・ウィンドウ設定・既定行動タグ候補を再読み込みします。
+    Description:
+        fws_common_master.get_code_value() から実行時設定を取得し、
+        モジュールグローバル変数へ反映します。未登録の必須キーがある場合は KeyError を送出します。
+    Args:
+        なし
+    Returns:
+        None - 戻り値なし。
+    Raises:
+        KeyError - 共通マスタに必須のコードグループまたはコードIDが未登録の場合。
+    Example:
+        reload_master_values()
+        print(DEFAULT_WINDOW_WIDTH)
+        # -> 1400
+    """
+    global APP_FONT_NAME, APP_FONT_SIZE
+    global DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT
+    global MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT
+    global DEFAULT_MAIN_SASH_RATIO_1, DEFAULT_MAIN_SASH_RATIO_2
+    global DEFAULT_GLOSSARY_SASH_RATIO, DEFAULT_ACTION_TAGS
+
+    APP_FONT_NAME = fws_common_master.get_code_value(
+        CODE_GROUP_APP_FONT,
+        CODE_ID_FONT_NAME,
+    )
+    APP_FONT_SIZE = fws_common_master.get_code_value(
+        CODE_GROUP_APP_FONT,
+        CODE_ID_FONT_SIZE,
+    )
+    DEFAULT_WINDOW_WIDTH = fws_common_master.get_code_value(
+        CODE_GROUP_WINDOW_SETTINGS,
+        CODE_ID_DEFAULT_WINDOW_WIDTH,
+    )
+    DEFAULT_WINDOW_HEIGHT = fws_common_master.get_code_value(
+        CODE_GROUP_WINDOW_SETTINGS,
+        CODE_ID_DEFAULT_WINDOW_HEIGHT,
+    )
+    MIN_WINDOW_WIDTH = fws_common_master.get_code_value(
+        CODE_GROUP_WINDOW_SETTINGS,
+        CODE_ID_MIN_WINDOW_WIDTH,
+    )
+    MIN_WINDOW_HEIGHT = fws_common_master.get_code_value(
+        CODE_GROUP_WINDOW_SETTINGS,
+        CODE_ID_MIN_WINDOW_HEIGHT,
+    )
+    DEFAULT_MAIN_SASH_RATIO_1 = fws_common_master.get_code_value(
+        CODE_GROUP_WINDOW_SETTINGS,
+        CODE_ID_DEFAULT_MAIN_SASH_RATIO_1,
+    )
+    DEFAULT_MAIN_SASH_RATIO_2 = fws_common_master.get_code_value(
+        CODE_GROUP_WINDOW_SETTINGS,
+        CODE_ID_DEFAULT_MAIN_SASH_RATIO_2,
+    )
+    DEFAULT_GLOSSARY_SASH_RATIO = fws_common_master.get_code_value(
+        CODE_GROUP_WINDOW_SETTINGS,
+        CODE_ID_DEFAULT_GLOSSARY_SASH_RATIO,
+    )
+    tag_map: dict[Any, str] = fws_common_master.get_code_value(CODE_GROUP_DEFAULT_ACTION_TAGS)
+    DEFAULT_ACTION_TAGS = [str(tag) for tag in tag_map.keys() if str(tag).strip()]
+
+
+def get_message(
+    message_id: str,
+    params: list[Any] | tuple[Any, ...] | None = None,
+) -> str:
+    """
+    Summary:
+        共通マスタDBからメッセージIDに対応する表示文字列を取得します。
+    Description:
+        fws_common_master.get_message() へ委譲してメッセージ解決およびプレースホルダー置換を行います。
+    Args:
+        message_id: str - 取得対象のメッセージID。
+        params: list[Any] | tuple[Any, ...] | None - プレースホルダー置換パラメータ列。既定値は None。
+    Returns:
+        str - 解決済みのメッセージ文字列。
+    Example:
+        msg = get_message(MSG_INFO_SEARCH_COUNT, [5])
+        # -> '検索結果: 5件'
+    """
+    return fws_common_master.get_message(message_id, params)
+#endregion
+<<<FWS_FILE_END path="constant/fws_const_work_log.py" >>>
+<<<FWS_FILE_BEGIN path="constant/fws_types_work_log.py" sha256="167eecf1b8b5dce804f80511384536e9436c8a351c45c4c8d09bed09b9092c5f" eof_nl="1" >>>
+"""
+Summary:
+    行動記録ツールの TypedDict 型定義モジュール。
+Description:
+    DAO・Business・View・Event 層間で受け渡す行動記録データおよび検索条件の辞書構造を
+    typing.TypedDict として集約定義します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+#region imports
+from typing import TypedDict
+#endregion
+
+
+#region classes
+class FwsWorkLogRecord(TypedDict):
+    """
+    Summary:
+        行動記録1件分の表示・編集用レコード辞書型定義。
+    Description:
+        work_logs テーブルから取得した未削除レコードの各項目を保持します。
+    Example:
+        record: FwsWorkLogRecord = {
+            "log_id": "L20261230093000123_ab12",
+            "action_tag": "調査",
+            "action_date": "2026-12-30",
+            "action_time": "09:30",
+            "memo": "ログ出力内容を確認",
+            "created_at": "2026-12-30T09:30:00.123",
+            "updated_at": "2026-12-30T09:30:00.123",
+        }
+        # -> {'log_id': 'L20261230093000123_ab12', 'action_tag': '調査', ...}
+    """
+
+    log_id: str
+    """str - 行動記録ID"""
+    action_tag: str
+    """str - 行動タグ"""
+    action_date: str
+    """str - 行動日付（YYYY-MM-DD）"""
+    action_time: str
+    """str - 行動時間（HH:MM）"""
+    memo: str
+    """str - 行動メモ"""
+    created_at: str
+    """str - 作成日時（ISO 8601 形式）"""
+    updated_at: str
+    """str - 更新日時（ISO 8601 形式）"""
+
+
+class FwsWorkLogSearchCriteria(TypedDict):
+    """
+    Summary:
+        行動記録一覧の検索条件を保持する辞書型定義。
+    Description:
+        行動タグおよび日付期間（開始日・終了日）による絞り込み条件を保持します。
+        各項目が空文字の場合は該当条件による絞り込みを行いません。
+    Example:
+        criteria: FwsWorkLogSearchCriteria = {
+            "action_tag": "調査",
+            "date_from": "2026-12-01",
+            "date_to": "2026-12-31",
+        }
+        # -> {'action_tag': '調査', 'date_from': '2026-12-01', 'date_to': '2026-12-31'}
+    """
+
+    action_tag: str
+    """str - 絞り込み対象の行動タグ（空文字時は全タグ対象）"""
+    date_from: str
+    """str - 検索開始日（YYYY-MM-DD、空文字時は下限なし）"""
+    date_to: str
+    """str - 検索終了日（YYYY-MM-DD、空文字時は上限なし）"""
+
+
+class FwsWorkLogFormInput(TypedDict):
+    """
+    Summary:
+        登録・編集フォームから取得する行動記録入力値の辞書型定義。
+    Description:
+        フォームの入力項目（行動タグ・日付・時間・メモ）を Event 層へ受け渡すために使用します。
+    Example:
+        form_input: FwsWorkLogFormInput = {
+            "action_tag": "実装",
+            "action_date": "2026-12-30",
+            "action_time": "10:15",
+            "memo": "検索機能のイベント処理を追加",
+        }
+        # -> {'action_tag': '実装', 'action_date': '2026-12-30', ...}
+    """
+
+    action_tag: str
+    """str - 入力された行動タグ"""
+    action_date: str
+    """str - 入力された行動日付（YYYY-MM-DD）"""
+    action_time: str
+    """str - 入力された行動時間（HH:MM）"""
+    memo: str
+    """str - 入力された行動メモ"""
+
+
+class FwsWorkLogInsertRecord(TypedDict):
+    """
+    Summary:
+        work_logs テーブルへの新規登録用レコード辞書型定義。
+    Description:
+        INSERT 文に必要な全カラム値を保持します。
+    Example:
+        record: FwsWorkLogInsertRecord = {
+            "log_id": "L20261230093000123_ab12",
+            "action_tag": "調査",
+            "action_date": "2026-12-30",
+            "action_time": "09:30",
+            "memo": "ログ出力内容を確認",
+            "created_at": "2026-12-30T09:30:00.123",
+            "updated_at": "2026-12-30T09:30:00.123",
+        }
+        # -> {'log_id': 'L20261230093000123_ab12', ...}
+    """
+
+    log_id: str
+    """str - 行動記録ID"""
+    action_tag: str
+    """str - 行動タグ"""
+    action_date: str
+    """str - 行動日付（YYYY-MM-DD）"""
+    action_time: str
+    """str - 行動時間（HH:MM）"""
+    memo: str
+    """str - 行動メモ"""
+    created_at: str
+    """str - 作成日時（ISO 8601 形式）"""
+    updated_at: str
+    """str - 更新日時（ISO 8601 形式）"""
+
+
+class FwsWorkLogUpdateRecord(TypedDict):
+    """
+    Summary:
+        work_logs テーブルの既存レコード更新用辞書型定義。
+    Description:
+        UPDATE 文で上書き対象となる項目および主キーを保持します。
+    Example:
+        record: FwsWorkLogUpdateRecord = {
+            "log_id": "L20261230093000123_ab12",
+            "action_tag": "調査",
+            "action_date": "2026-12-30",
+            "action_time": "09:45",
+            "memo": "原因箇所を特定",
+            "updated_at": "2026-12-30T09:50:00.456",
+        }
+        # -> {'log_id': 'L20261230093000123_ab12', ...}
+    """
+
+    log_id: str
+    """str - 更新対象の行動記録ID"""
+    action_tag: str
+    """str - 行動タグ"""
+    action_date: str
+    """str - 行動日付（YYYY-MM-DD）"""
+    action_time: str
+    """str - 行動時間（HH:MM）"""
+    memo: str
+    """str - 行動メモ"""
+    updated_at: str
+    """str - 更新日時（ISO 8601 形式）"""
+
+
+class FwsGlossaryRecord(TypedDict):
+    """
+    Summary:
+        用語集1件分の表示・編集用レコード辞書型定義。
+    Description:
+        glossary_entries テーブルから取得した未削除レコードの各項目を保持します。
+    Example:
+        record: FwsGlossaryRecord = {
+            "entry_id": "G20261230100000123_ab12",
+            "work_category": "障害対応",
+            "timing": "一次切り分け",
+            "term": "疎通確認",
+            "description": "対象機器の ping / traceroute で到達性を確認する作業",
+            "created_at": "2026-12-30T10:00:00.123",
+            "updated_at": "2026-12-30T10:00:00.123",
+        }
+        # -> {'entry_id': 'G20261230100000123_ab12', 'term': '疎通確認', ...}
+    """
+
+    entry_id: str
+    """str - 用語レコードID"""
+    work_category: str
+    """str - 業務カテゴリ"""
+    timing: str
+    """str - タイミング・利用場面"""
+    term: str
+    """str - 用語・よく使う言葉"""
+    description: str
+    """str - 説明・メモ"""
+    created_at: str
+    """str - 作成日時（ISO 8601 形式）"""
+    updated_at: str
+    """str - 更新日時（ISO 8601 形式）"""
+
+
+class FwsGlossarySearchCriteria(TypedDict):
+    """
+    Summary:
+        用語集一覧の検索条件を保持する辞書型定義。
+    Description:
+        業務・タイミングの絞り込み条件、およびスペース区切りAND検索用のキーワード文字列を保持します。
+    Example:
+        criteria: FwsGlossarySearchCriteria = {
+            "work_category": "障害対応",
+            "timing": "一次切り分け",
+            "keyword": "疎通 ping",
+        }
+        # -> {'work_category': '障害対応', 'timing': '一次切り分け', 'keyword': '疎通 ping'}
+    """
+
+    work_category: str
+    """str - 絞り込み対象の業務（空文字時は全業務対象）"""
+    timing: str
+    """str - 絞り込み対象のタイミング（空文字時は全タイミング対象）"""
+    keyword: str
+    """str - スペース区切りAND検索用のキーワード文字列"""
+
+
+class FwsGlossaryFormInput(TypedDict):
+    """
+    Summary:
+        用語集登録・編集フォームから取得する入力値の辞書型定義。
+    Description:
+        業務・タイミング・用語・説明の4項目を Event 層へ受け渡すために使用します。
+    Example:
+        form_input: FwsGlossaryFormInput = {
+            "work_category": "障害対応",
+            "timing": "一次切り分け",
+            "term": "疎通確認",
+            "description": "対象機器への到達性確認",
+        }
+        # -> {'work_category': '障害対応', 'timing': '一次切り分け', ...}
+    """
+
+    work_category: str
+    """str - 入力された業務"""
+    timing: str
+    """str - 入力されたタイミング"""
+    term: str
+    """str - 入力された用語・よく使う言葉"""
+    description: str
+    """str - 入力された説明・メモ"""
+
+
+class FwsGlossaryInsertRecord(TypedDict):
+    """
+    Summary:
+        glossary_entries テーブルへの新規登録用レコード辞書型定義。
+    Description:
+        INSERT 文に必要な全カラム値を保持します。
+    Example:
+        record: FwsGlossaryInsertRecord = {
+            "entry_id": "G20261230100000123_ab12",
+            "work_category": "障害対応",
+            "timing": "一次切り分け",
+            "term": "疎通確認",
+            "description": "対象機器への到達性確認",
+            "created_at": "2026-12-30T10:00:00.123",
+            "updated_at": "2026-12-30T10:00:00.123",
+        }
+        # -> {'entry_id': 'G20261230100000123_ab12', ...}
+    """
+
+    entry_id: str
+    """str - 用語レコードID"""
+    work_category: str
+    """str - 業務"""
+    timing: str
+    """str - タイミング"""
+    term: str
+    """str - 用語・よく使う言葉"""
+    description: str
+    """str - 説明・メモ"""
+    created_at: str
+    """str - 作成日時（ISO 8601 形式）"""
+    updated_at: str
+    """str - 更新日時（ISO 8601 形式）"""
+
+
+class FwsGlossaryUpdateRecord(TypedDict):
+    """
+    Summary:
+        glossary_entries テーブルの既存レコード更新用辞書型定義。
+    Description:
+        UPDATE 文で上書き対象となる項目および主キーを保持します。
+    Example:
+        record: FwsGlossaryUpdateRecord = {
+            "entry_id": "G20261230100000123_ab12",
+            "work_category": "障害対応",
+            "timing": "一次切り分け",
+            "term": "疎通確認",
+            "description": "更新後の説明",
+            "updated_at": "2026-12-30T10:05:00.456",
+        }
+        # -> {'entry_id': 'G20261230100000123_ab12', ...}
+    """
+
+    entry_id: str
+    """str - 更新対象の用語レコードID"""
+    work_category: str
+    """str - 業務"""
+    timing: str
+    """str - タイミング"""
+    term: str
+    """str - 用語・よく使う言葉"""
+    description: str
+    """str - 説明・メモ"""
+    updated_at: str
+    """str - 更新日時（ISO 8601 形式）"""
+#endregion
+<<<FWS_FILE_END path="constant/fws_types_work_log.py" >>>
+<<<FWS_FILE_BEGIN path="data/init_db.sql" sha256="45ed755d613debbfc1db0ca662091c8417009da2850d027b0cc49c517055bcf7" eof_nl="1" >>>
+-- fws_work_log 自アプリDBスキーマ初期化SQL（fws_master_common ATTACH 実行用）
+-- FOREIGN KEY は使用せず、整合性は CHECK 制約と Business / DAO 層で担保する
+CREATE TABLE IF NOT EXISTS work_logs (
+    log_id TEXT NOT NULL,
+    action_tag TEXT NOT NULL,
+    action_date TEXT NOT NULL,
+    action_time TEXT NOT NULL,
+    memo TEXT NOT NULL DEFAULT '',
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (log_id),
+    CHECK (length(trim(action_tag)) > 0),
+    CHECK (length(action_date) = 10),
+    CHECK (length(action_time) = 5),
+    CHECK (is_deleted IN (0, 1))
+);
+
+-- 未削除レコードの日付・時間降順一覧表示および行動タグ絞り込みを高速化
+CREATE INDEX IF NOT EXISTS idx_work_logs_active_datetime
+    ON work_logs (is_deleted, action_date DESC, action_time DESC, log_id DESC);
+
+CREATE INDEX IF NOT EXISTS idx_work_logs_active_tag
+    ON work_logs (is_deleted, action_tag);
+
+CREATE TABLE IF NOT EXISTS glossary_entries (
+    entry_id TEXT NOT NULL,
+    work_category TEXT NOT NULL DEFAULT '',
+    timing TEXT NOT NULL DEFAULT '',
+    term TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (entry_id),
+    CHECK (length(trim(term)) > 0),
+    CHECK (is_deleted IN (0, 1))
+);
+
+-- 未削除用語レコードの業務・タイミング・用語昇順表示を高速化
+CREATE INDEX IF NOT EXISTS idx_glossary_entries_active_sort
+    ON glossary_entries (is_deleted, work_category ASC, timing ASC, term ASC, entry_id ASC);
+
+-- fws_work_log 初期共通マスタ（fws_master_common ATTACH 実行用）
+-- 既存のユーザー変更値を保持するため INSERT OR IGNORE を使用する
+INSERT OR IGNORE INTO fws_master_common.master_tools (
+    tool_id,
+    start_date,
+    end_date,
+    tool_code,
+    tool_name,
+    description
+) VALUES
+(
+    'T0000',
+    '2026-01-01',
+    '9999-12-31',
+    'fws_common',
+    '全アプリ共通',
+    '全アプリケーション共通マスタ'
+),
+(
+    'T0009',
+    '2026-01-01',
+    '9999-12-31',
+    'fws_work_log',
+    'FWS 行動記録ツール',
+    '業務中の行動タグ・日付・時間・メモを記録し検索するツール'
+);
+
+INSERT OR IGNORE INTO fws_master_common.master_code_value (
+    tool_id,
+    code_group_id,
+    code_id,
+    start_date,
+    end_date,
+    display_order,
+    value_type,
+    value_text,
+    value_display_text,
+    description
+) VALUES
+(
+    'T0000',
+    'APP_FONT',
+    'FONT_NAME',
+    '2026-01-01',
+    '9999-12-31',
+    1,
+    'str',
+    'Meiryo UI',
+    '標準フォント名',
+    '共通UI標準フォント名'
+),
+(
+    'T0000',
+    'APP_FONT',
+    'FONT_SIZE',
+    '2026-01-01',
+    '9999-12-31',
+    2,
+    'int',
+    '9',
+    '標準フォントサイズ',
+    '共通UI標準フォントサイズ'
+),
+(
+    'T0009',
+    'GC0001',
+    'C0001',
+    '2026-01-01',
+    '9999-12-31',
+    1,
+    'int',
+    '1400',
+    'メインウィンドウ初期幅',
+    'メインウィンドウの初期幅（px）'
+),
+(
+    'T0009',
+    'GC0001',
+    'C0002',
+    '2026-01-01',
+    '9999-12-31',
+    2,
+    'int',
+    '760',
+    'メインウィンドウ初期高さ',
+    'メインウィンドウの初期高さ（px）'
+),
+(
+    'T0009',
+    'GC0001',
+    'C0003',
+    '2026-01-01',
+    '9999-12-31',
+    3,
+    'int',
+    '980',
+    'メインウィンドウ最小幅',
+    'メインウィンドウの最小幅（px）'
+),
+(
+    'T0009',
+    'GC0001',
+    'C0004',
+    '2026-01-01',
+    '9999-12-31',
+    4,
+    'int',
+    '540',
+    'メインウィンドウ最小高さ',
+    'メインウィンドウの最小高さ（px）'
+),
+(
+    'T0009',
+    'GC0001',
+    'C0005',
+    '2026-01-01',
+    '9999-12-31',
+    5,
+    'float',
+    '0.26',
+    '横3分割第1サッシュ初期比率',
+    'メイン画面横3分割ペインの第1サッシュ初期位置比率（0.0〜1.0）'
+),
+(
+    'T0009',
+    'GC0001',
+    'C0006',
+    '2026-01-01',
+    '9999-12-31',
+    6,
+    'float',
+    '0.63',
+    '横3分割第2サッシュ初期比率',
+    'メイン画面横3分割ペインの第2サッシュ初期位置比率（0.0〜1.0）'
+),
+(
+    'T0009',
+    'GC0001',
+    'C0007',
+    '2026-01-01',
+    '9999-12-31',
+    7,
+    'float',
+    '0.55',
+    '用語集ペイン上下分割初期比率',
+    '右ペイン用語集の上下分割ペイン初期サッシュ位置比率（0.0〜1.0）'
+),
+(
+    'T0009',
+    'GC0002',
+    'C0001',
+    '2026-01-01',
+    '9999-12-31',
+    1,
+    'str',
+    '調査',
+    '調査',
+    '既定の行動タグ候補'
+),
+(
+    'T0009',
+    'GC0002',
+    'C0002',
+    '2026-01-01',
+    '9999-12-31',
+    2,
+    'str',
+    '設計',
+    '設計',
+    '既定の行動タグ候補'
+),
+(
+    'T0009',
+    'GC0002',
+    'C0003',
+    '2026-01-01',
+    '9999-12-31',
+    3,
+    'str',
+    '実装',
+    '実装',
+    '既定の行動タグ候補'
+),
+(
+    'T0009',
+    'GC0002',
+    'C0004',
+    '2026-01-01',
+    '9999-12-31',
+    4,
+    'str',
+    'テスト',
+    'テスト',
+    '既定の行動タグ候補'
+),
+(
+    'T0009',
+    'GC0002',
+    'C0005',
+    '2026-01-01',
+    '9999-12-31',
+    5,
+    'str',
+    'レビュー',
+    'レビュー',
+    '既定の行動タグ候補'
+),
+(
+    'T0009',
+    'GC0002',
+    'C0006',
+    '2026-01-01',
+    '9999-12-31',
+    6,
+    'str',
+    '会議',
+    '会議',
+    '既定の行動タグ候補'
+),
+(
+    'T0009',
+    'GC0002',
+    'C0007',
+    '2026-01-01',
+    '9999-12-31',
+    7,
+    'str',
+    '連絡・調整',
+    '連絡・調整',
+    '既定の行動タグ候補'
+),
+(
+    'T0009',
+    'GC0002',
+    'C0008',
+    '2026-01-01',
+    '9999-12-31',
+    8,
+    'str',
+    '障害対応',
+    '障害対応',
+    '既定の行動タグ候補'
+),
+(
+    'T0009',
+    'GC0002',
+    'C0009',
+    '2026-01-01',
+    '9999-12-31',
+    9,
+    'str',
+    'ドキュメント',
+    'ドキュメント',
+    '既定の行動タグ候補'
+),
+(
+    'T0009',
+    'GC0002',
+    'C0010',
+    '2026-01-01',
+    '9999-12-31',
+    10,
+    'str',
+    'その他',
+    'その他',
+    '既定の行動タグ候補'
+);
+
+INSERT OR IGNORE INTO fws_master_common.master_messages (
+    tool_id,
+    message_id,
+    start_date,
+    end_date,
+    message_text,
+    description
+) VALUES
+(
+    'T0009',
+    'I001',
+    '2026-01-01',
+    '9999-12-31',
+    '準備完了',
+    'ステータスバー初期待機メッセージ'
+),
+(
+    'T0009',
+    'I101',
+    '2026-01-01',
+    '9999-12-31',
+    '行動記録を登録しました。',
+    '新規登録完了通知'
+),
+(
+    'T0009',
+    'I102',
+    '2026-01-01',
+    '9999-12-31',
+    '行動記録を更新しました。',
+    '既存更新完了通知'
+),
+(
+    'T0009',
+    'I103',
+    '2026-01-01',
+    '9999-12-31',
+    '行動記録を削除しました。',
+    '論理削除完了通知'
+),
+(
+    'T0009',
+    'I104',
+    '2026-01-01',
+    '9999-12-31',
+    '共通マスタおよび一覧を再読み込みしました。',
+    '全体リフレッシュ完了通知'
+),
+(
+    'T0009',
+    'I105',
+    '2026-01-01',
+    '9999-12-31',
+    '検索結果: {0}件',
+    '検索結果件数通知'
+),
+(
+    'T0009',
+    'W101',
+    '2026-01-01',
+    '9999-12-31',
+    '行動タグを入力してください。',
+    '保存時の行動タグ未入力警告'
+),
+(
+    'T0009',
+    'W102',
+    '2026-01-01',
+    '9999-12-31',
+    '日付は YYYY-MM-DD 形式で正しい日付を入力してください。',
+    '保存時の日付形式不正警告'
+),
+(
+    'T0009',
+    'W103',
+    '2026-01-01',
+    '9999-12-31',
+    '時間は HH:MM 形式で正しい時刻を入力してください。',
+    '保存時の時間形式不正警告'
+),
+(
+    'T0009',
+    'W104',
+    '2026-01-01',
+    '9999-12-31',
+    '検索開始日は YYYY-MM-DD 形式で正しい日付を入力してください。',
+    '検索開始日の形式不正警告'
+),
+(
+    'T0009',
+    'W105',
+    '2026-01-01',
+    '9999-12-31',
+    '検索終了日は YYYY-MM-DD 形式で正しい日付を入力してください。',
+    '検索終了日の形式不正警告'
+),
+(
+    'T0009',
+    'W106',
+    '2026-01-01',
+    '9999-12-31',
+    '検索開始日は検索終了日以前の日付を指定してください。',
+    '検索日付範囲の逆転警告'
+),
+(
+    'T0009',
+    'W107',
+    '2026-01-01',
+    '9999-12-31',
+    '削除対象の行動記録が選択されていません。',
+    '削除時の対象未選択警告'
+),
+(
+    'T0009',
+    'Q101',
+    '2026-01-01',
+    '9999-12-31',
+    '選択中の行動記録を削除しますか？',
+    '行動記録の論理削除確認'
+),
+(
+    'T0009',
+    'I201',
+    '2026-01-01',
+    '9999-12-31',
+    '用語を登録しました。',
+    '用語新規登録完了通知'
+),
+(
+    'T0009',
+    'I202',
+    '2026-01-01',
+    '9999-12-31',
+    '用語を更新しました。',
+    '用語更新完了通知'
+),
+(
+    'T0009',
+    'I203',
+    '2026-01-01',
+    '9999-12-31',
+    '用語を削除しました。',
+    '用語論理削除完了通知'
+),
+(
+    'T0009',
+    'I204',
+    '2026-01-01',
+    '9999-12-31',
+    '用語検索結果: {0}件',
+    '用語検索結果件数通知'
+),
+(
+    'T0009',
+    'W201',
+    '2026-01-01',
+    '9999-12-31',
+    '用語・よく使う言葉を入力してください。',
+    '用語保存時の必須未入力警告'
+),
+(
+    'T0009',
+    'W202',
+    '2026-01-01',
+    '9999-12-31',
+    '削除対象の用語が選択されていません。',
+    '用語削除時の対象未選択警告'
+),
+(
+    'T0009',
+    'Q201',
+    '2026-01-01',
+    '9999-12-31',
+    '選択中の用語を削除しますか？',
+    '用語の論理削除確認'
+);
+<<<FWS_FILE_END path="data/init_db.sql" >>>
+<<<FWS_FILE_BEGIN path="fws_work_log.pyw" sha256="84549b36957146c24ea387e6e3f5aa5098e10f7d3a4a378ddcdaae882f5f6834" eof_nl="1" >>>
+"""
+Summary:
+    行動記録ツール（fws_work_log）のエントリーポイントモジュール。
+Description:
+    プロジェクトルートディレクトリを sys.path に登録し、アプリケーション定数・共通マスタDB・
+    自アプリDBを初期化した上でメイン画面のイベントコントローラを起動します。
+    起動中に発生した未捕捉例外はエラーダイアログで通知します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+#region imports
+from pathlib import Path
+import sys
+from tkinter import messagebox
+import traceback
+
+_APP_DIR: Path = Path(__file__).resolve().parent
+"""Path - アプリケーションルートディレクトリ"""
+_PROJECT_ROOT_DIR: Path = _APP_DIR.parents[2]
+"""Path - fws_python3_13 プロジェクトルートディレクトリ"""
+
+if str(_PROJECT_ROOT_DIR) not in sys.path:
+    sys.path.append(str(_PROJECT_ROOT_DIR))
+
+from fws_apps.tkinter.fws_work_log.constant import fws_const_work_log
+from fws_apps.tkinter.fws_work_log.views.event import fws_event_work_log
+#endregion
+
+
+#region Public Functions
+def main() -> None:
+    """
+    Summary:
+        アプリケーションを初期化し、メイン画面を起動します。
+    Description:
+        共通マスタDB・自アプリDBおよびパス情報を初期化した後に、
+        FwsEventWorkLog を生成してイベントループを開始します。
+        想定外の例外が発生した場合はエラーダイアログを表示します。
+    Args:
+        なし
+    Returns:
+        None - 戻り値なし。
+    Example:
+        main()
+        # -> None（メイン画面を表示し、イベントループを開始）
+    """
+    try:
+        fws_const_work_log.initialize_application(_PROJECT_ROOT_DIR, _APP_DIR)
+        fws_event_work_log_obj: fws_event_work_log.FwsEventWorkLog = (
+            fws_event_work_log.FwsEventWorkLog()
+        )
+        fws_event_work_log_obj.start()
+    except Exception as err:
+        messagebox.showerror(
+            "起動エラー",
+            f"{type(err).__name__}: {err}\n\n{traceback.format_exc()}",
+        )
+#endregion
+
+
+if __name__ == "__main__":
+    main()
+<<<FWS_FILE_END path="fws_work_log.pyw" >>>
+<<<FWS_FILE_BEGIN path="views/event/fws_event_work_log.py" sha256="7e06d5608700c1b5e96e4da360f22039c07676e2a14de90df1a7fa5af2dc5e8e" eof_nl="1" >>>
+"""
+Summary:
+    行動記録ツールのメイン画面イベント制御モジュール。
+Description:
+    メイン画面ビューと行動記録・用語集の業務ロジック（Event -> Business -> DAO の3層構成）を接続し、
+    @on_event デコレータで登録した全イベントハンドラを通じて、
+    セッションの復元／保存、行動記録タブ（CRUD・タグ／日付検索）および用語集タブ
+    （CRUD・業務／タイミング／スペース区切りAND検索）、ショートカット操作、終了処理を制御します。
+ScreenName:
+    行動記録メイン画面
+Attachment:
+    なし
+Version:
+    1.1.0.0
+"""
+#region imports
+from typing import Any
+
+from fws_lib.general import fws_common_master
+from fws_lib.general import fws_json
+from fws_lib.gui.utils import fws_gui_util_dialog
+from fws_lib.gui.widgets import fws_gui_wgt_status_bar
+from fws_lib.gui.widgets import fws_gui_wgt_window
+
+from fws_apps.tkinter.fws_work_log.businesses.business import fws_business_work_log
+from fws_apps.tkinter.fws_work_log.businesses.business import (
+    fws_business_work_log_glossary,
+)
+from fws_apps.tkinter.fws_work_log.constant import fws_const_work_log
+from fws_apps.tkinter.fws_work_log.constant import fws_types_work_log
+from fws_apps.tkinter.fws_work_log.views.view import fws_view_work_log
+from fws_apps.tkinter.fws_work_log.views.view.component import (
+    fws_view_component_work_log_form_pane,
+)
+from fws_apps.tkinter.fws_work_log.views.view.component import (
+    fws_view_component_work_log_glossary_form_pane,
+)
+from fws_apps.tkinter.fws_work_log.views.view.component import (
+    fws_view_component_work_log_glossary_list_pane,
+)
+from fws_apps.tkinter.fws_work_log.views.view.component import (
+    fws_view_component_work_log_list_pane,
+)
+#endregion
+
+
+#region classes
+class FwsEventWorkLog:
+    """
+    Summary:
+        行動記録ツールのメイン画面イベントハンドラクラス。
+    Description:
+        メイン画面ビューおよび行動記録・用語集の業務ロジックを保持し、
+        セッション復元・保存、行動記録と用語集の CRUD・検索操作、およびウィンドウ終了処理を制御します。
+    Example:
+        fws_event_work_log_obj = FwsEventWorkLog()
+        fws_event_work_log_obj.start()
+        # -> None（メイン画面を表示し、イベントループを開始）
+    """
+
+    #region Constructor
+    def __init__(self) -> None:
+        """
+        Summary:
+            業務ロジック・メイン画面ビュー・状態属性を初期化し、イベントハンドラを登録します。
+        Description:
+            FwsBusinessWorkLog・FwsBusinessWorkLogGlossary・FwsViewWorkLog の生成および
+            各タブの編集中ID属性の初期化を行い、set_event_handler(self) で全ハンドラを一括登録します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_event_work_log_obj = FwsEventWorkLog()
+            # -> <FwsEventWorkLog object>
+        """
+        self._fws_business_work_log_obj: fws_business_work_log.FwsBusinessWorkLog = (
+            fws_business_work_log.FwsBusinessWorkLog(
+                fws_const_work_log.FWS_APP_PATHS.path_app_db_file
+            )
+        )
+        """fws_business_work_log.FwsBusinessWorkLog - 行動記録業務ロジック"""
+        self._fws_business_work_log_glossary_obj: (
+            fws_business_work_log_glossary.FwsBusinessWorkLogGlossary
+        ) = fws_business_work_log_glossary.FwsBusinessWorkLogGlossary(
+            fws_const_work_log.FWS_APP_PATHS.path_app_db_file
+        )
+        """fws_business_work_log_glossary.FwsBusinessWorkLogGlossary - 用語集業務ロジック"""
+        self._fws_view_work_log_obj: fws_view_work_log.FwsViewWorkLog = (
+            fws_view_work_log.FwsViewWorkLog()
+        )
+        """fws_view_work_log.FwsViewWorkLog - メイン画面ビューオブジェクト"""
+        self._session_data: dict[str, Any] = {}
+        """dict[str, Any] - メイン画面セクションのセッション保持辞書"""
+        self._current_log_id: str = ""
+        """str - 行動記録タブで現在編集中の行動記録ID（新規登録時は空文字）"""
+        self._current_glossary_entry_id: str = ""
+        """str - 用語集タブで現在編集中の用語ID（新規登録時は空文字）"""
+
+        self._fws_view_work_log_obj.set_event_handler(self)
+    #endregion
+
+    #region Public Methods
+    def start(self) -> None:
+        """
+        Summary:
+            セッション・両タブの候補・一覧・新規フォームを初期化し、イベントループを開始します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_event_work_log_obj.start()
+            # -> None（セッション復元・初期表示後にイベントループを開始）
+        """
+        self._load_session()
+        self._reload_tag_candidates()
+        self._reload_work_logs(notify_count=False)
+        self._reset_form_to_new(focus_tag=True)
+        self._reload_glossary_candidates()
+        self._reload_glossary_entries(notify_count=False)
+        self._reset_glossary_form_to_new(focus_category=False)
+        self._fws_view_work_log_obj.mainloop()
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane.EVENT_BTN_NEW_CLICK
+    )
+    def btn_new_click(self) -> None:
+        """
+        Summary:
+            行動記録タブの新規ボタン押下時にフォームを現在日時の新規登録モードへ切り替えます。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            新規ボタンクリック - 一覧選択が解除され、現在日付・現在時刻の新規登録フォームへ切り替わる。
+        """
+        self._reset_form_to_new(focus_tag=True)
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_work_log.FwsViewWorkLog.EVENT_WIN_MAIN_NEW_KEY_PRESS
+    )
+    def win_main_new_key_press(self) -> str:
+        """
+        Summary:
+            Ctrl+Alt+N キー押下時にフォーカス中のペイン（行動記録／用語集）を新規登録モードへ切り替えます。
+        Args:
+            なし
+        Returns:
+            str - イベント伝播停止を示す "break"。
+        UserAction:
+            Ctrl+Alt+N キー押下 - フォーカス中のペインが新規登録モードへ切り替わる。
+        """
+        if self._fws_view_work_log_obj.is_glossary_pane_focused():
+            self._reset_glossary_form_to_new(focus_category=True)
+        else:
+            self._reset_form_to_new(focus_tag=True)
+        return "break"
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane.EVENT_TXT_MEMO_INSERT_DATE_KEY_PRESS
+    )
+    def txt_memo_insert_date_key_press(self) -> None:
+        """
+        Summary:
+            左ペインのメモ欄で Ctrl+; が押下された際にカーソル位置へ現在日付を挿入します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            メモ欄で Ctrl+; 押下 - カーソル位置に現在日付（YYYY-MM-DD）が挿入される。
+        """
+        today_str: str = self._fws_business_work_log_obj.get_current_date_str()
+        self._fws_view_work_log_obj.fws_view_component_work_log_form_pane_obj.insert_text_at_memo_cursor(
+            today_str
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane.EVENT_TXT_MEMO_INSERT_TIME_KEY_PRESS
+    )
+    def txt_memo_insert_time_key_press(self) -> None:
+        """
+        Summary:
+            左ペインのメモ欄で Ctrl+:（US配列は Ctrl+Shift+;）が押下された際にカーソル位置へ現在時刻を挿入します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            メモ欄で Ctrl+: / Ctrl+Shift+; 押下 - カーソル位置に現在時刻（HH:MM）が挿入される。
+        """
+        now_time_str: str = self._fws_business_work_log_obj.get_current_time_str()
+        self._fws_view_work_log_obj.fws_view_component_work_log_form_pane_obj.insert_text_at_memo_cursor(
+            now_time_str
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane.EVENT_BTN_TODAY_CLICK
+    )
+    def btn_today_click(self) -> None:
+        """
+        Summary:
+            フォームの今日ボタン押下時に日付入力欄へ当日日付を設定します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            フォームの今日ボタンクリック - 日付入力欄に当日日付（YYYY-MM-DD）が設定される。
+        """
+        today_str: str = self._fws_business_work_log_obj.get_current_date_str()
+        self._fws_view_work_log_obj.fws_view_component_work_log_form_pane_obj.set_action_date(
+            today_str
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane.EVENT_BTN_NOW_CLICK
+    )
+    def btn_now_click(self) -> None:
+        """
+        Summary:
+            フォームの今ボタン押下時に時間入力欄へ現在時刻を設定します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            フォームの今ボタンクリック - 時間入力欄に現在時刻（HH:MM）が設定される。
+        """
+        now_time_str: str = self._fws_business_work_log_obj.get_current_time_str()
+        self._fws_view_work_log_obj.fws_view_component_work_log_form_pane_obj.set_action_time(
+            now_time_str
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane.EVENT_BTN_CLEAR_CLICK
+    )
+    def btn_clear_click(self) -> None:
+        """
+        Summary:
+            行動記録フォームのクリアボタン押下時に現在モードを維持しつつ入力内容をクリアします。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            クリアボタンクリック - 行動記録フォーム入力欄がクリアされる。
+        """
+        if not self._current_log_id:
+            self._reset_form_to_new(focus_tag=True)
+            return
+        self._fws_view_work_log_obj.fws_view_component_work_log_form_pane_obj.set_form_data(
+            action_tag="",
+            action_date=self._fws_business_work_log_obj.get_current_date_str(),
+            action_time=self._fws_business_work_log_obj.get_current_time_str(),
+            memo="",
+            is_edit_mode=True,
+        )
+        self._fws_view_work_log_obj.fws_view_component_work_log_form_pane_obj.focus_action_tag()
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane.EVENT_BTN_SAVE_CLICK
+    )
+    def btn_save_click(self) -> None:
+        """
+        Summary:
+            行動記録の登録／更新ボタン押下時にフォーム内容を検証・保存し、候補と一覧を更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            登録／更新ボタンクリック - 入力内容が DB へ保存され、一覧と行動タグ候補が更新される。
+        """
+        form_input: fws_types_work_log.FwsWorkLogFormInput = (
+            self._fws_view_work_log_obj.fws_view_component_work_log_form_pane_obj.get_form_input()
+        )
+        try:
+            saved_id, is_new = self._fws_business_work_log_obj.save_work_log(
+                self._current_log_id,
+                form_input,
+            )
+        except ValueError as err:
+            self._notify_warning(str(err), show_dialog=True)
+            return
+
+        self._reload_tag_candidates()
+        if is_new:
+            self._current_log_id = ""
+            self._reload_work_logs(selected_log_id=saved_id, notify_count=False)
+            self._reset_form_to_new(clear_list_selection=False, focus_tag=True)
+            self._notify_info(
+                fws_const_work_log.get_message(fws_const_work_log.MSG_INFO_CREATED)
+            )
+        else:
+            self._current_log_id = saved_id
+            self._reload_work_logs(selected_log_id=saved_id, notify_count=False)
+            self._notify_info(
+                fws_const_work_log.get_message(fws_const_work_log.MSG_INFO_UPDATED)
+            )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_work_log.FwsViewWorkLog.EVENT_WIN_MAIN_SAVE_KEY_PRESS
+    )
+    def win_main_save_key_press(self) -> str:
+        """
+        Summary:
+            Ctrl+S キー押下時にフォーカス中のペイン（行動記録／用語集）のフォーム内容を保存します。
+        Args:
+            なし
+        Returns:
+            str - イベント伝播停止を示す "break"。
+        UserAction:
+            Ctrl+S キー押下 - フォーカス中のペインのフォーム内容がデータベースへ保存される。
+        """
+        if self._fws_view_work_log_obj.is_glossary_pane_focused():
+            self.btn_glossary_save_click()
+        else:
+            self.btn_save_click()
+        return "break"
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane.EVENT_BTN_DELETE_CLICK
+    )
+    def btn_delete_click(self) -> None:
+        """
+        Summary:
+            行動記録の削除ボタン押下時に確認ダイアログ承認後、対象行動記録を論理削除します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            削除ボタンクリック - 確認ダイアログで承認すると選択中の行動記録が論理削除される。
+        """
+        target_id: str = self._resolve_target_log_id()
+        if not target_id:
+            self._notify_warning(
+                fws_const_work_log.get_message(fws_const_work_log.MSG_WARN_NO_DELETE_TARGET),
+                show_dialog=True,
+            )
+            return
+
+        is_confirmed: bool = fws_gui_util_dialog.ask_yes_no(
+            fws_const_work_log.WINDOW_TITLE,
+            fws_const_work_log.get_message(fws_const_work_log.MSG_CONFIRM_DELETE_WORK_LOG),
+            parent=self._fws_view_work_log_obj,
+        )
+        if not is_confirmed:
+            return
+
+        self._fws_business_work_log_obj.delete_work_log(target_id)
+        self._reload_tag_candidates()
+        self._reset_form_to_new(focus_tag=False)
+        self._reload_work_logs(notify_count=False)
+        self._notify_info(
+            fws_const_work_log.get_message(fws_const_work_log.MSG_INFO_DELETED)
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_list_pane.FwsViewComponentWorkLogListPane.EVENT_BTN_SEARCH_CLICK
+    )
+    def btn_search_click(self) -> None:
+        """
+        Summary:
+            行動記録の検索実行時に現在の行動タグ・日付条件で一覧を絞り込み表示します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            検索ボタンクリック・Enter押下・行動タグ選択 - 条件に一致する行動記録が一覧表示される。
+        """
+        self._reload_work_logs(selected_log_id=self._current_log_id, notify_count=True)
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_list_pane.FwsViewComponentWorkLogListPane.EVENT_BTN_SEARCH_TODAY_CLICK
+    )
+    def btn_search_today_click(self) -> None:
+        """
+        Summary:
+            行動記録検索バーの今日ボタン押下時に開始日・終了日へ当日日付を設定して検索します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            検索バーの今日ボタンクリック - 当日日付の行動記録に絞り込まれる。
+        """
+        fws_view_component_work_log_list_pane_obj: (
+            fws_view_component_work_log_list_pane.FwsViewComponentWorkLogListPane
+        ) = self._fws_view_work_log_obj.fws_view_component_work_log_list_pane_obj
+        current_criteria: fws_types_work_log.FwsWorkLogSearchCriteria = (
+            fws_view_component_work_log_list_pane_obj.get_search_criteria()
+        )
+        today_str: str = self._fws_business_work_log_obj.get_current_date_str()
+        fws_view_component_work_log_list_pane_obj.set_search_criteria(
+            action_tag=current_criteria["action_tag"],
+            date_from=today_str,
+            date_to=today_str,
+        )
+        self._reload_work_logs(selected_log_id=self._current_log_id, notify_count=True)
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_list_pane.FwsViewComponentWorkLogListPane.EVENT_BTN_SEARCH_CLEAR_CLICK
+    )
+    def btn_search_clear_click(self) -> None:
+        """
+        Summary:
+            行動記録の検索条件クリアボタン押下時に全検索条件を空にして全件を再表示します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            検索クリアボタンクリック - 行動タグ・日付の検索条件がクリアされ全件表示に戻る。
+        """
+        self._fws_view_work_log_obj.fws_view_component_work_log_list_pane_obj.set_search_criteria(
+            action_tag="",
+            date_from="",
+            date_to="",
+        )
+        self._reload_work_logs(selected_log_id=self._current_log_id, notify_count=True)
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_list_pane.FwsViewComponentWorkLogListPane.EVENT_TRV_WORK_LOGS_SELECT
+    )
+    def trv_work_logs_select(self, log_id: str) -> None:
+        """
+        Summary:
+            行動記録一覧テーブルで行が選択された際に該当レコードを左フォームへ読み込みます。
+        Args:
+            log_id: str - 選択された行動記録ID。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            行動記録一覧の行選択 - 選択した行動記録の内容が左フォームへ編集モードで読み込まれる。
+        """
+        try:
+            record: fws_types_work_log.FwsWorkLogRecord = (
+                self._fws_business_work_log_obj.get_work_log(log_id)
+            )
+        except ValueError as err:
+            self._notify_warning(str(err), show_dialog=False)
+            self._reload_work_logs(notify_count=False)
+            return
+
+        self._current_log_id = record["log_id"]
+        self._fws_view_work_log_obj.fws_view_component_work_log_form_pane_obj.set_form_data(
+            action_tag=record["action_tag"],
+            action_date=record["action_date"],
+            action_time=record["action_time"],
+            memo=record["memo"],
+            is_edit_mode=True,
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_glossary_form_pane.FwsViewComponentWorkLogGlossaryFormPane.EVENT_BTN_GLOSSARY_NEW_CLICK
+    )
+    def btn_glossary_new_click(self) -> None:
+        """
+        Summary:
+            用語集タブの新規ボタン押下時にフォームを新規登録モードへ切り替えます。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            用語集の新規ボタンクリック - 一覧選択が解除され、用語の新規登録フォームへ切り替わる。
+        """
+        self._reset_glossary_form_to_new(focus_category=True)
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_glossary_form_pane.FwsViewComponentWorkLogGlossaryFormPane.EVENT_BTN_GLOSSARY_CLEAR_CLICK
+    )
+    def btn_glossary_clear_click(self) -> None:
+        """
+        Summary:
+            用語集フォームのクリアボタン押下時に現在モードを維持しつつ入力内容をクリアします。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            用語集のクリアボタンクリック - 用語集フォームの入力欄がクリアされる。
+        """
+        if not self._current_glossary_entry_id:
+            self._reset_glossary_form_to_new(focus_category=True)
+            return
+        self._fws_view_work_log_obj.fws_view_component_work_log_glossary_form_pane_obj.set_form_data(
+            work_category="",
+            timing="",
+            term="",
+            description="",
+            is_edit_mode=True,
+        )
+        self._fws_view_work_log_obj.fws_view_component_work_log_glossary_form_pane_obj.focus_work_category()
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_glossary_form_pane.FwsViewComponentWorkLogGlossaryFormPane.EVENT_BTN_GLOSSARY_SAVE_CLICK
+    )
+    def btn_glossary_save_click(self) -> None:
+        """
+        Summary:
+            用語集の登録／更新ボタン押下時にフォーム内容を検証・保存し、候補と一覧を更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            用語集の登録／更新ボタンクリック - 入力内容が DB へ保存され、一覧と業務／タイミング候補が更新される。
+        """
+        form_input: fws_types_work_log.FwsGlossaryFormInput = (
+            self._fws_view_work_log_obj.fws_view_component_work_log_glossary_form_pane_obj.get_form_input()
+        )
+        try:
+            saved_id, is_new = self._fws_business_work_log_glossary_obj.save_glossary_entry(
+                self._current_glossary_entry_id,
+                form_input,
+            )
+        except ValueError as err:
+            self._notify_warning(str(err), show_dialog=True)
+            return
+
+        self._reload_glossary_candidates()
+        if is_new:
+            self._current_glossary_entry_id = ""
+            self._reload_glossary_entries(selected_entry_id=saved_id, notify_count=False)
+            self._reset_glossary_form_to_new(clear_list_selection=False, focus_category=True)
+            self._notify_info(
+                fws_const_work_log.get_message(fws_const_work_log.MSG_INFO_GLOSSARY_CREATED)
+            )
+        else:
+            self._current_glossary_entry_id = saved_id
+            self._reload_glossary_entries(selected_entry_id=saved_id, notify_count=False)
+            self._notify_info(
+                fws_const_work_log.get_message(fws_const_work_log.MSG_INFO_GLOSSARY_UPDATED)
+            )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_glossary_form_pane.FwsViewComponentWorkLogGlossaryFormPane.EVENT_BTN_GLOSSARY_DELETE_CLICK
+    )
+    def btn_glossary_delete_click(self) -> None:
+        """
+        Summary:
+            用語集の削除ボタン押下時に確認ダイアログ承認後、対象用語を論理削除します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            用語集の削除ボタンクリック - 確認ダイアログで承認すると選択中の用語が論理削除される。
+        """
+        target_id: str = self._resolve_target_glossary_entry_id()
+        if not target_id:
+            self._notify_warning(
+                fws_const_work_log.get_message(
+                    fws_const_work_log.MSG_WARN_GLOSSARY_NO_DELETE_TARGET
+                ),
+                show_dialog=True,
+            )
+            return
+
+        is_confirmed: bool = fws_gui_util_dialog.ask_yes_no(
+            fws_const_work_log.WINDOW_TITLE,
+            fws_const_work_log.get_message(fws_const_work_log.MSG_CONFIRM_DELETE_GLOSSARY),
+            parent=self._fws_view_work_log_obj,
+        )
+        if not is_confirmed:
+            return
+
+        self._fws_business_work_log_glossary_obj.delete_glossary_entry(target_id)
+        self._reload_glossary_candidates()
+        self._reset_glossary_form_to_new(focus_category=False)
+        self._reload_glossary_entries(notify_count=False)
+        self._notify_info(
+            fws_const_work_log.get_message(fws_const_work_log.MSG_INFO_GLOSSARY_DELETED)
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_glossary_list_pane.FwsViewComponentWorkLogGlossaryListPane.EVENT_BTN_GLOSSARY_SEARCH_CLICK
+    )
+    def btn_glossary_search_click(self) -> None:
+        """
+        Summary:
+            用語集の検索実行時に業務・タイミング・スペース区切りANDキーワードで一覧を絞り込みます。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            用語集の検索ボタンクリック・Enter押下・業務／タイミング選択 - 条件に一致する用語が一覧表示される。
+        """
+        self._reload_glossary_entries(
+            selected_entry_id=self._current_glossary_entry_id,
+            notify_count=True,
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_glossary_list_pane.FwsViewComponentWorkLogGlossaryListPane.EVENT_ENT_GLOSSARY_KEYWORD_CHANGE
+    )
+    def ent_glossary_keyword_change(self) -> None:
+        """
+        Summary:
+            用語集キーワード入力欄のデバウンス確定時に一覧をインクリメンタル絞り込みします。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            キーワード欄への文字入力 - スペース区切りAND検索結果が一覧へ自動反映される。
+        """
+        self._reload_glossary_entries(
+            selected_entry_id=self._current_glossary_entry_id,
+            notify_count=False,
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_glossary_list_pane.FwsViewComponentWorkLogGlossaryListPane.EVENT_BTN_GLOSSARY_SEARCH_CLEAR_CLICK
+    )
+    def btn_glossary_search_clear_click(self) -> None:
+        """
+        Summary:
+            用語集の検索条件クリアボタン押下時に全検索条件を空にして全件を再表示します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            用語集の検索クリアボタンクリック - キーワード・業務・タイミング条件がクリアされ全件表示に戻る。
+        """
+        self._fws_view_work_log_obj.fws_view_component_work_log_glossary_list_pane_obj.set_search_criteria(
+            work_category="",
+            timing="",
+            keyword="",
+        )
+        self._reload_glossary_entries(
+            selected_entry_id=self._current_glossary_entry_id,
+            notify_count=True,
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_glossary_list_pane.FwsViewComponentWorkLogGlossaryListPane.EVENT_TRV_GLOSSARY_SELECT
+    )
+    def trv_glossary_select(self, entry_id: str) -> None:
+        """
+        Summary:
+            用語一覧テーブルで行が選択された際に該当レコードを左フォームへ読み込みます。
+        Args:
+            entry_id: str - 選択された用語レコードID。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            用語一覧の行選択 - 選択した用語の内容が左フォームへ編集モードで読み込まれる。
+        """
+        try:
+            record: fws_types_work_log.FwsGlossaryRecord = (
+                self._fws_business_work_log_glossary_obj.get_glossary_entry(entry_id)
+            )
+        except ValueError as err:
+            self._notify_warning(str(err), show_dialog=False)
+            self._reload_glossary_entries(notify_count=False)
+            return
+
+        self._current_glossary_entry_id = record["entry_id"]
+        self._fws_view_work_log_obj.fws_view_component_work_log_glossary_form_pane_obj.set_form_data(
+            work_category=record["work_category"],
+            timing=record["timing"],
+            term=record["term"],
+            description=record["description"],
+            is_edit_mode=True,
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_work_log.FwsViewWorkLog.EVENT_WIN_MAIN_REFRESH_KEY_PRESS
+    )
+    def win_main_refresh_key_press(self) -> None:
+        """
+        Summary:
+            Ctrl+Alt+F5 キー押下時に共通マスタ・フォント・テーマ・両タブの候補と一覧を再読み込みします。
+        Description:
+            未保存フォーム入力を保護するため、各左フォーム内容は上書きせず候補と一覧のみ再取得します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            Ctrl+Alt+F5 キー押下 - 共通マスタ・テーマ・フォント・行動記録および用語集の一覧が再読み込みされる。
+        """
+        fws_common_master.initialize(
+            fws_const_work_log.FWS_APP_PATHS.path_master_common_db,
+            fws_const_work_log.APP_TOOL_ID,
+        )
+        fws_const_work_log.reload_master_values()
+        self._fws_view_work_log_obj.refresh_font_and_theme()
+        self._reload_tag_candidates()
+        self._reload_work_logs(selected_log_id=self._current_log_id, notify_count=False)
+        self._reload_glossary_candidates()
+        self._reload_glossary_entries(
+            selected_entry_id=self._current_glossary_entry_id,
+            notify_count=False,
+        )
+        self._notify_info(
+            fws_const_work_log.get_message(fws_const_work_log.MSG_INFO_REFRESHED)
+        )
+
+    @fws_gui_wgt_window.on_event(fws_view_work_log.FwsViewWorkLog.EVENT_WIN_MAIN_CLOSE)
+    def win_main_close(self) -> None:
+        """
+        Summary:
+            セッションを保存し、ロガーを解放した上でメイン画面を破棄して終了します。
+        Description:
+            保存処理やロガー終了処理で例外が発生した場合でも二重 finally 節により
+            確実にビューの destroy() を実行してアプリケーションを終了します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            メインウィンドウの閉じるボタン押下 - 現在のセッション状態が保存され、アプリケーションが終了する。
+        """
+        try:
+            self._save_session()
+        finally:
+            try:
+                fws_const_work_log.APP_LOGGER.close()
+            finally:
+                self._fws_view_work_log_obj.destroy()
+    #endregion
+
+    #region Private Methods
+    def _load_session(self) -> None:
+        """
+        Summary:
+            セッション JSON の main セクションを読み込み、画面状態を一括復元します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._session_data = fws_json.load_json_section(
+            fws_const_work_log.FWS_APP_PATHS.path_app_session_file,
+            fws_const_work_log.SESSION_SECTION_MAIN,
+        )
+        self._fws_view_work_log_obj.set_window_size(
+            self._session_data.get(fws_const_work_log.SESSION_KEY_WINDOW_WIDTH),
+            self._session_data.get(fws_const_work_log.SESSION_KEY_WINDOW_HEIGHT),
+        )
+        self._fws_view_work_log_obj.fws_window_control_bar_obj.set_state(
+            dark_mode=self._session_data.get(fws_const_work_log.SESSION_KEY_DARK_MODE),
+            topmost=self._session_data.get(fws_const_work_log.SESSION_KEY_TOPMOST),
+            alpha=self._session_data.get(fws_const_work_log.SESSION_KEY_ALPHA),
+            font_size=self._session_data.get(fws_const_work_log.SESSION_KEY_FONT_SIZE),
+        )
+        self._fws_view_work_log_obj.fws_paned_window_obj.set_sash_positions(
+            self._session_data.get(fws_const_work_log.SESSION_KEY_MAIN_SASH_POSITIONS),
+        )
+        self._fws_view_work_log_obj.fws_paned_window_glossary_obj.set_sash_positions(
+            self._session_data.get(fws_const_work_log.SESSION_KEY_GLOSSARY_SASH_POSITIONS),
+        )
+
+    def _save_session(self) -> None:
+        """
+        Summary:
+            現在の通常ウィンドウサイズ・制御バー状態・横3分割および右ペイン上下サッシュ位置をセッション JSON へ保存します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        normal_size: tuple[int, int] | None = (
+            self._fws_view_work_log_obj.get_normal_window_size()
+        )
+        if normal_size is not None:
+            (
+                self._session_data[fws_const_work_log.SESSION_KEY_WINDOW_WIDTH],
+                self._session_data[fws_const_work_log.SESSION_KEY_WINDOW_HEIGHT],
+            ) = normal_size
+
+        control_state: dict[str, Any] = (
+            self._fws_view_work_log_obj.fws_window_control_bar_obj.get_state()
+        )
+        self._session_data[fws_const_work_log.SESSION_KEY_TOPMOST] = control_state["topmost"]
+        self._session_data[fws_const_work_log.SESSION_KEY_ALPHA] = control_state["alpha"]
+        self._session_data[fws_const_work_log.SESSION_KEY_DARK_MODE] = control_state["dark_mode"]
+        self._session_data[fws_const_work_log.SESSION_KEY_FONT_SIZE] = control_state["font_size"]
+
+        # 最小化・未描画時の 0 や空リストで前回保存値を潰さないよう正数のみ保存する
+        sash_entries: list[tuple[str, list[int]]] = [
+            (
+                fws_const_work_log.SESSION_KEY_MAIN_SASH_POSITIONS,
+                self._fws_view_work_log_obj.fws_paned_window_obj.get_sash_positions(),
+            ),
+            (
+                fws_const_work_log.SESSION_KEY_GLOSSARY_SASH_POSITIONS,
+                self._fws_view_work_log_obj.fws_paned_window_glossary_obj.get_sash_positions(),
+            ),
+        ]
+        for session_key, positions in sash_entries:
+            if positions and all(pos > 0 for pos in positions):
+                self._session_data[session_key] = positions
+
+        fws_json.save_json_section(
+            fws_const_work_log.FWS_APP_PATHS.path_app_session_file,
+            fws_const_work_log.SESSION_SECTION_MAIN,
+            self._session_data,
+        )
+
+    def _reload_tag_candidates(self) -> None:
+        """
+        Summary:
+            行動タグ候補一覧を再取得し、行動記録フォームおよび検索バーへ反映します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        tags: list[str] = self._fws_business_work_log_obj.get_action_tag_candidates()
+        self._fws_view_work_log_obj.fws_view_component_work_log_form_pane_obj.set_tag_candidates(
+            tags
+        )
+        self._fws_view_work_log_obj.fws_view_component_work_log_list_pane_obj.set_tag_candidates(
+            tags
+        )
+
+    def _reload_work_logs(
+        self,
+        selected_log_id: str = "",
+        notify_count: bool = False,
+    ) -> None:
+        """
+        Summary:
+            現在の検索条件で行動記録一覧を再取得・再描画します。
+        Args:
+            selected_log_id: str - 再描画後に再選択する行動記録ID（未選択時は空文字）。
+            notify_count: bool - ステータスバーへ検索件数を表示する場合は True。
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_view_component_work_log_list_pane_obj: (
+            fws_view_component_work_log_list_pane.FwsViewComponentWorkLogListPane
+        ) = self._fws_view_work_log_obj.fws_view_component_work_log_list_pane_obj
+        criteria: fws_types_work_log.FwsWorkLogSearchCriteria = (
+            fws_view_component_work_log_list_pane_obj.get_search_criteria()
+        )
+        try:
+            records: list[fws_types_work_log.FwsWorkLogRecord] = (
+                self._fws_business_work_log_obj.search_work_logs(criteria)
+            )
+        except ValueError as err:
+            self._notify_warning(str(err), show_dialog=True)
+            return
+
+        fws_view_component_work_log_list_pane_obj.set_work_logs(records, selected_log_id)
+        if notify_count:
+            self._notify_info(
+                fws_const_work_log.get_message(
+                    fws_const_work_log.MSG_INFO_SEARCH_COUNT,
+                    [len(records)],
+                )
+            )
+
+    def _reset_form_to_new(
+        self,
+        clear_list_selection: bool = True,
+        focus_tag: bool = False,
+    ) -> None:
+        """
+        Summary:
+            行動記録タブの編集状態とフォーム表示を現在日時の新規登録モードへリセットします。
+        Args:
+            clear_list_selection: bool - 一覧の選択状態を解除する場合は True。
+            focus_tag: bool - リセット後に行動タグ欄へフォーカスを移動する場合は True。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._current_log_id = ""
+        if clear_list_selection:
+            self._fws_view_work_log_obj.fws_view_component_work_log_list_pane_obj.clear_selection()
+        fws_view_component_work_log_form_pane_obj: (
+            fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane
+        ) = self._fws_view_work_log_obj.fws_view_component_work_log_form_pane_obj
+        fws_view_component_work_log_form_pane_obj.set_form_data(
+            action_tag="",
+            action_date=self._fws_business_work_log_obj.get_current_date_str(),
+            action_time=self._fws_business_work_log_obj.get_current_time_str(),
+            memo="",
+            is_edit_mode=False,
+        )
+        if focus_tag:
+            fws_view_component_work_log_form_pane_obj.focus_action_tag()
+
+    def _resolve_target_log_id(self) -> str:
+        """
+        Summary:
+            削除対象となる行動記録IDを解決します。
+        Args:
+            なし
+        Returns:
+            str - 対象の行動記録ID（未選択時は空文字）。
+        """
+        if self._current_log_id:
+            return self._current_log_id
+        return (
+            self._fws_view_work_log_obj.fws_view_component_work_log_list_pane_obj.get_selected_log_id()
+        )
+
+    def _reload_glossary_candidates(self) -> None:
+        """
+        Summary:
+            業務およびタイミング候補一覧を再取得し、用語集フォームおよび検索バーへ反映します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        work_categories: list[str] = (
+            self._fws_business_work_log_glossary_obj.get_work_category_candidates()
+        )
+        timings: list[str] = self._fws_business_work_log_glossary_obj.get_timing_candidates()
+        self._fws_view_work_log_obj.fws_view_component_work_log_glossary_form_pane_obj.set_candidates(
+            work_categories,
+            timings,
+        )
+        self._fws_view_work_log_obj.fws_view_component_work_log_glossary_list_pane_obj.set_candidates(
+            work_categories,
+            timings,
+        )
+
+    def _reload_glossary_entries(
+        self,
+        selected_entry_id: str = "",
+        notify_count: bool = False,
+    ) -> None:
+        """
+        Summary:
+            現在の検索条件で用語一覧を再取得・再描画します。
+        Args:
+            selected_entry_id: str - 再描画後に再選択する用語ID（未選択時は空文字）。
+            notify_count: bool - ステータスバーへ検索件数を表示する場合は True。
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_view_component_work_log_glossary_list_pane_obj: (
+            fws_view_component_work_log_glossary_list_pane.FwsViewComponentWorkLogGlossaryListPane
+        ) = self._fws_view_work_log_obj.fws_view_component_work_log_glossary_list_pane_obj
+        criteria: fws_types_work_log.FwsGlossarySearchCriteria = (
+            fws_view_component_work_log_glossary_list_pane_obj.get_search_criteria()
+        )
+        records: list[fws_types_work_log.FwsGlossaryRecord] = (
+            self._fws_business_work_log_glossary_obj.search_glossary_entries(criteria)
+        )
+        fws_view_component_work_log_glossary_list_pane_obj.set_glossary_entries(
+            records,
+            selected_entry_id,
+        )
+        if notify_count:
+            self._notify_info(
+                fws_const_work_log.get_message(
+                    fws_const_work_log.MSG_INFO_GLOSSARY_SEARCH_COUNT,
+                    [len(records)],
+                )
+            )
+
+    def _reset_glossary_form_to_new(
+        self,
+        clear_list_selection: bool = True,
+        focus_category: bool = False,
+    ) -> None:
+        """
+        Summary:
+            用語集タブの編集状態とフォーム表示を新規登録モードへリセットします。
+        Args:
+            clear_list_selection: bool - 一覧の選択状態を解除する場合は True。
+            focus_category: bool - リセット後に業務欄へフォーカスを移動する場合は True。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._current_glossary_entry_id = ""
+        if clear_list_selection:
+            self._fws_view_work_log_obj.fws_view_component_work_log_glossary_list_pane_obj.clear_selection()
+        fws_view_component_work_log_glossary_form_pane_obj: (
+            fws_view_component_work_log_glossary_form_pane.FwsViewComponentWorkLogGlossaryFormPane
+        ) = self._fws_view_work_log_obj.fws_view_component_work_log_glossary_form_pane_obj
+        fws_view_component_work_log_glossary_form_pane_obj.set_form_data(
+            work_category="",
+            timing="",
+            term="",
+            description="",
+            is_edit_mode=False,
+        )
+        if focus_category:
+            fws_view_component_work_log_glossary_form_pane_obj.focus_work_category()
+
+    def _resolve_target_glossary_entry_id(self) -> str:
+        """
+        Summary:
+            削除対象となる用語IDを解決します。
+        Args:
+            なし
+        Returns:
+            str - 対象の用語ID（未選択時は空文字）。
+        """
+        if self._current_glossary_entry_id:
+            return self._current_glossary_entry_id
+        return (
+            self._fws_view_work_log_obj.fws_view_component_work_log_glossary_list_pane_obj.get_selected_entry_id()
+        )
+
+    def _notify_info(self, message: str) -> None:
+        """
+        Summary:
+            ステータスバーへ通常情報メッセージを表示します。
+        Args:
+            message: str - 表示するメッセージ文字列。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._fws_view_work_log_obj.fws_status_bar_obj.set_message(
+            message,
+            fws_gui_wgt_status_bar.FwsStatusLevelEnum.INFO,
+        )
+
+    def _notify_warning(self, message: str, show_dialog: bool = False) -> None:
+        """
+        Summary:
+            ステータスバーへ警告メッセージを表示し、必要に応じて警告ダイアログも表示します。
+        Args:
+            message: str - 表示する警告メッセージ文字列。
+            show_dialog: bool - 警告ダイアログも併せて表示する場合は True。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._fws_view_work_log_obj.fws_status_bar_obj.set_message(
+            message,
+            fws_gui_wgt_status_bar.FwsStatusLevelEnum.WARNING,
+        )
+        if show_dialog:
+            fws_gui_util_dialog.show_warning(
+                fws_const_work_log.WINDOW_TITLE,
+                message,
+                parent=self._fws_view_work_log_obj,
+            )
+    #endregion
+#endregion
+<<<FWS_FILE_END path="views/event/fws_event_work_log.py" >>>
+<<<FWS_FILE_BEGIN path="views/view/component/fws_view_component_work_log_form_pane.py" sha256="f077e8d74ab256274c88038e66123547b31b92157f3b74d3d95760540c05a0c9" eof_nl="1" >>>
+"""
+Summary:
+    行動記録ツールの左ペイン（登録・編集フォーム）コンポーネントモジュール。
+Description:
+    行動タグ（部分一致絞り込みコンボボックス）・日付・時間・複数行メモの入力欄、
+    今日／今クイック入力ボタン、および新規・登録／更新・削除・クリア操作ボタンをまとめた
+    左ペイン用フレームコンポーネントを提供します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+#region imports
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.utils import fws_gui_util_widget
+from fws_lib.gui.widgets import fws_gui_wgt_text_scrolled
+from fws_lib.gui.widgets import fws_gui_wgt_window
+
+from fws_apps.tkinter.fws_work_log.constant import fws_types_work_log
+#endregion
+
+
+#region classes
+class FwsViewComponentWorkLogFormPane(ttk.Frame):
+    """
+    Summary:
+        行動記録の新規登録・編集入力欄をまとめた左ペインコンポーネントクラス。
+    Description:
+        ttk.Frame を継承し、モード表示、行動タグコンボボックス、日付・時間入力欄、
+        スクロール付きメモ欄（FwsTextScrolled）、および各種操作ボタンを配置します。
+        各種ユーザー操作は fws_gui_wgt_window.emit_event() 経由で所属ウィンドウへ通知します。
+    Example:
+        fws_view_component_work_log_form_pane_obj = FwsViewComponentWorkLogFormPane(parent_pane)
+        # -> <FwsViewComponentWorkLogFormPane object>
+    """
+
+    EVENT_BTN_NEW_CLICK: str = "btn_new_click"
+    """str - 新規モード切替ボタン押下イベント名"""
+
+    EVENT_BTN_TODAY_CLICK: str = "btn_today_click"
+    """str - 日付の今日ボタン押下イベント名"""
+
+    EVENT_BTN_NOW_CLICK: str = "btn_now_click"
+    """str - 時間の今ボタン押下イベント名"""
+
+    EVENT_BTN_SAVE_CLICK: str = "btn_save_click"
+    """str - 登録／更新ボタン押下イベント名"""
+
+    EVENT_BTN_DELETE_CLICK: str = "btn_delete_click"
+    """str - 削除ボタン押下イベント名"""
+
+    EVENT_BTN_CLEAR_CLICK: str = "btn_clear_click"
+    """str - フォームクリアボタン押下イベント名"""
+
+    EVENT_TXT_MEMO_INSERT_DATE_KEY_PRESS: str = "txt_memo_insert_date_key_press"
+    """str - メモ欄での Ctrl+; 日付挿入ショートカット押下イベント名"""
+
+    EVENT_TXT_MEMO_INSERT_TIME_KEY_PRESS: str = "txt_memo_insert_time_key_press"
+    """str - メモ欄での Ctrl+: / Ctrl+Shift+; 時間挿入ショートカット押下イベント名"""
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: tk.Misc,
+        style: str = "Border.TFrame",
+        padding: Any = 8,
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            登録・編集フォームペインを生成し、ウィジェット構築・イベント登録・テーマ適用を行います。
+        Description:
+            既定スタイル・余白として Border.TFrame / 8 を適用し、
+            行動タグ・日付・時間・メモ・操作ボタンを生成配置してテーマを適用します。
+        Args:
+            parent: tk.Misc - 配置先の親ウィジェット。
+            style: str - フレームスタイル名。既定値は "Border.TFrame"。
+            padding: Any - フレーム内側余白。既定値は 8。
+            **kwargs: Any - ttk.Frame へ透過的に渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_form_pane_obj = FwsViewComponentWorkLogFormPane(parent_pane)
+            # -> <FwsViewComponentWorkLogFormPane object>
+        """
+        super().__init__(parent, style=style, padding=padding, **kwargs)
+        self._tag_candidates: list[str] = []
+        """list[str] - 行動タグコンボボックスの絞り込み元候補一覧"""
+
+        self._lbl_mode: ttk.Label
+        """ttk.Label - 現在の登録／編集モード表示ラベル"""
+        self._btn_new: ttk.Button
+        """ttk.Button - 新規登録モード切替ボタン"""
+        self._cmb_action_tag: ttk.Combobox
+        """ttk.Combobox - 行動タグ入力・選択コンボボックス"""
+        self._ent_action_date: ttk.Entry
+        """ttk.Entry - 行動日付入力欄（YYYY-MM-DD）"""
+        self._btn_today: ttk.Button
+        """ttk.Button - 当日日付入力ボタン"""
+        self._ent_action_time: ttk.Entry
+        """ttk.Entry - 行動時間入力欄（HH:MM）"""
+        self._btn_now: ttk.Button
+        """ttk.Button - 現在時刻入力ボタン"""
+        self._fws_text_scrolled_memo_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled
+        """fws_gui_wgt_text_scrolled.FwsTextScrolled - 行動メモ入力テキスト欄"""
+        self._btn_save: ttk.Button
+        """ttk.Button - 登録／更新実行ボタン"""
+        self._btn_delete: ttk.Button
+        """ttk.Button - 選択中行動記録の削除ボタン"""
+        self._btn_clear: ttk.Button
+        """ttk.Button - 入力内容クリアボタン"""
+
+        self._create_widgets()
+        self._bind_events()
+        fws_gui_util_style.apply_widget_theme(self)
+
+    def _create_widgets(self) -> None:
+        """
+        Summary:
+            モードヘッダ・各入力欄・メモ領域・下部操作ボタンを生成して配置します。
+        Description:
+            メモ入力欄のみ縦方向へ伸縮させ、他入力欄およびボタン行は固定高さで配置します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.columnconfigure(0, weight=1)
+
+        frm_header: ttk.Frame = ttk.Frame(self)
+        frm_header.grid(row=0, column=0, sticky=tk.EW, pady=(0, 8))
+        frm_header.columnconfigure(0, weight=1)
+
+        self._lbl_mode = ttk.Label(frm_header, text="行動記録 [新規登録]")
+        self._lbl_mode.grid(row=0, column=0, sticky=tk.W)
+
+        self._btn_new = ttk.Button(frm_header, text="新規 (Ctrl+Alt+N)")
+        self._btn_new.grid(row=0, column=1, sticky=tk.E)
+
+        lbl_tag: ttk.Label = ttk.Label(self, text="行動タグ")
+        lbl_tag.grid(row=1, column=0, sticky=tk.W)
+
+        self._cmb_action_tag = ttk.Combobox(self)
+        self._cmb_action_tag.grid(row=2, column=0, sticky=tk.EW, pady=(2, 8))
+
+        lbl_date: ttk.Label = ttk.Label(self, text="日付（YYYY-MM-DD）")
+        lbl_date.grid(row=3, column=0, sticky=tk.W)
+
+        frm_date: ttk.Frame = ttk.Frame(self)
+        frm_date.grid(row=4, column=0, sticky=tk.EW, pady=(2, 8))
+        frm_date.columnconfigure(0, weight=1)
+
+        self._ent_action_date = ttk.Entry(frm_date)
+        self._ent_action_date.grid(row=0, column=0, sticky=tk.EW, padx=(0, 4))
+
+        self._btn_today = ttk.Button(frm_date, text="今日", width=6)
+        self._btn_today.grid(row=0, column=1, sticky=tk.E)
+
+        lbl_time: ttk.Label = ttk.Label(self, text="時間（HH:MM）")
+        lbl_time.grid(row=5, column=0, sticky=tk.W)
+
+        frm_time: ttk.Frame = ttk.Frame(self)
+        frm_time.grid(row=6, column=0, sticky=tk.EW, pady=(2, 8))
+        frm_time.columnconfigure(0, weight=1)
+
+        self._ent_action_time = ttk.Entry(frm_time)
+        self._ent_action_time.grid(row=0, column=0, sticky=tk.EW, padx=(0, 4))
+
+        self._btn_now = ttk.Button(frm_time, text="今", width=6)
+        self._btn_now.grid(row=0, column=1, sticky=tk.E)
+
+        lbl_memo: ttk.Label = ttk.Label(self, text="メモ（日付: Ctrl+; / 時間: Ctrl+:）")
+        lbl_memo.grid(row=7, column=0, sticky=tk.W)
+
+        # メモ入力欄をペインの余剰高さに合わせて伸縮させる
+        self.rowconfigure(8, weight=1)
+        self._fws_text_scrolled_memo_obj = fws_gui_wgt_text_scrolled.FwsTextScrolled(
+            self,
+            undo=True,
+            wrap=tk.WORD,
+            height=8,
+        )
+        self._fws_text_scrolled_memo_obj.grid(row=8, column=0, sticky=tk.NSEW, pady=(2, 8))
+
+        frm_actions: ttk.Frame = ttk.Frame(self)
+        frm_actions.grid(row=9, column=0, sticky=tk.EW)
+        frm_actions.columnconfigure(0, weight=2)
+        frm_actions.columnconfigure(1, weight=1)
+        frm_actions.columnconfigure(2, weight=1)
+
+        self._btn_save = ttk.Button(frm_actions, text="登録 (Ctrl+S)")
+        self._btn_save.grid(row=0, column=0, sticky=tk.EW, padx=(0, 4))
+
+        self._btn_delete = ttk.Button(frm_actions, text="削除", state=tk.DISABLED)
+        self._btn_delete.grid(row=0, column=1, sticky=tk.EW, padx=4)
+
+        self._btn_clear = ttk.Button(frm_actions, text="クリア")
+        self._btn_clear.grid(row=0, column=2, sticky=tk.EW, padx=(4, 0))
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            ボタン操作、行動タグコンボボックスの部分一致絞り込み、およびメモ欄の日付・時間ショートカットを接続します。
+        Description:
+            無名 lambda を使わず、名前付き内部ハンドラ経由で emit_event() を送出します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_util_widget.bind_combobox_filter(
+            self._cmb_action_tag,
+            self._get_tag_candidates,
+        )
+        self._btn_new.configure(command=self._on_new_click)
+        self._btn_today.configure(command=self._on_today_click)
+        self._btn_now.configure(command=self._on_now_click)
+        self._btn_save.configure(command=self._on_save_click)
+        self._btn_delete.configure(command=self._on_delete_click)
+        self._btn_clear.configure(command=self._on_clear_click)
+
+        # Excel 互換の日付（Ctrl+;）・時間（JIS: Ctrl+: / US: Ctrl+Shift+;）挿入ショートカットをメモ欄へ接続
+        memo_text: tk.Text = self._fws_text_scrolled_memo_obj.text_widget
+        memo_text.bind("<Control-semicolon>", self._on_memo_insert_date_key_press)
+        memo_text.bind("<Control-colon>", self._on_memo_insert_time_key_press)
+        memo_text.bind("<Control-Shift-colon>", self._on_memo_insert_time_key_press)
+        memo_text.bind("<Control-Shift-semicolon>", self._on_memo_insert_time_key_press)
+    #endregion
+
+    #region Public Methods
+    #region Getter / Setter
+    def get_form_input(self) -> fws_types_work_log.FwsWorkLogFormInput:
+        """
+        Summary:
+            フォーム上の行動タグ・日付・時間・メモの現在入力値を取得します。
+        Description:
+            各入力ウィジェットから文字列を取り出して FwsWorkLogFormInput 辞書として返却します。
+        Args:
+            なし
+        Returns:
+            fws_types_work_log.FwsWorkLogFormInput - 現在のフォーム入力値辞書。
+        Example:
+            data = fws_view_component_work_log_form_pane_obj.get_form_input()
+            # -> {'action_tag': '調査', 'action_date': '2026-12-30', 'action_time': '09:30', 'memo': ''}
+        """
+        return {
+            "action_tag": self._cmb_action_tag.get(),
+            "action_date": self._ent_action_date.get(),
+            "action_time": self._ent_action_time.get(),
+            "memo": self._fws_text_scrolled_memo_obj.get("1.0", "end-1c"),
+        }
+
+    def set_form_data(
+        self,
+        action_tag: str,
+        action_date: str,
+        action_time: str,
+        memo: str,
+        is_edit_mode: bool,
+    ) -> None:
+        """
+        Summary:
+            フォームの全入力欄およびモード表示・ボタン状態を反映します。
+        Description:
+            新規登録モードと編集モードに応じてモードラベル・保存ボタン文言・削除ボタン活性状態を切り替え、
+            行動タグ・日付・時間・メモを設定します。メモ設定時は Undo 履歴をリセットします。
+        Args:
+            action_tag: str - 設定する行動タグ文字列。
+            action_date: str - 設定する日付文字列（YYYY-MM-DD）。
+            action_time: str - 設定する時間文字列（HH:MM）。
+            memo: str - 設定するメモ文字列。
+            is_edit_mode: bool - 既存レコード編集モードの場合は True、新規登録モードの場合は False。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_form_pane_obj.set_form_data(
+                "調査", "2026-12-30", "09:30", "ログ確認", False
+            )
+            # -> None
+        """
+        if is_edit_mode:
+            self._lbl_mode.configure(text="行動記録 [編集モード]")
+            self._btn_save.configure(text="更新 (Ctrl+S)")
+            self._btn_delete.configure(state=tk.NORMAL)
+        else:
+            self._lbl_mode.configure(text="行動記録 [新規登録]")
+            self._btn_save.configure(text="登録 (Ctrl+S)")
+            self._btn_delete.configure(state=tk.DISABLED)
+
+        self._cmb_action_tag.set(action_tag)
+        self.set_action_date(action_date)
+        self.set_action_time(action_time)
+
+        self._fws_text_scrolled_memo_obj.delete("1.0", tk.END)
+        if memo:
+            self._fws_text_scrolled_memo_obj.insert("1.0", memo)
+        self._fws_text_scrolled_memo_obj.text_widget.edit_reset()
+
+    def set_action_date(self, date_text: str) -> None:
+        """
+        Summary:
+            日付入力欄の文字列を置き換えます。
+        Description:
+            既存の入力値をクリアしてから指定文字列を挿入します。
+        Args:
+            date_text: str - 設定する日付文字列（YYYY-MM-DD）。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_form_pane_obj.set_action_date("2026-12-30")
+            # -> None
+        """
+        self._ent_action_date.delete(0, tk.END)
+        self._ent_action_date.insert(0, date_text)
+
+    def set_action_time(self, time_text: str) -> None:
+        """
+        Summary:
+            時間入力欄の文字列を置き換えます。
+        Description:
+            既存の入力値をクリアしてから指定文字列を挿入します。
+        Args:
+            time_text: str - 設定する時間文字列（HH:MM）。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_form_pane_obj.set_action_time("09:30")
+            # -> None
+        """
+        self._ent_action_time.delete(0, tk.END)
+        self._ent_action_time.insert(0, time_text)
+
+    def set_tag_candidates(self, tags: list[str]) -> None:
+        """
+        Summary:
+            行動タグコンボボックスの候補一覧を更新します。
+        Description:
+            内部候補リストとコンボボックスの values を更新します。現在の入力文字列は保持します。
+        Args:
+            tags: list[str] - 行動タグ候補文字列一覧。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_form_pane_obj.set_tag_candidates(["調査", "実装"])
+            # -> None
+        """
+        self._tag_candidates = list(tags)
+        self._cmb_action_tag.configure(values=self._tag_candidates)
+    #endregion
+
+    def focus_action_tag(self) -> None:
+        """
+        Summary:
+            行動タグ入力欄へフォーカスを移動します。
+        Description:
+            新規入力開始時に素早くタグを入力できるようフォーカスを設定します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_form_pane_obj.focus_action_tag()
+            # -> None
+        """
+        self._cmb_action_tag.focus_set()
+
+    def insert_text_at_memo_cursor(self, text: str) -> None:
+        """
+        Summary:
+            メモ入力欄の現在カーソル位置へ指定文字列を挿入します。
+        Description:
+            選択範囲がある場合は選択テキストを置き換えて挿入し、挿入位置が表示されるようスクロールします。
+        Args:
+            text: str - 挿入する文字列（例: "2026-12-30" や "09:30"）。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_form_pane_obj.insert_text_at_memo_cursor("2026-12-30")
+            # -> None
+        """
+        memo_text: tk.Text = self._fws_text_scrolled_memo_obj.text_widget
+        if memo_text.tag_ranges(tk.SEL):
+            sel_start: str = memo_text.index(tk.SEL_FIRST)
+            memo_text.delete(tk.SEL_FIRST, tk.SEL_LAST)
+            memo_text.mark_set(tk.INSERT, sel_start)
+        memo_text.insert(tk.INSERT, text)
+        memo_text.see(tk.INSERT)
+    #endregion
+
+    #region Private Methods
+    def _get_tag_candidates(self) -> list[str]:
+        """
+        Summary:
+            bind_combobox_filter から参照される現在の行動タグ候補一覧を返却します。
+        Args:
+            なし
+        Returns:
+            list[str] - 行動タグ候補一覧。
+        """
+        return self._tag_candidates
+
+    def _on_new_click(self) -> None:
+        """
+        Summary:
+            新規ボタン押下を所属ウィンドウへイベント通知します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_NEW_CLICK)
+
+    def _on_today_click(self) -> None:
+        """
+        Summary:
+            今日ボタン押下を所属ウィンドウへイベント通知します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_TODAY_CLICK)
+
+    def _on_now_click(self) -> None:
+        """
+        Summary:
+            今ボタン押下を所属ウィンドウへイベント通知します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_NOW_CLICK)
+
+    def _on_save_click(self) -> None:
+        """
+        Summary:
+            登録／更新ボタン押下を所属ウィンドウへイベント通知します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_SAVE_CLICK)
+
+    def _on_delete_click(self) -> None:
+        """
+        Summary:
+            削除ボタン押下を所属ウィンドウへイベント通知します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_DELETE_CLICK)
+
+    def _on_clear_click(self) -> None:
+        """
+        Summary:
+            クリアボタン押下を所属ウィンドウへイベント通知します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_CLEAR_CLICK)
+
+    def _on_memo_insert_date_key_press(self, _event: tk.Event) -> str:
+        """
+        Summary:
+            メモ欄の Ctrl+; 押下による現在日付挿入要求を所属ウィンドウへ通知します。
+        Args:
+            _event: tk.Event - Tkinter キーイベントオブジェクト。
+        Returns:
+            str - 既定キー入力を抑止する "break"。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_TXT_MEMO_INSERT_DATE_KEY_PRESS)
+        return "break"
+
+    def _on_memo_insert_time_key_press(self, _event: tk.Event) -> str:
+        """
+        Summary:
+            メモ欄の Ctrl+: / Ctrl+Shift+; 押下による現在時刻挿入要求を所属ウィンドウへ通知します。
+        Args:
+            _event: tk.Event - Tkinter キーイベントオブジェクト。
+        Returns:
+            str - 既定キー入力を抑止する "break"。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_TXT_MEMO_INSERT_TIME_KEY_PRESS)
+        return "break"
+    #endregion
+#endregion
+<<<FWS_FILE_END path="views/view/component/fws_view_component_work_log_form_pane.py" >>>
+<<<FWS_FILE_BEGIN path="views/view/component/fws_view_component_work_log_glossary_form_pane.py" sha256="46737619b3f74bb1544b527dc32eab103dd91c95f12a07d5cba1a25f1b532c5f" eof_nl="1" >>>
+"""
+Summary:
+    行動記録ツールの用語集タブ左ペイン（登録・編集フォーム）コンポーネントモジュール。
+Description:
+    業務・タイミング（部分一致絞り込みコンボボックス）・用語/よく使う言葉・説明/メモの4項目入力欄、
+    および新規・登録／更新・削除・クリア操作ボタンをまとめた左ペイン用フレームコンポーネントを提供します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+#region imports
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.utils import fws_gui_util_widget
+from fws_lib.gui.widgets import fws_gui_wgt_text_scrolled
+from fws_lib.gui.widgets import fws_gui_wgt_window
+
+from fws_apps.tkinter.fws_work_log.constant import fws_types_work_log
+#endregion
+
+
+#region classes
+class FwsViewComponentWorkLogGlossaryFormPane(ttk.Frame):
+    """
+    Summary:
+        用語集の新規登録・編集入力欄をまとめた左ペインコンポーネントクラス。
+    Description:
+        ttk.Frame を継承し、モード表示、業務コンボボックス、タイミングコンボボックス、
+        用語・よく使う言葉入力欄、スクロール付き説明・メモ欄（FwsTextScrolled）、および操作ボタンを配置します。
+        各種ユーザー操作は fws_gui_wgt_window.emit_event() 経由で所属ウィンドウへ通知します。
+    Example:
+        fws_view_component_work_log_glossary_form_pane_obj = (
+            FwsViewComponentWorkLogGlossaryFormPane(parent_pane)
+        )
+        # -> <FwsViewComponentWorkLogGlossaryFormPane object>
+    """
+
+    EVENT_BTN_GLOSSARY_NEW_CLICK: str = "btn_glossary_new_click"
+    """str - 用語集フォームの新規ボタン押下イベント名"""
+
+    EVENT_BTN_GLOSSARY_SAVE_CLICK: str = "btn_glossary_save_click"
+    """str - 用語集フォームの登録／更新ボタン押下イベント名"""
+
+    EVENT_BTN_GLOSSARY_DELETE_CLICK: str = "btn_glossary_delete_click"
+    """str - 用語集フォームの削除ボタン押下イベント名"""
+
+    EVENT_BTN_GLOSSARY_CLEAR_CLICK: str = "btn_glossary_clear_click"
+    """str - 用語集フォームのクリアボタン押下イベント名"""
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: tk.Misc,
+        style: str = "Border.TFrame",
+        padding: Any = 8,
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            用語集登録・編集フォームペインを生成し、ウィジェット構築・イベント登録・テーマ適用を行います。
+        Args:
+            parent: tk.Misc - 配置先の親ウィジェット。
+            style: str - フレームスタイル名。既定値は "Border.TFrame"。
+            padding: Any - フレーム内側余白。既定値は 8。
+            **kwargs: Any - ttk.Frame へ透過的に渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_glossary_form_pane_obj = (
+                FwsViewComponentWorkLogGlossaryFormPane(parent_pane)
+            )
+            # -> <FwsViewComponentWorkLogGlossaryFormPane object>
+        """
+        super().__init__(parent, style=style, padding=padding, **kwargs)
+        self._work_category_candidates: list[str] = []
+        """list[str] - 業務コンボボックスの絞り込み元候補一覧"""
+        self._timing_candidates: list[str] = []
+        """list[str] - タイミングコンボボックスの絞り込み元候補一覧"""
+
+        self._lbl_mode: ttk.Label
+        """ttk.Label - 現在の登録／編集モード表示ラベル"""
+        self._btn_new: ttk.Button
+        """ttk.Button - 新規登録モード切替ボタン"""
+        self._cmb_work_category: ttk.Combobox
+        """ttk.Combobox - 業務入力・選択コンボボックス"""
+        self._cmb_timing: ttk.Combobox
+        """ttk.Combobox - タイミング入力・選択コンボボックス"""
+        self._ent_term: ttk.Entry
+        """ttk.Entry - 用語・よく使う言葉入力欄"""
+        self._fws_text_scrolled_description_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled
+        """fws_gui_wgt_text_scrolled.FwsTextScrolled - 説明・メモ入力テキスト欄"""
+        self._btn_save: ttk.Button
+        """ttk.Button - 登録／更新実行ボタン"""
+        self._btn_delete: ttk.Button
+        """ttk.Button - 選択中用語の削除ボタン"""
+        self._btn_clear: ttk.Button
+        """ttk.Button - 入力内容クリアボタン"""
+
+        self._create_widgets()
+        self._bind_events()
+        fws_gui_util_style.apply_widget_theme(self)
+
+    def _create_widgets(self) -> None:
+        """
+        Summary:
+            モードヘッダ・業務・タイミング・用語・説明・下部操作ボタンを生成して配置します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.columnconfigure(0, weight=1)
+
+        frm_header: ttk.Frame = ttk.Frame(self)
+        frm_header.grid(row=0, column=0, sticky=tk.EW, pady=(0, 6))
+        frm_header.columnconfigure(0, weight=1)
+
+        self._lbl_mode = ttk.Label(frm_header, text="用語集 [新規登録]")
+        self._lbl_mode.grid(row=0, column=0, sticky=tk.W)
+
+        self._btn_new = ttk.Button(frm_header, text="新規 (Ctrl+Alt+N)")
+        self._btn_new.grid(row=0, column=1, sticky=tk.E)
+
+        # 右ペイン下段の縦スペースを有効活用するため、業務とタイミングを横並びに配置する
+        frm_meta: ttk.Frame = ttk.Frame(self)
+        frm_meta.grid(row=1, column=0, sticky=tk.EW, pady=(0, 6))
+        frm_meta.columnconfigure(0, weight=1)
+        frm_meta.columnconfigure(1, weight=1)
+
+        lbl_work_category: ttk.Label = ttk.Label(frm_meta, text="業務")
+        lbl_work_category.grid(row=0, column=0, sticky=tk.W, padx=(0, 4))
+
+        lbl_timing: ttk.Label = ttk.Label(frm_meta, text="タイミング")
+        lbl_timing.grid(row=0, column=1, sticky=tk.W, padx=(4, 0))
+
+        self._cmb_work_category = ttk.Combobox(frm_meta)
+        self._cmb_work_category.grid(row=1, column=0, sticky=tk.EW, padx=(0, 4), pady=(2, 0))
+
+        self._cmb_timing = ttk.Combobox(frm_meta)
+        self._cmb_timing.grid(row=1, column=1, sticky=tk.EW, padx=(4, 0), pady=(2, 0))
+
+        lbl_term: ttk.Label = ttk.Label(self, text="用語・よく使う言葉（必須）")
+        lbl_term.grid(row=2, column=0, sticky=tk.W)
+
+        self._ent_term = ttk.Entry(self)
+        self._ent_term.grid(row=3, column=0, sticky=tk.EW, pady=(2, 6))
+
+        lbl_description: ttk.Label = ttk.Label(self, text="説明・メモ")
+        lbl_description.grid(row=4, column=0, sticky=tk.W)
+
+        # 説明・メモ欄をペインの余剰高さに合わせて伸縮させる
+        self.rowconfigure(5, weight=1)
+        self._fws_text_scrolled_description_obj = fws_gui_wgt_text_scrolled.FwsTextScrolled(
+            self,
+            undo=True,
+            wrap=tk.WORD,
+            height=4,
+        )
+        self._fws_text_scrolled_description_obj.grid(row=5, column=0, sticky=tk.NSEW, pady=(2, 6))
+
+        frm_actions: ttk.Frame = ttk.Frame(self)
+        frm_actions.grid(row=6, column=0, sticky=tk.EW)
+        frm_actions.columnconfigure(0, weight=2)
+        frm_actions.columnconfigure(1, weight=1)
+        frm_actions.columnconfigure(2, weight=1)
+
+        self._btn_save = ttk.Button(frm_actions, text="登録 (Ctrl+S)")
+        self._btn_save.grid(row=0, column=0, sticky=tk.EW, padx=(0, 4))
+
+        self._btn_delete = ttk.Button(frm_actions, text="削除", state=tk.DISABLED)
+        self._btn_delete.grid(row=0, column=1, sticky=tk.EW, padx=4)
+
+        self._btn_clear = ttk.Button(frm_actions, text="クリア")
+        self._btn_clear.grid(row=0, column=2, sticky=tk.EW, padx=(4, 0))
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            ボタン操作および業務・タイミングコンボボックスの部分一致絞り込みを接続します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_util_widget.bind_combobox_filter(
+            self._cmb_work_category,
+            self._get_work_category_candidates,
+        )
+        fws_gui_util_widget.bind_combobox_filter(
+            self._cmb_timing,
+            self._get_timing_candidates,
+        )
+        self._btn_new.configure(command=self._on_new_click)
+        self._btn_save.configure(command=self._on_save_click)
+        self._btn_delete.configure(command=self._on_delete_click)
+        self._btn_clear.configure(command=self._on_clear_click)
+    #endregion
+
+    #region Public Methods
+    #region Getter / Setter
+    def get_form_input(self) -> fws_types_work_log.FwsGlossaryFormInput:
+        """
+        Summary:
+            フォーム上の業務・タイミング・用語・説明の現在入力値を取得します。
+        Args:
+            なし
+        Returns:
+            fws_types_work_log.FwsGlossaryFormInput - 現在のフォーム入力値辞書。
+        Example:
+            data = fws_view_component_work_log_glossary_form_pane_obj.get_form_input()
+            # -> {'work_category': '障害対応', 'timing': '一次切り分け', 'term': '疎通確認', 'description': ''}
+        """
+        return {
+            "work_category": self._cmb_work_category.get(),
+            "timing": self._cmb_timing.get(),
+            "term": self._ent_term.get(),
+            "description": self._fws_text_scrolled_description_obj.get("1.0", "end-1c"),
+        }
+
+    def set_form_data(
+        self,
+        work_category: str,
+        timing: str,
+        term: str,
+        description: str,
+        is_edit_mode: bool,
+    ) -> None:
+        """
+        Summary:
+            フォームの全入力欄およびモード表示・ボタン状態を反映します。
+        Args:
+            work_category: str - 設定する業務文字列。
+            timing: str - 設定するタイミング文字列。
+            term: str - 設定する用語・よく使う言葉文字列。
+            description: str - 設定する説明・メモ文字列。
+            is_edit_mode: bool - 既存レコード編集モードの場合は True、新規登録モードの場合は False。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_glossary_form_pane_obj.set_form_data(
+                "障害対応", "一次切り分け", "疎通確認", "ping確認", False
+            )
+            # -> None
+        """
+        if is_edit_mode:
+            self._lbl_mode.configure(text="用語集 [編集モード]")
+            self._btn_save.configure(text="更新 (Ctrl+S)")
+            self._btn_delete.configure(state=tk.NORMAL)
+        else:
+            self._lbl_mode.configure(text="用語集 [新規登録]")
+            self._btn_save.configure(text="登録 (Ctrl+S)")
+            self._btn_delete.configure(state=tk.DISABLED)
+
+        self._cmb_work_category.set(work_category)
+        self._cmb_timing.set(timing)
+
+        self._ent_term.delete(0, tk.END)
+        self._ent_term.insert(0, term)
+
+        self._fws_text_scrolled_description_obj.delete("1.0", tk.END)
+        if description:
+            self._fws_text_scrolled_description_obj.insert("1.0", description)
+        self._fws_text_scrolled_description_obj.text_widget.edit_reset()
+
+    def set_candidates(
+        self,
+        work_categories: list[str],
+        timings: list[str],
+    ) -> None:
+        """
+        Summary:
+            業務およびタイミングコンボボックスの候補一覧を更新します。
+        Args:
+            work_categories: list[str] - 業務候補一覧。
+            timings: list[str] - タイミング候補一覧。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_glossary_form_pane_obj.set_candidates(
+                ["障害対応"], ["一次切り分け"]
+            )
+            # -> None
+        """
+        self._work_category_candidates = list(work_categories)
+        self._timing_candidates = list(timings)
+        self._cmb_work_category.configure(values=self._work_category_candidates)
+        self._cmb_timing.configure(values=self._timing_candidates)
+    #endregion
+
+    def focus_work_category(self) -> None:
+        """
+        Summary:
+            業務入力欄へフォーカスを移動します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_glossary_form_pane_obj.focus_work_category()
+            # -> None
+        """
+        self._cmb_work_category.focus_set()
+    #endregion
+
+    #region Private Methods
+    def _get_work_category_candidates(self) -> list[str]:
+        """
+        Summary:
+            bind_combobox_filter から参照される現在の業務候補一覧を返却します。
+        Args:
+            なし
+        Returns:
+            list[str] - 業務候補一覧。
+        """
+        return self._work_category_candidates
+
+    def _get_timing_candidates(self) -> list[str]:
+        """
+        Summary:
+            bind_combobox_filter から参照される現在のタイミング候補一覧を返却します。
+        Args:
+            なし
+        Returns:
+            list[str] - タイミング候補一覧。
+        """
+        return self._timing_candidates
+
+    def _on_new_click(self) -> None:
+        """
+        Summary:
+            新規ボタン押下を所属ウィンドウへイベント通知します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_GLOSSARY_NEW_CLICK)
+
+    def _on_save_click(self) -> None:
+        """
+        Summary:
+            登録／更新ボタン押下を所属ウィンドウへイベント通知します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_GLOSSARY_SAVE_CLICK)
+
+    def _on_delete_click(self) -> None:
+        """
+        Summary:
+            削除ボタン押下を所属ウィンドウへイベント通知します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_GLOSSARY_DELETE_CLICK)
+
+    def _on_clear_click(self) -> None:
+        """
+        Summary:
+            クリアボタン押下を所属ウィンドウへイベント通知します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_GLOSSARY_CLEAR_CLICK)
+    #endregion
+#endregion
+<<<FWS_FILE_END path="views/view/component/fws_view_component_work_log_glossary_form_pane.py" >>>
+<<<FWS_FILE_BEGIN path="views/view/component/fws_view_component_work_log_glossary_list_pane.py" sha256="0b4cf06d3780367f416a9ed1e30d77551af1914088cc31e0c831d08a5f6e69fb" eof_nl="1" >>>
+"""
+Summary:
+    行動記録ツールの用語集タブ右ペイン（検索バー・用語一覧テーブル）コンポーネントモジュール。
+Description:
+    スペース区切りANDキーワード検索欄（デバウンス検索・Enter即時検索対応）、
+    業務・タイミングの絞り込みコンボボックス、および業務・タイミング・用語・説明を並べて表示する
+    ソート・スクロール対応一覧テーブル（FwsTreeviewEditable）をまとめた右ペイン用フレームを提供します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+#region imports
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.utils import fws_gui_util_widget
+from fws_lib.gui.widgets import fws_gui_wgt_treeview_editable
+from fws_lib.gui.widgets import fws_gui_wgt_window
+
+from fws_apps.tkinter.fws_work_log.constant import fws_types_work_log
+#endregion
+
+
+#region classes
+class FwsViewComponentWorkLogGlossaryListPane(ttk.Frame):
+    """
+    Summary:
+        スペース区切りAND検索・業務/タイミング絞り込みバーと用語一覧テーブルをまとめた右ペインクラス。
+    Description:
+        ttk.Frame を継承し、キーワード入力欄（スペース区切りAND検索）、業務・タイミングコンボボックス、
+        検索／クリアボタン、件数表示、および4列構成テーブル（FwsTreeviewEditable）を配置します。
+        各種ユーザー操作は fws_gui_wgt_window.emit_event() 経由で所属ウィンドウへ通知します。
+    Example:
+        fws_view_component_work_log_glossary_list_pane_obj = (
+            FwsViewComponentWorkLogGlossaryListPane(parent_pane)
+        )
+        # -> <FwsViewComponentWorkLogGlossaryListPane object>
+    """
+
+    EVENT_BTN_GLOSSARY_SEARCH_CLICK: str = "btn_glossary_search_click"
+    """str - 用語検索実行（ボタン押下・Enter・選択変更）通知イベント名"""
+
+    EVENT_ENT_GLOSSARY_KEYWORD_CHANGE: str = "ent_glossary_keyword_change"
+    """str - 用語キーワード欄デバウンス確定時の検索通知イベント名"""
+
+    EVENT_BTN_GLOSSARY_SEARCH_CLEAR_CLICK: str = "btn_glossary_search_clear_click"
+    """str - 用語検索条件クリアボタン押下イベント名"""
+
+    EVENT_TRV_GLOSSARY_SELECT: str = "trv_glossary_select"
+    """str - 用語一覧テーブル行選択時の用語ID通知イベント名"""
+
+    _COLUMNS: tuple[str, ...] = ("work_category", "timing", "term", "description")
+    """tuple[str, ...] - 用語一覧テーブルの列ID定義"""
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: tk.Misc,
+        style: str = "Border.TFrame",
+        padding: Any = 8,
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            用語集検索バーおよび一覧ペインを生成し、ウィジェット構築・イベント登録・テーマ適用を行います。
+        Args:
+            parent: tk.Misc - 配置先の親ウィジェット。
+            style: str - フレームスタイル名。既定値は "Border.TFrame"。
+            padding: Any - フレーム内側余白。既定値は 8。
+            **kwargs: Any - ttk.Frame へ透過的に渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_glossary_list_pane_obj = (
+                FwsViewComponentWorkLogGlossaryListPane(parent_pane)
+            )
+            # -> <FwsViewComponentWorkLogGlossaryListPane object>
+        """
+        super().__init__(parent, style=style, padding=padding, **kwargs)
+        self._is_updating_tree: bool = False
+        """bool - 一覧再構築・選択解除中の選択イベント再入防止フラグ"""
+        self._search_work_category_candidates: list[str] = [""]
+        """list[str] - 検索用業務コンボボックスの候補一覧（先頭空文字は全件対象）"""
+        self._search_timing_candidates: list[str] = [""]
+        """list[str] - 検索用タイミングコンボボックスの候補一覧（先頭空文字は全件対象）"""
+        self._fws_debouncer_keyword_obj: fws_gui_util_widget.FwsDebouncer
+        """fws_gui_util_widget.FwsDebouncer - キーワード入力デバウンス制御オブジェクト"""
+
+        self._ent_keyword: ttk.Entry
+        """ttk.Entry - スペース区切りAND検索用キーワード入力欄"""
+        self._cmb_work_category: ttk.Combobox
+        """ttk.Combobox - 業務絞り込みコンボボックス"""
+        self._cmb_timing: ttk.Combobox
+        """ttk.Combobox - タイミング絞り込みコンボボックス"""
+        self._btn_search: ttk.Button
+        """ttk.Button - 検索実行ボタン"""
+        self._btn_search_clear: ttk.Button
+        """ttk.Button - 検索条件クリアボタン"""
+        self._lbl_count: ttk.Label
+        """ttk.Label - 現在の表示件数ラベル"""
+        self._fws_treeview_editable_glossary_obj: (
+            fws_gui_wgt_treeview_editable.FwsTreeviewEditable
+        )
+        """fws_gui_wgt_treeview_editable.FwsTreeviewEditable - 用語一覧テーブル"""
+
+        self._create_widgets()
+        self._bind_events()
+        fws_gui_util_style.apply_widget_theme(self)
+
+    def _create_widgets(self) -> None:
+        """
+        Summary:
+            キーワード／業務／タイミング検索エリア・件数表示行・用語一覧テーブルを生成して配置します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.columnconfigure(0, weight=1)
+
+        frm_search: ttk.Frame = ttk.Frame(self)
+        frm_search.grid(row=0, column=0, sticky=tk.EW, pady=(0, 8))
+        frm_search.columnconfigure(1, weight=1)
+
+        lbl_keyword: ttk.Label = ttk.Label(frm_search, text="キーワード")
+        lbl_keyword.grid(row=0, column=0, sticky=tk.W, padx=(0, 6), pady=(0, 4))
+
+        self._ent_keyword = ttk.Entry(frm_search)
+        self._ent_keyword.grid(row=0, column=1, sticky=tk.EW, padx=(0, 6), pady=(0, 4))
+
+        frm_search_buttons: ttk.Frame = ttk.Frame(frm_search)
+        frm_search_buttons.grid(row=0, column=2, sticky=tk.E, pady=(0, 4))
+
+        self._btn_search = ttk.Button(frm_search_buttons, text="検索", width=8)
+        self._btn_search.grid(row=0, column=0, padx=(0, 4))
+
+        self._btn_search_clear = ttk.Button(frm_search_buttons, text="クリア", width=8)
+        self._btn_search_clear.grid(row=0, column=1)
+
+        lbl_filter: ttk.Label = ttk.Label(frm_search, text="業務・場面")
+        lbl_filter.grid(row=1, column=0, sticky=tk.W, padx=(0, 6))
+
+        frm_filters: ttk.Frame = ttk.Frame(frm_search)
+        frm_filters.grid(row=1, column=1, columnspan=2, sticky=tk.EW)
+        frm_filters.columnconfigure(1, weight=1)
+        frm_filters.columnconfigure(3, weight=1)
+
+        lbl_cat: ttk.Label = ttk.Label(frm_filters, text="業務:")
+        lbl_cat.grid(row=0, column=0, sticky=tk.W, padx=(0, 4))
+
+        self._cmb_work_category = ttk.Combobox(
+            frm_filters,
+            values=self._search_work_category_candidates,
+        )
+        self._cmb_work_category.grid(row=0, column=1, sticky=tk.EW, padx=(0, 8))
+
+        lbl_timing: ttk.Label = ttk.Label(frm_filters, text="タイミング:")
+        lbl_timing.grid(row=0, column=2, sticky=tk.W, padx=(0, 4))
+
+        self._cmb_timing = ttk.Combobox(
+            frm_filters,
+            values=self._search_timing_candidates,
+        )
+        self._cmb_timing.grid(row=0, column=3, sticky=tk.EW)
+
+        lbl_hint: ttk.Label = ttk.Label(
+            frm_search,
+            text="※ スペース区切りで全項目をAND検索",
+        )
+        lbl_hint.grid(row=2, column=1, columnspan=2, sticky=tk.W, pady=(2, 0))
+
+        frm_list_header: ttk.Frame = ttk.Frame(self)
+        frm_list_header.grid(row=1, column=0, sticky=tk.EW, pady=(0, 4))
+        frm_list_header.columnconfigure(0, weight=1)
+
+        lbl_list_title: ttk.Label = ttk.Label(
+            frm_list_header,
+            text="用語一覧",
+        )
+        lbl_list_title.grid(row=0, column=0, sticky=tk.W)
+
+        self._lbl_count = ttk.Label(frm_list_header, text="表示件数: 0件")
+        self._lbl_count.grid(row=0, column=1, sticky=tk.E)
+
+        self.rowconfigure(2, weight=1)
+        # 誤編集防止のため一覧上での直接セル編集は無効とし、ソート・スクロール機能を活用する
+        self._fws_treeview_editable_glossary_obj = (
+            fws_gui_wgt_treeview_editable.FwsTreeviewEditable(
+                self,
+                editable_columns=(),
+                enable_sort=True,
+                enable_row_drag=False,
+                columns=self._COLUMNS,
+                show="headings",
+                selectmode="browse",
+            )
+        )
+        self._fws_treeview_editable_glossary_obj.heading("work_category", text="業務", anchor=tk.W)
+        self._fws_treeview_editable_glossary_obj.heading("timing", text="タイミング", anchor=tk.W)
+        self._fws_treeview_editable_glossary_obj.heading(
+            "term",
+            text="用語・言葉",
+            anchor=tk.W,
+        )
+        self._fws_treeview_editable_glossary_obj.heading(
+            "description",
+            text="説明・メモ",
+            anchor=tk.W,
+        )
+
+        self._fws_treeview_editable_glossary_obj.column(
+            "work_category",
+            width=85,
+            minwidth=65,
+            stretch=False,
+            anchor=tk.W,
+        )
+        self._fws_treeview_editable_glossary_obj.column(
+            "timing",
+            width=85,
+            minwidth=65,
+            stretch=False,
+            anchor=tk.W,
+        )
+        self._fws_treeview_editable_glossary_obj.column(
+            "term",
+            width=115,
+            minwidth=80,
+            stretch=False,
+            anchor=tk.W,
+        )
+        self._fws_treeview_editable_glossary_obj.column(
+            "description",
+            width=180,
+            minwidth=110,
+            stretch=True,
+            anchor=tk.W,
+        )
+        self._fws_treeview_editable_glossary_obj.grid(row=2, column=0, sticky=tk.NSEW)
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            キーワードデバウンス検索・Enter即時検索・業務/タイミング絞り込み・一覧行選択を接続します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._fws_debouncer_keyword_obj = fws_gui_util_widget.bind_debounced_entry(
+            self._ent_keyword,
+            self._on_keyword_debounced,
+        )
+        fws_gui_util_widget.bind_combobox_filter(
+            self._cmb_work_category,
+            self._get_search_work_category_candidates,
+        )
+        fws_gui_util_widget.bind_combobox_filter(
+            self._cmb_timing,
+            self._get_search_timing_candidates,
+        )
+        self._ent_keyword.bind("<Return>", self._on_search_trigger)
+        self._cmb_work_category.bind("<<ComboboxSelected>>", self._on_search_trigger)
+        self._cmb_work_category.bind("<Return>", self._on_search_trigger)
+        self._cmb_timing.bind("<<ComboboxSelected>>", self._on_search_trigger)
+        self._cmb_timing.bind("<Return>", self._on_search_trigger)
+
+        self._btn_search.configure(command=self._on_search_click)
+        self._btn_search_clear.configure(command=self._on_search_clear_click)
+        self._fws_treeview_editable_glossary_obj.bind("<<TreeviewSelect>>", self._on_tree_select)
+    #endregion
+
+    #region Public Methods
+    #region Getter / Setter
+    def get_search_criteria(self) -> fws_types_work_log.FwsGlossarySearchCriteria:
+        """
+        Summary:
+            検索バーの現在入力値（業務・タイミング・キーワード）を取得します。
+        Args:
+            なし
+        Returns:
+            fws_types_work_log.FwsGlossarySearchCriteria - 現在の検索条件辞書。
+        Example:
+            criteria = fws_view_component_work_log_glossary_list_pane_obj.get_search_criteria()
+            # -> {'work_category': '', 'timing': '', 'keyword': ''}
+        """
+        return {
+            "work_category": self._cmb_work_category.get(),
+            "timing": self._cmb_timing.get(),
+            "keyword": self._ent_keyword.get(),
+        }
+
+    def set_search_criteria(
+        self,
+        work_category: str,
+        timing: str,
+        keyword: str,
+    ) -> None:
+        """
+        Summary:
+            検索条件の各入力欄を指定値へ設定します。
+        Args:
+            work_category: str - 設定する業務文字列。
+            timing: str - 設定するタイミング文字列。
+            keyword: str - 設定するキーワード文字列。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_glossary_list_pane_obj.set_search_criteria("", "", "")
+            # -> None
+        """
+        self._fws_debouncer_keyword_obj.cancel()
+        self._cmb_work_category.set(work_category)
+        self._cmb_timing.set(timing)
+        self._ent_keyword.delete(0, tk.END)
+        self._ent_keyword.insert(0, keyword)
+
+    def set_candidates(
+        self,
+        work_categories: list[str],
+        timings: list[str],
+    ) -> None:
+        """
+        Summary:
+            検索用業務・タイミングコンボボックスの候補一覧を更新します。
+        Args:
+            work_categories: list[str] - 業務候補一覧。
+            timings: list[str] - タイミング候補一覧。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_glossary_list_pane_obj.set_candidates(
+                ["障害対応"], ["一次切り分け"]
+            )
+            # -> None
+        """
+        self._search_work_category_candidates = [""] + list(work_categories)
+        self._search_timing_candidates = [""] + list(timings)
+        self._cmb_work_category.configure(values=self._search_work_category_candidates)
+        self._cmb_timing.configure(values=self._search_timing_candidates)
+
+    def set_glossary_entries(
+        self,
+        records: list[fws_types_work_log.FwsGlossaryRecord],
+        selected_entry_id: str = "",
+    ) -> None:
+        """
+        Summary:
+            用語一覧テーブルを再構築し、件数表示と選択状態を更新します。
+        Args:
+            records: list[fws_types_work_log.FwsGlossaryRecord] - 表示する用語レコード一覧。
+            selected_entry_id: str - 再選択する用語ID（未選択時は空文字）。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_glossary_list_pane_obj.set_glossary_entries(records, "")
+            # -> None
+        """
+        self._is_updating_tree = True
+        try:
+            fws_gui_util_widget.clear_treeview(self._fws_treeview_editable_glossary_obj)
+            for index, record in enumerate(records):
+                row_tag: str = "even" if index % 2 == 0 else "odd"
+                single_line_desc: str = " ".join(record["description"].splitlines())
+                self._fws_treeview_editable_glossary_obj.insert(
+                    "",
+                    tk.END,
+                    iid=record["entry_id"],
+                    values=(
+                        record["work_category"],
+                        record["timing"],
+                        record["term"],
+                        single_line_desc,
+                    ),
+                    tags=(row_tag,),
+                )
+
+            self._lbl_count.configure(text=f"表示件数: {len(records)}件")
+            if (
+                selected_entry_id
+                and self._fws_treeview_editable_glossary_obj.exists(selected_entry_id)
+            ):
+                self._fws_treeview_editable_glossary_obj.selection_set(selected_entry_id)
+                self._fws_treeview_editable_glossary_obj.see(selected_entry_id)
+        finally:
+            self._is_updating_tree = False
+
+    def get_selected_entry_id(self) -> str:
+        """
+        Summary:
+            一覧テーブルで現在選択されている用語IDを取得します。
+        Args:
+            なし
+        Returns:
+            str - 選択中の用語ID（未選択時は空文字）。
+        Example:
+            entry_id = fws_view_component_work_log_glossary_list_pane_obj.get_selected_entry_id()
+            # -> ''
+        """
+        selection: tuple[str, ...] = self._fws_treeview_editable_glossary_obj.selection()
+        if not selection:
+            return ""
+        return selection[0]
+    #endregion
+
+    def clear_selection(self) -> None:
+        """
+        Summary:
+            一覧テーブルの選択状態およびフォーカスを安全に解除します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_glossary_list_pane_obj.clear_selection()
+            # -> None
+        """
+        self._is_updating_tree = True
+        try:
+            selection: tuple[str, ...] = self._fws_treeview_editable_glossary_obj.selection()
+            if selection:
+                self._fws_treeview_editable_glossary_obj.selection_remove(*selection)
+            self._fws_treeview_editable_glossary_obj.focus("")
+        finally:
+            self._is_updating_tree = False
+    #endregion
+
+    #region Private Methods
+    def _get_search_work_category_candidates(self) -> list[str]:
+        """
+        Summary:
+            bind_combobox_filter から参照される検索用業務候補一覧を返却します。
+        Args:
+            なし
+        Returns:
+            list[str] - 検索用業務候補一覧。
+        """
+        return self._search_work_category_candidates
+
+    def _get_search_timing_candidates(self) -> list[str]:
+        """
+        Summary:
+            bind_combobox_filter から参照される検索用タイミング候補一覧を返却します。
+        Args:
+            なし
+        Returns:
+            list[str] - 検索用タイミング候補一覧。
+        """
+        return self._search_timing_candidates
+
+    def _on_keyword_debounced(self, _keyword: str) -> None:
+        """
+        Summary:
+            デバウンス確定後のキーワード入力変更を所属ウィンドウへイベント通知します。
+        Args:
+            _keyword: str - キーワード入力欄の現在文字列。
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_ENT_GLOSSARY_KEYWORD_CHANGE)
+
+    def _on_search_trigger(self, _event: tk.Event) -> None:
+        """
+        Summary:
+            Enter キー押下または業務・タイミング選択時の検索要求を所属ウィンドウへ通知します。
+        Args:
+            _event: tk.Event - Tkinter イベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._fws_debouncer_keyword_obj.cancel()
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_GLOSSARY_SEARCH_CLICK)
+
+    def _on_search_click(self) -> None:
+        """
+        Summary:
+            検索ボタン押下を所属ウィンドウへイベント通知します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._fws_debouncer_keyword_obj.cancel()
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_GLOSSARY_SEARCH_CLICK)
+
+    def _on_search_clear_click(self) -> None:
+        """
+        Summary:
+            検索条件クリアボタン押下を所属ウィンドウへイベント通知します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_GLOSSARY_SEARCH_CLEAR_CLICK)
+
+    def _on_tree_select(self, _event: tk.Event) -> None:
+        """
+        Summary:
+            一覧行選択時に選択された用語IDを所属ウィンドウへイベント通知します。
+        Args:
+            _event: tk.Event - Tkinter イベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._is_updating_tree:
+            return
+        selected_id: str = self.get_selected_entry_id()
+        if selected_id:
+            fws_gui_wgt_window.emit_event(self, self.EVENT_TRV_GLOSSARY_SELECT, selected_id)
+    #endregion
+#endregion
+<<<FWS_FILE_END path="views/view/component/fws_view_component_work_log_glossary_list_pane.py" >>>
+<<<FWS_FILE_BEGIN path="views/view/component/fws_view_component_work_log_list_pane.py" sha256="514fe6fd5a6d6aa53594f18ac6c4ea7249c1d306517c507bfd171cf790c70a2d" eof_nl="1" >>>
+"""
+Summary:
+    行動記録ツールの右ペイン（検索バー・行動記録一覧テーブル）コンポーネントモジュール。
+Description:
+    行動タグ・日付期間（開始日〜終了日）による検索条件入力バー、今日／条件クリアボタン、
+    および行動タグ・日付・時間・メモを並べて表示するソート・スクロール対応一覧テーブル
+    （FwsTreeviewEditable）をまとめた右ペイン用フレームコンポーネントを提供します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+#region imports
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.utils import fws_gui_util_widget
+from fws_lib.gui.widgets import fws_gui_wgt_treeview_editable
+from fws_lib.gui.widgets import fws_gui_wgt_window
+
+from fws_apps.tkinter.fws_work_log.constant import fws_types_work_log
+#endregion
+
+
+#region classes
+class FwsViewComponentWorkLogListPane(ttk.Frame):
+    """
+    Summary:
+        行動タグ・日付検索バーと行動記録一覧テーブルをまとめた右ペインコンポーネントクラス。
+    Description:
+        ttk.Frame を継承し、行動タグコンボボックス、日付期間（開始日〜終了日）入力欄、
+        検索／今日／条件クリアボタン、件数表示、および行動タグ・日付・時間・メモの4列構成
+        テーブル（FwsTreeviewEditable）を配置します。
+        各種ユーザー操作は fws_gui_wgt_window.emit_event() 経由で所属ウィンドウへ通知します。
+    Example:
+        fws_view_component_work_log_list_pane_obj = FwsViewComponentWorkLogListPane(parent_pane)
+        # -> <FwsViewComponentWorkLogListPane object>
+    """
+
+    EVENT_BTN_SEARCH_CLICK: str = "btn_search_click"
+    """str - 検索実行（ボタン押下・Enterキー・行動タグ選択）通知イベント名"""
+
+    EVENT_BTN_SEARCH_TODAY_CLICK: str = "btn_search_today_click"
+    """str - 検索条件の今日ボタン押下イベント名"""
+
+    EVENT_BTN_SEARCH_CLEAR_CLICK: str = "btn_search_clear_click"
+    """str - 検索条件クリアボタン押下イベント名"""
+
+    EVENT_TRV_WORK_LOGS_SELECT: str = "trv_work_logs_select"
+    """str - 一覧テーブルの行選択時の行動記録ID通知イベント名"""
+
+    _COLUMNS: tuple[str, ...] = ("action_tag", "action_date", "action_time", "memo")
+    """tuple[str, ...] - 行動記録一覧テーブルの列ID定義"""
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: tk.Misc,
+        style: str = "Border.TFrame",
+        padding: Any = 8,
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            検索バーおよび行動記録一覧ペインを生成し、ウィジェット構築・イベント登録・テーマ適用を行います。
+        Description:
+            既定スタイル・余白として Border.TFrame / 8 を適用し、
+            検索条件エリアとソート・スクロール対応一覧テーブルを構築してテーマを適用します。
+        Args:
+            parent: tk.Misc - 配置先の親ウィジェット。
+            style: str - フレームスタイル名。既定値は "Border.TFrame"。
+            padding: Any - フレーム内側余白。既定値は 8。
+            **kwargs: Any - ttk.Frame へ透過的に渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_list_pane_obj = FwsViewComponentWorkLogListPane(parent_pane)
+            # -> <FwsViewComponentWorkLogListPane object>
+        """
+        super().__init__(parent, style=style, padding=padding, **kwargs)
+        self._is_updating_tree: bool = False
+        """bool - 一覧再構築・選択解除中の選択イベント再入防止フラグ"""
+        self._search_tag_candidates: list[str] = [""]
+        """list[str] - 検索用行動タグコンボボックスの候補一覧（先頭空文字は全件対象）"""
+
+        self._cmb_search_tag: ttk.Combobox
+        """ttk.Combobox - 検索条件の行動タグコンボボックス"""
+        self._ent_date_from: ttk.Entry
+        """ttk.Entry - 検索開始日入力欄（YYYY-MM-DD）"""
+        self._ent_date_to: ttk.Entry
+        """ttk.Entry - 検索終了日入力欄（YYYY-MM-DD）"""
+        self._btn_search: ttk.Button
+        """ttk.Button - 検索実行ボタン"""
+        self._btn_search_today: ttk.Button
+        """ttk.Button - 検索日付へ今日を設定するボタン"""
+        self._btn_search_clear: ttk.Button
+        """ttk.Button - 検索条件クリアボタン"""
+        self._lbl_count: ttk.Label
+        """ttk.Label - 現在の表示件数ラベル"""
+        self._fws_treeview_editable_logs_obj: (
+            fws_gui_wgt_treeview_editable.FwsTreeviewEditable
+        )
+        """fws_gui_wgt_treeview_editable.FwsTreeviewEditable - 行動記録一覧テーブル"""
+
+        self._create_widgets()
+        self._bind_events()
+        fws_gui_util_style.apply_widget_theme(self)
+
+    def _create_widgets(self) -> None:
+        """
+        Summary:
+            検索条件エリア・件数表示行・行動記録一覧テーブルを生成して配置します。
+        Description:
+            上部に行動タグと日付期間（開始日〜終了日）の検索エリアを配置し、
+            下部に行動タグ・日付・時間・メモを並べて表示する FwsTreeviewEditable を伸縮配置します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.columnconfigure(0, weight=1)
+
+        frm_search: ttk.Frame = ttk.Frame(self)
+        frm_search.grid(row=0, column=0, sticky=tk.EW, pady=(0, 8))
+        frm_search.columnconfigure(1, weight=1)
+
+        lbl_search_tag: ttk.Label = ttk.Label(frm_search, text="行動タグ")
+        lbl_search_tag.grid(row=0, column=0, sticky=tk.W, padx=(0, 6), pady=(0, 4))
+
+        self._cmb_search_tag = ttk.Combobox(frm_search, values=self._search_tag_candidates)
+        self._cmb_search_tag.grid(row=0, column=1, sticky=tk.EW, padx=(0, 6), pady=(0, 4))
+
+        frm_search_buttons: ttk.Frame = ttk.Frame(frm_search)
+        frm_search_buttons.grid(row=0, column=2, sticky=tk.E, pady=(0, 4))
+
+        self._btn_search = ttk.Button(frm_search_buttons, text="検索", width=8)
+        self._btn_search.grid(row=0, column=0, padx=(0, 4))
+
+        self._btn_search_today = ttk.Button(frm_search_buttons, text="今日", width=6)
+        self._btn_search_today.grid(row=0, column=1, padx=(0, 4))
+
+        self._btn_search_clear = ttk.Button(frm_search_buttons, text="クリア", width=8)
+        self._btn_search_clear.grid(row=0, column=2)
+
+        lbl_search_date: ttk.Label = ttk.Label(frm_search, text="日付")
+        lbl_search_date.grid(row=1, column=0, sticky=tk.W, padx=(0, 6))
+
+        frm_date_range: ttk.Frame = ttk.Frame(frm_search)
+        frm_date_range.grid(row=1, column=1, columnspan=2, sticky=tk.EW)
+
+        self._ent_date_from = ttk.Entry(frm_date_range, width=13)
+        self._ent_date_from.grid(row=0, column=0, sticky=tk.W)
+
+        lbl_tilde: ttk.Label = ttk.Label(frm_date_range, text="〜")
+        lbl_tilde.grid(row=0, column=1, padx=4)
+
+        self._ent_date_to = ttk.Entry(frm_date_range, width=13)
+        self._ent_date_to.grid(row=0, column=2, sticky=tk.W)
+
+        lbl_date_hint: ttk.Label = ttk.Label(frm_date_range, text="（YYYY-MM-DD）")
+        lbl_date_hint.grid(row=0, column=3, sticky=tk.W, padx=(6, 0))
+
+        frm_list_header: ttk.Frame = ttk.Frame(self)
+        frm_list_header.grid(row=1, column=0, sticky=tk.EW, pady=(0, 4))
+        frm_list_header.columnconfigure(0, weight=1)
+
+        lbl_list_title: ttk.Label = ttk.Label(frm_list_header, text="行動記録一覧")
+        lbl_list_title.grid(row=0, column=0, sticky=tk.W)
+
+        self._lbl_count = ttk.Label(frm_list_header, text="表示件数: 0件")
+        self._lbl_count.grid(row=0, column=1, sticky=tk.E)
+
+        self.rowconfigure(2, weight=1)
+        # 誤編集防止のため一覧上での直接セル編集は無効とし、ソート・スクロール機能を活用する
+        self._fws_treeview_editable_logs_obj = (
+            fws_gui_wgt_treeview_editable.FwsTreeviewEditable(
+                self,
+                editable_columns=(),
+                enable_sort=True,
+                enable_row_drag=False,
+                columns=self._COLUMNS,
+                show="headings",
+                selectmode="browse",
+            )
+        )
+        self._fws_treeview_editable_logs_obj.heading("action_tag", text="行動タグ", anchor=tk.W)
+        self._fws_treeview_editable_logs_obj.heading("action_date", text="日付", anchor=tk.CENTER)
+        self._fws_treeview_editable_logs_obj.heading("action_time", text="時間", anchor=tk.CENTER)
+        self._fws_treeview_editable_logs_obj.heading("memo", text="メモ", anchor=tk.W)
+
+        self._fws_treeview_editable_logs_obj.column(
+            "action_tag",
+            width=95,
+            minwidth=70,
+            stretch=False,
+            anchor=tk.W,
+        )
+        self._fws_treeview_editable_logs_obj.column(
+            "action_date",
+            width=85,
+            minwidth=78,
+            stretch=False,
+            anchor=tk.CENTER,
+        )
+        self._fws_treeview_editable_logs_obj.column(
+            "action_time",
+            width=55,
+            minwidth=50,
+            stretch=False,
+            anchor=tk.CENTER,
+        )
+        self._fws_treeview_editable_logs_obj.column(
+            "memo",
+            width=220,
+            minwidth=120,
+            stretch=True,
+            anchor=tk.W,
+        )
+        self._fws_treeview_editable_logs_obj.grid(row=2, column=0, sticky=tk.NSEW)
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            検索ボタン・Enterキー・行動タグ選択・一覧行選択イベントを接続します。
+        Description:
+            無名 lambda を使わず、名前付き内部ハンドラ経由で emit_event() を送出します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_util_widget.bind_combobox_filter(
+            self._cmb_search_tag,
+            self._get_search_tag_candidates,
+        )
+        self._cmb_search_tag.bind("<<ComboboxSelected>>", self._on_search_trigger)
+        self._cmb_search_tag.bind("<Return>", self._on_search_trigger)
+        self._ent_date_from.bind("<Return>", self._on_search_trigger)
+        self._ent_date_to.bind("<Return>", self._on_search_trigger)
+
+        self._btn_search.configure(command=self._on_search_click)
+        self._btn_search_today.configure(command=self._on_search_today_click)
+        self._btn_search_clear.configure(command=self._on_search_clear_click)
+        self._fws_treeview_editable_logs_obj.bind("<<TreeviewSelect>>", self._on_tree_select)
+    #endregion
+
+    #region Public Methods
+    #region Getter / Setter
+    def get_search_criteria(self) -> fws_types_work_log.FwsWorkLogSearchCriteria:
+        """
+        Summary:
+            検索バーの現在入力値（行動タグ・開始日・終了日）を取得します。
+        Description:
+            各検索入力ウィジェットの文字列を FwsWorkLogSearchCriteria 辞書として返却します。
+        Args:
+            なし
+        Returns:
+            fws_types_work_log.FwsWorkLogSearchCriteria - 現在の検索条件辞書。
+        Example:
+            criteria = fws_view_component_work_log_list_pane_obj.get_search_criteria()
+            # -> {'action_tag': '', 'date_from': '', 'date_to': ''}
+        """
+        return {
+            "action_tag": self._cmb_search_tag.get(),
+            "date_from": self._ent_date_from.get(),
+            "date_to": self._ent_date_to.get(),
+        }
+
+    def set_search_criteria(
+        self,
+        action_tag: str,
+        date_from: str,
+        date_to: str,
+    ) -> None:
+        """
+        Summary:
+            検索条件の各入力欄を指定値へ設定します。
+        Description:
+            行動タグ・開始日・終了日の入力欄を上書き設定します。
+        Args:
+            action_tag: str - 設定する行動タグ文字列。
+            date_from: str - 設定する検索開始日（YYYY-MM-DD または空文字）。
+            date_to: str - 設定する検索終了日（YYYY-MM-DD または空文字）。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_list_pane_obj.set_search_criteria("", "2026-12-30", "2026-12-30")
+            # -> None
+        """
+        self._cmb_search_tag.set(action_tag)
+        self._ent_date_from.delete(0, tk.END)
+        self._ent_date_from.insert(0, date_from)
+        self._ent_date_to.delete(0, tk.END)
+        self._ent_date_to.insert(0, date_to)
+
+    def set_tag_candidates(self, tags: list[str]) -> None:
+        """
+        Summary:
+            検索用行動タグコンボボックスの候補一覧を更新します。
+        Description:
+            先頭に空文字（全タグ対象）を付与した候補リストを保持・反映します。
+        Args:
+            tags: list[str] - 行動タグ候補文字列一覧。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_list_pane_obj.set_tag_candidates(["調査", "実装"])
+            # -> None
+        """
+        self._search_tag_candidates = [""] + list(tags)
+        self._cmb_search_tag.configure(values=self._search_tag_candidates)
+
+    def set_work_logs(
+        self,
+        records: list[fws_types_work_log.FwsWorkLogRecord],
+        selected_log_id: str = "",
+    ) -> None:
+        """
+        Summary:
+            行動記録一覧テーブルを再構築し、件数表示と選択状態を更新します。
+        Description:
+            既存行を全削除した上でレコードをストライプ行タグ（even / odd）付きで挿入し、
+            メモ内の改行は一覧視認性のため半角スペースへ置換表示します。
+            selected_log_id が一覧内に存在する場合は再選択して可視領域へスクロールします。
+        Args:
+            records: list[fws_types_work_log.FwsWorkLogRecord] - 表示する行動記録レコード一覧。
+            selected_log_id: str - 再選択する行動記録ID（未選択時は空文字）。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_list_pane_obj.set_work_logs(records, "")
+            # -> None
+        """
+        # 再構築中の delete / selection_set により <<TreeviewSelect>> が誤発火しないようガードする
+        self._is_updating_tree = True
+        try:
+            fws_gui_util_widget.clear_treeview(self._fws_treeview_editable_logs_obj)
+            for index, record in enumerate(records):
+                row_tag: str = "even" if index % 2 == 0 else "odd"
+                single_line_memo: str = " ".join(record["memo"].splitlines())
+                self._fws_treeview_editable_logs_obj.insert(
+                    "",
+                    tk.END,
+                    iid=record["log_id"],
+                    values=(
+                        record["action_tag"],
+                        record["action_date"],
+                        record["action_time"],
+                        single_line_memo,
+                    ),
+                    tags=(row_tag,),
+                )
+
+            self._lbl_count.configure(text=f"表示件数: {len(records)}件")
+            if selected_log_id and self._fws_treeview_editable_logs_obj.exists(selected_log_id):
+                self._fws_treeview_editable_logs_obj.selection_set(selected_log_id)
+                self._fws_treeview_editable_logs_obj.see(selected_log_id)
+        finally:
+            self._is_updating_tree = False
+
+    def get_selected_log_id(self) -> str:
+        """
+        Summary:
+            一覧テーブルで現在選択されている行動記録IDを取得します。
+        Description:
+            単一選択中の iid を返却します。未選択の場合は空文字を返します。
+        Args:
+            なし
+        Returns:
+            str - 選択中の行動記録ID（未選択時は空文字）。
+        Example:
+            log_id = fws_view_component_work_log_list_pane_obj.get_selected_log_id()
+            # -> ''
+        """
+        selection: tuple[str, ...] = self._fws_treeview_editable_logs_obj.selection()
+        if not selection:
+            return ""
+        return selection[0]
+    #endregion
+
+    def clear_selection(self) -> None:
+        """
+        Summary:
+            一覧テーブルの選択状態およびフォーカスを安全に解除します。
+        Description:
+            再入防止ガードを有効にした状態で選択解除を行い、
+            <<TreeviewSelect>> の意図しない通知を抑止します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_list_pane_obj.clear_selection()
+            # -> None
+        """
+        self._is_updating_tree = True
+        try:
+            selection: tuple[str, ...] = self._fws_treeview_editable_logs_obj.selection()
+            if selection:
+                self._fws_treeview_editable_logs_obj.selection_remove(*selection)
+            self._fws_treeview_editable_logs_obj.focus("")
+        finally:
+            self._is_updating_tree = False
+    #endregion
+
+    #region Private Methods
+    def _get_search_tag_candidates(self) -> list[str]:
+        """
+        Summary:
+            bind_combobox_filter から参照される検索用行動タグ候補一覧を返却します。
+        Args:
+            なし
+        Returns:
+            list[str] - 検索用行動タグ候補一覧。
+        """
+        return self._search_tag_candidates
+
+    def _on_search_trigger(self, _event: tk.Event) -> None:
+        """
+        Summary:
+            Enter キー押下または行動タグ選択時の検索要求を所属ウィンドウへ通知します。
+        Args:
+            _event: tk.Event - Tkinter イベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_SEARCH_CLICK)
+
+    def _on_search_click(self) -> None:
+        """
+        Summary:
+            検索ボタン押下を所属ウィンドウへイベント通知します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_SEARCH_CLICK)
+
+    def _on_search_today_click(self) -> None:
+        """
+        Summary:
+            検索条件の今日ボタン押下を所属ウィンドウへイベント通知します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_SEARCH_TODAY_CLICK)
+
+    def _on_search_clear_click(self) -> None:
+        """
+        Summary:
+            検索条件クリアボタン押下を所属ウィンドウへイベント通知します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_SEARCH_CLEAR_CLICK)
+
+    def _on_tree_select(self, _event: tk.Event) -> None:
+        """
+        Summary:
+            一覧行選択時に選択された行動記録IDを所属ウィンドウへイベント通知します。
+        Description:
+            一覧更新ガード中は無視し、有効な選択がある場合のみ EVENT_TRV_WORK_LOGS_SELECT を発火します。
+        Args:
+            _event: tk.Event - Tkinter イベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._is_updating_tree:
+            return
+        selected_id: str = self.get_selected_log_id()
+        if selected_id:
+            fws_gui_wgt_window.emit_event(self, self.EVENT_TRV_WORK_LOGS_SELECT, selected_id)
+    #endregion
+#endregion
+<<<FWS_FILE_END path="views/view/component/fws_view_component_work_log_list_pane.py" >>>
+<<<FWS_FILE_BEGIN path="views/view/fws_view_work_log.py" sha256="4b31702a004814d7068aa5bce62fcc4bf21d394c09ffaacb6103237f27938fb2" eof_nl="1" >>>
+"""
+Summary:
+    行動記録ツールのメイン画面ビューモジュール。
+Description:
+    fws_gui_wgt_window.FwsTk を継承したメインウィンドウクラスを定義し、
+    ウィンドウタイトル、サイズ、最小サイズ、共通フォント・初期テーマの設定、
+    最上部のウィンドウ制御バー、中央横3ペイン構成（左: 行動記録フォーム / 中央: 行動記録検索・一覧 /
+    右: 用語集検索・一覧＋用語集登録フォームの上下分割）、最下部のステータスバーの骨格配置、
+    および閉じる・ショートカットキー操作のイベント通知を行います。
+Attachment:
+    なし
+Version:
+    1.1.0.0
+"""
+#region imports
+import tkinter as tk
+from tkinter import font as tkfont
+from typing import Any
+
+from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.utils import fws_gui_util_widget
+from fws_lib.gui.utils import fws_gui_util_window
+from fws_lib.gui.widgets import fws_gui_wgt_paned_window
+from fws_lib.gui.widgets import fws_gui_wgt_status_bar
+from fws_lib.gui.widgets import fws_gui_wgt_window
+from fws_lib.gui.widgets import fws_gui_wgt_window_control_bar
+
+from fws_apps.tkinter.fws_work_log.constant import fws_const_work_log
+from fws_apps.tkinter.fws_work_log.views.view.component import (
+    fws_view_component_work_log_form_pane,
+)
+from fws_apps.tkinter.fws_work_log.views.view.component import (
+    fws_view_component_work_log_glossary_form_pane,
+)
+from fws_apps.tkinter.fws_work_log.views.view.component import (
+    fws_view_component_work_log_glossary_list_pane,
+)
+from fws_apps.tkinter.fws_work_log.views.view.component import (
+    fws_view_component_work_log_list_pane,
+)
+#endregion
+
+
+#region classes
+class FwsViewWorkLog(fws_gui_wgt_window.FwsTk):
+    """
+    Summary:
+        行動記録ツールのメインウィンドウビュークラス。
+    Description:
+        上部ウィンドウ制御バー、中央横3分割（左: 行動記録フォーム / 中央: 行動記録検索・一覧 /
+        右: 用語集の上下分割［上: 検索・一覧 / 下: 登録・編集フォーム］）、下部ステータスバーの
+        骨格配置と共通フォント・テーマ適用、および各種ショートカットの中継を担います。
+        インスタンス化時点で画面基本設定・初期ウィジェット配置・イベントバインドが完了します。
+    Example:
+        fws_view_work_log_obj = FwsViewWorkLog()
+        # -> <FwsViewWorkLog object>
+    """
+
+    EVENT_WIN_MAIN_CLOSE: str = "win_main_close"
+    """str - メインウィンドウ閉じる操作通知イベント名"""
+
+    EVENT_WIN_MAIN_SAVE_KEY_PRESS: str = "win_main_save_key_press"
+    """str - メインウィンドウ Ctrl+S 保存操作通知イベント名"""
+
+    EVENT_WIN_MAIN_NEW_KEY_PRESS: str = "win_main_new_key_press"
+    """str - メインウィンドウ Ctrl+Alt+N 新規入力切替通知イベント名"""
+
+    EVENT_WIN_MAIN_REFRESH_KEY_PRESS: str = "win_main_refresh_key_press"
+    """str - Ctrl+Alt+F5 キーによるリフレッシュ要求イベント名"""
+
+    #region Constructor
+    def __init__(self) -> None:
+        """
+        Summary:
+            メインウィンドウを生成し、画面基本設定・ウィジェット・イベントバインドを初期化します。
+        Description:
+            FwsTk の初期化に続けて _init_screen、_create_widgets、_bind_events を呼び出し、
+            画面構築およびイベント接続を完結させます。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_work_log_obj = FwsViewWorkLog()
+            # -> <FwsViewWorkLog object>
+        """
+        super().__init__()
+        self.app_font: tkfont.Font
+        """tkfont.Font - アプリ共通名前付きフォント"""
+        self.fws_window_control_bar_obj: fws_gui_wgt_window_control_bar.FwsWindowControlBar
+        """fws_gui_wgt_window_control_bar.FwsWindowControlBar - ウィンドウ制御バー"""
+        self.fws_paned_window_obj: fws_gui_wgt_paned_window.FwsPanedWindow
+        """fws_gui_wgt_paned_window.FwsPanedWindow - メイン横3分割ペイン"""
+        self.fws_view_component_work_log_form_pane_obj: (
+            fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane
+        )
+        """fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane - 左ペイン行動記録登録・編集フォーム"""
+        self.fws_view_component_work_log_list_pane_obj: (
+            fws_view_component_work_log_list_pane.FwsViewComponentWorkLogListPane
+        )
+        """fws_view_component_work_log_list_pane.FwsViewComponentWorkLogListPane - 中央ペイン行動記録検索・一覧"""
+        self.fws_paned_window_glossary_obj: fws_gui_wgt_paned_window.FwsPanedWindow
+        """fws_gui_wgt_paned_window.FwsPanedWindow - 右ペイン用語集上下分割ペイン"""
+        self.fws_view_component_work_log_glossary_list_pane_obj: (
+            fws_view_component_work_log_glossary_list_pane.FwsViewComponentWorkLogGlossaryListPane
+        )
+        """fws_view_component_work_log_glossary_list_pane.FwsViewComponentWorkLogGlossaryListPane - 右上ペイン用語集検索・一覧"""
+        self.fws_view_component_work_log_glossary_form_pane_obj: (
+            fws_view_component_work_log_glossary_form_pane.FwsViewComponentWorkLogGlossaryFormPane
+        )
+        """fws_view_component_work_log_glossary_form_pane.FwsViewComponentWorkLogGlossaryFormPane - 右下ペイン用語集登録・編集フォーム"""
+        self.fws_status_bar_obj: fws_gui_wgt_status_bar.FwsStatusBar
+        """fws_gui_wgt_status_bar.FwsStatusBar - 下部共通ステータスバー"""
+
+        self._init_screen()
+        self._create_widgets()
+        self._bind_events()
+
+    def _init_screen(self) -> None:
+        """
+        Summary:
+            メインウィンドウの基本プロパティ・フォント・初期テーマを設定します。
+        Description:
+            共通マスタから読み込んだウィンドウサイズ・最小サイズ・フォントを適用し、
+            ライトモードの配色スタイルで初期化します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.title(
+            f"{fws_const_work_log.WINDOW_TITLE} v{fws_const_work_log.APP_VERSION}"
+        )
+        self.set_window_size(
+            fws_const_work_log.DEFAULT_WINDOW_WIDTH,
+            fws_const_work_log.DEFAULT_WINDOW_HEIGHT,
+        )
+        fws_gui_util_window.set_min_size(
+            self,
+            fws_const_work_log.MIN_WINDOW_WIDTH,
+            fws_const_work_log.MIN_WINDOW_HEIGHT,
+        )
+        self.app_font = tkfont.Font(
+            self,
+            family=fws_const_work_log.APP_FONT_NAME,
+            size=fws_const_work_log.APP_FONT_SIZE,
+        )
+        fws_gui_util_style.apply_color_mode(self, is_dark=False, app_font=self.app_font)
+
+    def _create_widgets(self) -> None:
+        """
+        Summary:
+            制御バー・横3分割メインペイン（行動記録フォーム／行動記録一覧／用語集上下分割）・ステータスバーを配置します。
+        Description:
+            row=0 にウィンドウ制御バー、row=1 に伸縮する横3分割メインペイン、
+            row=2 にステータスバーを配置し、タブ切替なしで全機能を1画面完結させます。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.columnconfigure(0, weight=1)
+
+        self.fws_window_control_bar_obj = (
+            fws_gui_wgt_window_control_bar.FwsWindowControlBar(
+                self,
+                initial_font_size=fws_const_work_log.APP_FONT_SIZE,
+                font_family=fws_const_work_log.APP_FONT_NAME,
+            )
+        )
+        self.fws_window_control_bar_obj.grid(
+            row=0,
+            column=0,
+            sticky=tk.EW,
+            padx=8,
+            pady=(8, 0),
+        )
+
+        self.rowconfigure(1, weight=1)
+        self.fws_paned_window_obj = fws_gui_wgt_paned_window.FwsPanedWindow(
+            self,
+            orient=tk.HORIZONTAL,
+        )
+        self.fws_paned_window_obj.grid(
+            row=1,
+            column=0,
+            sticky=tk.NSEW,
+            padx=8,
+            pady=(4, 4),
+        )
+
+        # 左ペイン: 行動記録フォーム
+        self.fws_view_component_work_log_form_pane_obj = (
+            fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane(
+                self.fws_paned_window_obj
+            )
+        )
+        # 中央ペイン: 行動記録検索・一覧
+        self.fws_view_component_work_log_list_pane_obj = (
+            fws_view_component_work_log_list_pane.FwsViewComponentWorkLogListPane(
+                self.fws_paned_window_obj
+            )
+        )
+        # 右ペイン: 用語集（上: 検索・一覧 / 下: 登録・編集フォーム）
+        self.fws_paned_window_glossary_obj = fws_gui_wgt_paned_window.FwsPanedWindow(
+            self.fws_paned_window_obj,
+            orient=tk.VERTICAL,
+        )
+        self.fws_view_component_work_log_glossary_list_pane_obj = (
+            fws_view_component_work_log_glossary_list_pane.FwsViewComponentWorkLogGlossaryListPane(
+                self.fws_paned_window_glossary_obj
+            )
+        )
+        self.fws_view_component_work_log_glossary_form_pane_obj = (
+            fws_view_component_work_log_glossary_form_pane.FwsViewComponentWorkLogGlossaryFormPane(
+                self.fws_paned_window_glossary_obj
+            )
+        )
+        self.fws_paned_window_glossary_obj.add(
+            self.fws_view_component_work_log_glossary_list_pane_obj,
+            weight=1,
+        )
+        self.fws_paned_window_glossary_obj.add(
+            self.fws_view_component_work_log_glossary_form_pane_obj,
+            weight=0,
+        )
+        self.fws_paned_window_glossary_obj.set_sash_positions(
+            (fws_const_work_log.DEFAULT_GLOSSARY_SASH_RATIO,)
+        )
+
+        # 左ペインはフォーム幅基準とし、中央（行動記録一覧）と右（用語集）をウィンドウ伸縮主体にする
+        self.fws_paned_window_obj.add(self.fws_view_component_work_log_form_pane_obj, weight=0)
+        self.fws_paned_window_obj.add(self.fws_view_component_work_log_list_pane_obj, weight=1)
+        self.fws_paned_window_obj.add(self.fws_paned_window_glossary_obj, weight=1)
+        self.fws_paned_window_obj.set_sash_positions(
+            (
+                fws_const_work_log.DEFAULT_MAIN_SASH_RATIO_1,
+                fws_const_work_log.DEFAULT_MAIN_SASH_RATIO_2,
+            )
+        )
+
+        self.fws_status_bar_obj = fws_gui_wgt_status_bar.FwsStatusBar(
+            self,
+            initial_text=fws_const_work_log.get_message(fws_const_work_log.MSG_INFO_READY),
+        )
+        self.fws_status_bar_obj.grid(
+            row=2,
+            column=0,
+            sticky=tk.EW,
+            padx=8,
+            pady=(0, 8),
+        )
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            ウィンドウ終了要求、ショートカットキー、およびマウスホイール連動をバインドします。
+        Description:
+            WM_DELETE_WINDOW、Ctrl+S（OS標準特例）、Ctrl+Alt+N / Ctrl+Alt+F5（独自ショートカット）を
+            内部中継メソッドへ接続します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_util_widget.enable_mousewheel_scroll_chain(self)
+        self.protocol("WM_DELETE_WINDOW", self._on_main_close)
+        # 保存操作の OS 標準特例として Ctrl+S を割り当てる
+        self.bind("<Control-s>", self._on_save_key_press)
+        self.bind("<Control-S>", self._on_save_key_press)
+        # 独自ショートカットは Control+Alt 併用
+        self.bind("<Control-Alt-n>", self._on_new_key_press)
+        self.bind("<Control-Alt-N>", self._on_new_key_press)
+        self.bind("<Control-Alt-F5>", self._on_refresh_key_press)
+    #endregion
+
+    #region Public Methods
+    def is_glossary_pane_focused(self) -> bool:
+        """
+        Summary:
+            現在フォーカスを持つウィジェットが右ペイン（用語集ペイン）配下にあるかを判定します。
+        Description:
+            Ctrl+S や Ctrl+Alt+N を現在操作中のペイン（行動記録側／用語集側）へ自動振り分けするために使用します。
+        Args:
+            なし
+        Returns:
+            bool - 用語集ペイン配下にフォーカスがある場合は True、それ以外は False。
+        Example:
+            is_glossary = fws_view_work_log_obj.is_glossary_pane_focused()
+            # -> False
+        """
+        focused_widget: tk.Misc | None = self.focus_get()
+        current: Any = focused_widget
+        while current is not None:
+            if current is self.fws_paned_window_glossary_obj:
+                return True
+            current = getattr(current, "master", None)
+        return False
+
+    def refresh_font_and_theme(self) -> None:
+        """
+        Summary:
+            現在の文字サイズとカラーモードを維持したままフォント設定とテーマを全ウィジェットへ再適用します。
+        Description:
+            制御バーが保持している現在文字サイズ・ダークモード状態を取得し、
+            名前付きフォントおよび全ウィジェット配色を再適用します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_work_log_obj.refresh_font_and_theme()
+            # -> None
+        """
+        current_size: int = self.fws_window_control_bar_obj.get_font_size()
+        self.app_font.configure(
+            family=fws_const_work_log.APP_FONT_NAME,
+            size=current_size,
+        )
+        fws_gui_util_style.apply_font_size(
+            self,
+            current_size,
+            font_family=fws_const_work_log.APP_FONT_NAME,
+        )
+        fws_gui_util_style.apply_color_mode(
+            self,
+            is_dark=self.fws_window_control_bar_obj.get_dark_mode(),
+            app_font=self.app_font,
+        )
+    #endregion
+
+    #region Private Methods
+    def _on_main_close(self) -> None:
+        """
+        Summary:
+            ウィンドウ閉じる操作をイベントハンドラへ中継します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.emit_event(self.EVENT_WIN_MAIN_CLOSE)
+
+    def _on_save_key_press(self, _event: tk.Event) -> Any:
+        """
+        Summary:
+            Ctrl+S キー押下による保存操作をイベントハンドラへ中継します。
+        Args:
+            _event: tk.Event - Tkinter イベントオブジェクト。
+        Returns:
+            Any - ハンドラの戻り値。未登録時は None。
+        """
+        return self.emit_event(self.EVENT_WIN_MAIN_SAVE_KEY_PRESS)
+
+    def _on_new_key_press(self, _event: tk.Event) -> Any:
+        """
+        Summary:
+            Ctrl+Alt+N キー押下による新規入力切替要求をイベントハンドラへ中継します。
+        Args:
+            _event: tk.Event - Tkinter イベントオブジェクト。
+        Returns:
+            Any - ハンドラの戻り値。未登録時は None。
+        """
+        return self.emit_event(self.EVENT_WIN_MAIN_NEW_KEY_PRESS)
+
+    def _on_refresh_key_press(self, _event: Any = None) -> str:
+        """
+        Summary:
+            Ctrl+Alt+F5 キー押下によるリフレッシュ要求をイベントハンドラへ中継します。
+        Args:
+            _event: Any - Tkinter イベントオブジェクト（未使用）。
+        Returns:
+            str - イベント伝播抑止用の "break"。
+        """
+        self.emit_event(self.EVENT_WIN_MAIN_REFRESH_KEY_PRESS)
+        return "break"
+    #endregion
+#endregion
+<<<FWS_FILE_END path="views/view/fws_view_work_log.py" >>>

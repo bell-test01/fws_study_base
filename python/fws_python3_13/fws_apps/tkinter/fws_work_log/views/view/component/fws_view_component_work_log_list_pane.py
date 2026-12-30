@@ -159,14 +159,14 @@ class FwsViewComponentWorkLogListPane(ttk.Frame):
         self._ent_date_to = ttk.Entry(frm_date_range, width=13)
         self._ent_date_to.grid(row=0, column=2, sticky=tk.W)
 
-        lbl_date_hint: ttk.Label = ttk.Label(frm_date_range, text="（YYYY-MM-DD / 片側のみ指定可）")
-        lbl_date_hint.grid(row=0, column=3, sticky=tk.W, padx=(8, 0))
+        lbl_date_hint: ttk.Label = ttk.Label(frm_date_range, text="（YYYY-MM-DD）")
+        lbl_date_hint.grid(row=0, column=3, sticky=tk.W, padx=(6, 0))
 
         frm_list_header: ttk.Frame = ttk.Frame(self)
         frm_list_header.grid(row=1, column=0, sticky=tk.EW, pady=(0, 4))
         frm_list_header.columnconfigure(0, weight=1)
 
-        lbl_list_title: ttk.Label = ttk.Label(frm_list_header, text="行動記録一覧（列見出しクリックで並び替え）")
+        lbl_list_title: ttk.Label = ttk.Label(frm_list_header, text="行動記録一覧")
         lbl_list_title.grid(row=0, column=0, sticky=tk.W)
 
         self._lbl_count = ttk.Label(frm_list_header, text="表示件数: 0件")
@@ -192,29 +192,29 @@ class FwsViewComponentWorkLogListPane(ttk.Frame):
 
         self._fws_treeview_editable_logs_obj.column(
             "action_tag",
-            width=120,
-            minwidth=80,
+            width=95,
+            minwidth=70,
             stretch=False,
             anchor=tk.W,
         )
         self._fws_treeview_editable_logs_obj.column(
             "action_date",
-            width=100,
-            minwidth=85,
+            width=85,
+            minwidth=78,
             stretch=False,
             anchor=tk.CENTER,
         )
         self._fws_treeview_editable_logs_obj.column(
             "action_time",
-            width=70,
-            minwidth=60,
+            width=55,
+            minwidth=50,
             stretch=False,
             anchor=tk.CENTER,
         )
         self._fws_treeview_editable_logs_obj.column(
             "memo",
-            width=360,
-            minwidth=160,
+            width=220,
+            minwidth=120,
             stretch=True,
             anchor=tk.W,
         )

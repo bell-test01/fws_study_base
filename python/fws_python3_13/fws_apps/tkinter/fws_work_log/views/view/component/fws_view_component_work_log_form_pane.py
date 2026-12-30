@@ -56,6 +56,12 @@ class FwsViewComponentWorkLogFormPane(ttk.Frame):
     EVENT_BTN_CLEAR_CLICK: str = "btn_clear_click"
     """str - フォームクリアボタン押下イベント名"""
 
+    EVENT_TXT_MEMO_INSERT_DATE_KEY_PRESS: str = "txt_memo_insert_date_key_press"
+    """str - メモ欄での Ctrl+; 日付挿入ショートカット押下イベント名"""
+
+    EVENT_TXT_MEMO_INSERT_TIME_KEY_PRESS: str = "txt_memo_insert_time_key_press"
+    """str - メモ欄での Ctrl+: / Ctrl+Shift+; 時間挿入ショートカット押下イベント名"""
+
     #region Constructor
     def __init__(
         self,
@@ -129,7 +135,7 @@ class FwsViewComponentWorkLogFormPane(ttk.Frame):
         frm_header.grid(row=0, column=0, sticky=tk.EW, pady=(0, 8))
         frm_header.columnconfigure(0, weight=1)
 
-        self._lbl_mode = ttk.Label(frm_header, text="[新規登録]")
+        self._lbl_mode = ttk.Label(frm_header, text="行動記録 [新規登録]")
         self._lbl_mode.grid(row=0, column=0, sticky=tk.W)
 
         self._btn_new = ttk.Button(frm_header, text="新規 (Ctrl+Alt+N)")
@@ -167,7 +173,7 @@ class FwsViewComponentWorkLogFormPane(ttk.Frame):
         self._btn_now = ttk.Button(frm_time, text="今", width=6)
         self._btn_now.grid(row=0, column=1, sticky=tk.E)
 
-        lbl_memo: ttk.Label = ttk.Label(self, text="メモ")
+        lbl_memo: ttk.Label = ttk.Label(self, text="メモ（日付: Ctrl+; / 時間: Ctrl+:）")
         lbl_memo.grid(row=7, column=0, sticky=tk.W)
 
         # メモ入力欄をペインの余剰高さに合わせて伸縮させる
@@ -198,7 +204,7 @@ class FwsViewComponentWorkLogFormPane(ttk.Frame):
     def _bind_events(self) -> None:
         """
         Summary:
-            ボタン操作および行動タグコンボボックスの部分一致絞り込みを接続します。
+            ボタン操作、行動タグコンボボックスの部分一致絞り込み、およびメモ欄の日付・時間ショートカットを接続します。
         Description:
             無名 lambda を使わず、名前付き内部ハンドラ経由で emit_event() を送出します。
         Args:
@@ -216,6 +222,13 @@ class FwsViewComponentWorkLogFormPane(ttk.Frame):
         self._btn_save.configure(command=self._on_save_click)
         self._btn_delete.configure(command=self._on_delete_click)
         self._btn_clear.configure(command=self._on_clear_click)
+
+        # Excel 互換の日付（Ctrl+;）・時間（JIS: Ctrl+: / US: Ctrl+Shift+;）挿入ショートカットをメモ欄へ接続
+        memo_text: tk.Text = self._fws_text_scrolled_memo_obj.text_widget
+        memo_text.bind("<Control-semicolon>", self._on_memo_insert_date_key_press)
+        memo_text.bind("<Control-colon>", self._on_memo_insert_time_key_press)
+        memo_text.bind("<Control-Shift-colon>", self._on_memo_insert_time_key_press)
+        memo_text.bind("<Control-Shift-semicolon>", self._on_memo_insert_time_key_press)
     #endregion
 
     #region Public Methods
@@ -270,11 +283,11 @@ class FwsViewComponentWorkLogFormPane(ttk.Frame):
             # -> None
         """
         if is_edit_mode:
-            self._lbl_mode.configure(text="[編集モード]")
+            self._lbl_mode.configure(text="行動記録 [編集モード]")
             self._btn_save.configure(text="更新 (Ctrl+S)")
             self._btn_delete.configure(state=tk.NORMAL)
         else:
-            self._lbl_mode.configure(text="[新規登録]")
+            self._lbl_mode.configure(text="行動記録 [新規登録]")
             self._btn_save.configure(text="登録 (Ctrl+S)")
             self._btn_delete.configure(state=tk.DISABLED)
 
@@ -354,6 +367,28 @@ class FwsViewComponentWorkLogFormPane(ttk.Frame):
             # -> None
         """
         self._cmb_action_tag.focus_set()
+
+    def insert_text_at_memo_cursor(self, text: str) -> None:
+        """
+        Summary:
+            メモ入力欄の現在カーソル位置へ指定文字列を挿入します。
+        Description:
+            選択範囲がある場合は選択テキストを置き換えて挿入し、挿入位置が表示されるようスクロールします。
+        Args:
+            text: str - 挿入する文字列（例: "2026-12-30" や "09:30"）。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_work_log_form_pane_obj.insert_text_at_memo_cursor("2026-12-30")
+            # -> None
+        """
+        memo_text: tk.Text = self._fws_text_scrolled_memo_obj.text_widget
+        if memo_text.tag_ranges(tk.SEL):
+            sel_start: str = memo_text.index(tk.SEL_FIRST)
+            memo_text.delete(tk.SEL_FIRST, tk.SEL_LAST)
+            memo_text.mark_set(tk.INSERT, sel_start)
+        memo_text.insert(tk.INSERT, text)
+        memo_text.see(tk.INSERT)
     #endregion
 
     #region Private Methods
@@ -433,5 +468,29 @@ class FwsViewComponentWorkLogFormPane(ttk.Frame):
             None - 戻り値なし。
         """
         fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_CLEAR_CLICK)
+
+    def _on_memo_insert_date_key_press(self, _event: tk.Event) -> str:
+        """
+        Summary:
+            メモ欄の Ctrl+; 押下による現在日付挿入要求を所属ウィンドウへ通知します。
+        Args:
+            _event: tk.Event - Tkinter キーイベントオブジェクト。
+        Returns:
+            str - 既定キー入力を抑止する "break"。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_TXT_MEMO_INSERT_DATE_KEY_PRESS)
+        return "break"
+
+    def _on_memo_insert_time_key_press(self, _event: tk.Event) -> str:
+        """
+        Summary:
+            メモ欄の Ctrl+: / Ctrl+Shift+; 押下による現在時刻挿入要求を所属ウィンドウへ通知します。
+        Args:
+            _event: tk.Event - Tkinter キーイベントオブジェクト。
+        Returns:
+            str - 既定キー入力を抑止する "break"。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_TXT_MEMO_INSERT_TIME_KEY_PRESS)
+        return "break"
     #endregion
 #endregion

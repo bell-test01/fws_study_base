@@ -23,6 +23,24 @@ CREATE INDEX IF NOT EXISTS idx_work_logs_active_datetime
 CREATE INDEX IF NOT EXISTS idx_work_logs_active_tag
     ON work_logs (is_deleted, action_tag);
 
+CREATE TABLE IF NOT EXISTS glossary_entries (
+    entry_id TEXT NOT NULL,
+    work_category TEXT NOT NULL DEFAULT '',
+    timing TEXT NOT NULL DEFAULT '',
+    term TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (entry_id),
+    CHECK (length(trim(term)) > 0),
+    CHECK (is_deleted IN (0, 1))
+);
+
+-- 未削除用語レコードの業務・タイミング・用語昇順表示を高速化
+CREATE INDEX IF NOT EXISTS idx_glossary_entries_active_sort
+    ON glossary_entries (is_deleted, work_category ASC, timing ASC, term ASC, entry_id ASC);
+
 -- fws_work_log 初期共通マスタ（fws_master_common ATTACH 実行用）
 -- 既存のユーザー変更値を保持するため INSERT OR IGNORE を使用する
 INSERT OR IGNORE INTO fws_master_common.master_tools (
@@ -94,7 +112,7 @@ INSERT OR IGNORE INTO fws_master_common.master_code_value (
     '9999-12-31',
     1,
     'int',
-    '1100',
+    '1400',
     'メインウィンドウ初期幅',
     'メインウィンドウの初期幅（px）'
 ),
@@ -106,7 +124,7 @@ INSERT OR IGNORE INTO fws_master_common.master_code_value (
     '9999-12-31',
     2,
     'int',
-    '700',
+    '760',
     'メインウィンドウ初期高さ',
     'メインウィンドウの初期高さ（px）'
 ),
@@ -118,7 +136,7 @@ INSERT OR IGNORE INTO fws_master_common.master_code_value (
     '9999-12-31',
     3,
     'int',
-    '820',
+    '980',
     'メインウィンドウ最小幅',
     'メインウィンドウの最小幅（px）'
 ),
@@ -130,7 +148,7 @@ INSERT OR IGNORE INTO fws_master_common.master_code_value (
     '9999-12-31',
     4,
     'int',
-    '520',
+    '540',
     'メインウィンドウ最小高さ',
     'メインウィンドウの最小高さ（px）'
 ),
@@ -142,9 +160,33 @@ INSERT OR IGNORE INTO fws_master_common.master_code_value (
     '9999-12-31',
     5,
     'float',
-    '0.35',
-    'メイン左右分割初期比率',
-    'メイン画面左右分割ペインの初期サッシュ位置比率（0.0〜1.0）'
+    '0.26',
+    '横3分割第1サッシュ初期比率',
+    'メイン画面横3分割ペインの第1サッシュ初期位置比率（0.0〜1.0）'
+),
+(
+    'T0009',
+    'GC0001',
+    'C0006',
+    '2026-01-01',
+    '9999-12-31',
+    6,
+    'float',
+    '0.63',
+    '横3分割第2サッシュ初期比率',
+    'メイン画面横3分割ペインの第2サッシュ初期位置比率（0.0〜1.0）'
+),
+(
+    'T0009',
+    'GC0001',
+    'C0007',
+    '2026-01-01',
+    '9999-12-31',
+    7,
+    'float',
+    '0.55',
+    '用語集ペイン上下分割初期比率',
+    '右ペイン用語集の上下分割ペイン初期サッシュ位置比率（0.0〜1.0）'
 ),
 (
     'T0009',
@@ -386,4 +428,60 @@ INSERT OR IGNORE INTO fws_master_common.master_messages (
     '9999-12-31',
     '選択中の行動記録を削除しますか？',
     '行動記録の論理削除確認'
+),
+(
+    'T0009',
+    'I201',
+    '2026-01-01',
+    '9999-12-31',
+    '用語を登録しました。',
+    '用語新規登録完了通知'
+),
+(
+    'T0009',
+    'I202',
+    '2026-01-01',
+    '9999-12-31',
+    '用語を更新しました。',
+    '用語更新完了通知'
+),
+(
+    'T0009',
+    'I203',
+    '2026-01-01',
+    '9999-12-31',
+    '用語を削除しました。',
+    '用語論理削除完了通知'
+),
+(
+    'T0009',
+    'I204',
+    '2026-01-01',
+    '9999-12-31',
+    '用語検索結果: {0}件',
+    '用語検索結果件数通知'
+),
+(
+    'T0009',
+    'W201',
+    '2026-01-01',
+    '9999-12-31',
+    '用語・よく使う言葉を入力してください。',
+    '用語保存時の必須未入力警告'
+),
+(
+    'T0009',
+    'W202',
+    '2026-01-01',
+    '9999-12-31',
+    '削除対象の用語が選択されていません。',
+    '用語削除時の対象未選択警告'
+),
+(
+    'T0009',
+    'Q201',
+    '2026-01-01',
+    '9999-12-31',
+    '選択中の用語を削除しますか？',
+    '用語の論理削除確認'
 );

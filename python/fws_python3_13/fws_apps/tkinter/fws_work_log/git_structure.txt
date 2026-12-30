@@ -1,0 +1,15 @@
+README.md
+businesses/business/fws_business_work_log.py
+businesses/business/fws_business_work_log_glossary.py
+businesses/database_access/fws_database_access_work_log.py
+businesses/database_access/fws_database_access_work_log_glossary.py
+constant/fws_const_work_log.py
+constant/fws_types_work_log.py
+data/init_db.sql
+fws_work_log.pyw
+views/event/fws_event_work_log.py
+views/view/component/fws_view_component_work_log_form_pane.py
+views/view/component/fws_view_component_work_log_glossary_form_pane.py
+views/view/component/fws_view_component_work_log_glossary_list_pane.py
+views/view/component/fws_view_component_work_log_list_pane.py
+views/view/fws_view_work_log.py

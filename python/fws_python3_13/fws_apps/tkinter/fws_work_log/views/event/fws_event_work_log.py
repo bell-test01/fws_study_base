@@ -2,16 +2,16 @@
 Summary:
     行動記録ツールのメイン画面イベント制御モジュール。
 Description:
-    メイン画面ビューと行動記録業務ロジック（Event -> Business -> DAO の3層構成）を接続し、
+    メイン画面ビューと行動記録・用語集の業務ロジック（Event -> Business -> DAO の3層構成）を接続し、
     @on_event デコレータで登録した全イベントハンドラを通じて、
-    セッションの復元／保存、行動記録の登録・更新・削除、行動タグおよび日付期間での検索、
-    今日／今クイック入力、ショートカット操作、および終了処理を制御します。
+    セッションの復元／保存、行動記録タブ（CRUD・タグ／日付検索）および用語集タブ
+    （CRUD・業務／タイミング／スペース区切りAND検索）、ショートカット操作、終了処理を制御します。
 ScreenName:
     行動記録メイン画面
 Attachment:
     なし
 Version:
-    1.0.0.0
+    1.1.0.0
 """
 #region imports
 from typing import Any
@@ -23,11 +23,20 @@ from fws_lib.gui.widgets import fws_gui_wgt_status_bar
 from fws_lib.gui.widgets import fws_gui_wgt_window
 
 from fws_apps.tkinter.fws_work_log.businesses.business import fws_business_work_log
+from fws_apps.tkinter.fws_work_log.businesses.business import (
+    fws_business_work_log_glossary,
+)
 from fws_apps.tkinter.fws_work_log.constant import fws_const_work_log
 from fws_apps.tkinter.fws_work_log.constant import fws_types_work_log
 from fws_apps.tkinter.fws_work_log.views.view import fws_view_work_log
 from fws_apps.tkinter.fws_work_log.views.view.component import (
     fws_view_component_work_log_form_pane,
+)
+from fws_apps.tkinter.fws_work_log.views.view.component import (
+    fws_view_component_work_log_glossary_form_pane,
+)
+from fws_apps.tkinter.fws_work_log.views.view.component import (
+    fws_view_component_work_log_glossary_list_pane,
 )
 from fws_apps.tkinter.fws_work_log.views.view.component import (
     fws_view_component_work_log_list_pane,
@@ -41,9 +50,8 @@ class FwsEventWorkLog:
     Summary:
         行動記録ツールのメイン画面イベントハンドラクラス。
     Description:
-        メイン画面ビューおよび行動記録業務ロジックのインスタンスを保持し、
-        セッション復元・保存、行動記録の CRUD 操作、行動タグ・日付期間検索、
-        およびウィンドウ終了処理を制御します。
+        メイン画面ビューおよび行動記録・用語集の業務ロジックを保持し、
+        セッション復元・保存、行動記録と用語集の CRUD・検索操作、およびウィンドウ終了処理を制御します。
     Example:
         fws_event_work_log_obj = FwsEventWorkLog()
         fws_event_work_log_obj.start()
@@ -56,8 +64,8 @@ class FwsEventWorkLog:
         Summary:
             業務ロジック・メイン画面ビュー・状態属性を初期化し、イベントハンドラを登録します。
         Description:
-            FwsBusinessWorkLog と FwsViewWorkLog の生成および編集中ID属性の初期化を行い、
-            set_event_handler(self) で @on_event デコレータ定義の全イベントハンドラを一括登録します。
+            FwsBusinessWorkLog・FwsBusinessWorkLogGlossary・FwsViewWorkLog の生成および
+            各タブの編集中ID属性の初期化を行い、set_event_handler(self) で全ハンドラを一括登録します。
         Args:
             なし
         Returns:
@@ -72,6 +80,12 @@ class FwsEventWorkLog:
             )
         )
         """fws_business_work_log.FwsBusinessWorkLog - 行動記録業務ロジック"""
+        self._fws_business_work_log_glossary_obj: (
+            fws_business_work_log_glossary.FwsBusinessWorkLogGlossary
+        ) = fws_business_work_log_glossary.FwsBusinessWorkLogGlossary(
+            fws_const_work_log.FWS_APP_PATHS.path_app_db_file
+        )
+        """fws_business_work_log_glossary.FwsBusinessWorkLogGlossary - 用語集業務ロジック"""
         self._fws_view_work_log_obj: fws_view_work_log.FwsViewWorkLog = (
             fws_view_work_log.FwsViewWorkLog()
         )
@@ -79,7 +93,9 @@ class FwsEventWorkLog:
         self._session_data: dict[str, Any] = {}
         """dict[str, Any] - メイン画面セクションのセッション保持辞書"""
         self._current_log_id: str = ""
-        """str - 現在編集中の行動記録ID（新規登録時は空文字）"""
+        """str - 行動記録タブで現在編集中の行動記録ID（新規登録時は空文字）"""
+        self._current_glossary_entry_id: str = ""
+        """str - 用語集タブで現在編集中の用語ID（新規登録時は空文字）"""
 
         self._fws_view_work_log_obj.set_event_handler(self)
     #endregion
@@ -88,10 +104,7 @@ class FwsEventWorkLog:
     def start(self) -> None:
         """
         Summary:
-            セッション・行動タグ候補・行動記録一覧・新規フォームを初期化し、イベントループを開始します。
-        Description:
-            前回画面状態を復元した上でタグ候補と一覧を読み込み、
-            フォームを現在日時の新規入力モードへ初期化して mainloop() を開始します。
+            セッション・両タブの候補・一覧・新規フォームを初期化し、イベントループを開始します。
         Args:
             なし
         Returns:
@@ -104,6 +117,9 @@ class FwsEventWorkLog:
         self._reload_tag_candidates()
         self._reload_work_logs(notify_count=False)
         self._reset_form_to_new(focus_tag=True)
+        self._reload_glossary_candidates()
+        self._reload_glossary_entries(notify_count=False)
+        self._reset_glossary_form_to_new(focus_category=False)
         self._fws_view_work_log_obj.mainloop()
 
     @fws_gui_wgt_window.on_event(
@@ -112,7 +128,7 @@ class FwsEventWorkLog:
     def btn_new_click(self) -> None:
         """
         Summary:
-            新規ボタン押下時にフォームを現在日時の新規登録モードへ切り替えます。
+            行動記録タブの新規ボタン押下時にフォームを現在日時の新規登録モードへ切り替えます。
         Args:
             なし
         Returns:
@@ -128,16 +144,57 @@ class FwsEventWorkLog:
     def win_main_new_key_press(self) -> str:
         """
         Summary:
-            Ctrl+Alt+N キー押下時に新規登録モードへ切り替えます。
+            Ctrl+Alt+N キー押下時にフォーカス中のペイン（行動記録／用語集）を新規登録モードへ切り替えます。
         Args:
             なし
         Returns:
             str - イベント伝播停止を示す "break"。
         UserAction:
-            Ctrl+Alt+N キー押下 - 現在日時の新規登録モードへ切り替わり行動タグ欄へフォーカスが移る。
+            Ctrl+Alt+N キー押下 - フォーカス中のペインが新規登録モードへ切り替わる。
         """
-        self._reset_form_to_new(focus_tag=True)
+        if self._fws_view_work_log_obj.is_glossary_pane_focused():
+            self._reset_glossary_form_to_new(focus_category=True)
+        else:
+            self._reset_form_to_new(focus_tag=True)
         return "break"
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane.EVENT_TXT_MEMO_INSERT_DATE_KEY_PRESS
+    )
+    def txt_memo_insert_date_key_press(self) -> None:
+        """
+        Summary:
+            左ペインのメモ欄で Ctrl+; が押下された際にカーソル位置へ現在日付を挿入します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            メモ欄で Ctrl+; 押下 - カーソル位置に現在日付（YYYY-MM-DD）が挿入される。
+        """
+        today_str: str = self._fws_business_work_log_obj.get_current_date_str()
+        self._fws_view_work_log_obj.fws_view_component_work_log_form_pane_obj.insert_text_at_memo_cursor(
+            today_str
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane.EVENT_TXT_MEMO_INSERT_TIME_KEY_PRESS
+    )
+    def txt_memo_insert_time_key_press(self) -> None:
+        """
+        Summary:
+            左ペインのメモ欄で Ctrl+:（US配列は Ctrl+Shift+;）が押下された際にカーソル位置へ現在時刻を挿入します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            メモ欄で Ctrl+: / Ctrl+Shift+; 押下 - カーソル位置に現在時刻（HH:MM）が挿入される。
+        """
+        now_time_str: str = self._fws_business_work_log_obj.get_current_time_str()
+        self._fws_view_work_log_obj.fws_view_component_work_log_form_pane_obj.insert_text_at_memo_cursor(
+            now_time_str
+        )
 
     @fws_gui_wgt_window.on_event(
         fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane.EVENT_BTN_TODAY_CLICK
@@ -183,15 +240,13 @@ class FwsEventWorkLog:
     def btn_clear_click(self) -> None:
         """
         Summary:
-            フォームのクリアボタン押下時に現在モードを維持しつつ入力内容をクリアします。
-        Description:
-            新規登録モード時は現在日時で初期化し、編集モード時は現在日時へ戻さず行動タグとメモを空にします。
+            行動記録フォームのクリアボタン押下時に現在モードを維持しつつ入力内容をクリアします。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         UserAction:
-            クリアボタンクリック - フォーム入力欄がクリアされる。
+            クリアボタンクリック - 行動記録フォーム入力欄がクリアされる。
         """
         if not self._current_log_id:
             self._reset_form_to_new(focus_tag=True)
@@ -211,11 +266,7 @@ class FwsEventWorkLog:
     def btn_save_click(self) -> None:
         """
         Summary:
-            登録／更新ボタン押下時にフォーム内容を検証・保存し、候補と一覧を更新します。
-        Description:
-            入力検証エラー（ValueError）時はステータスバー警告および警告ダイアログを表示します。
-            新規登録完了後は連続記録しやすいよう新規入力モードへリセットし、
-            更新完了後は編集対象を選択維持したまま一覧を再描画します。
+            行動記録の登録／更新ボタン押下時にフォーム内容を検証・保存し、候補と一覧を更新します。
         Args:
             なし
         Returns:
@@ -256,15 +307,18 @@ class FwsEventWorkLog:
     def win_main_save_key_press(self) -> str:
         """
         Summary:
-            Ctrl+S キー押下時の保存ショートカットイベント処理を行います。
+            Ctrl+S キー押下時にフォーカス中のペイン（行動記録／用語集）のフォーム内容を保存します。
         Args:
             なし
         Returns:
             str - イベント伝播停止を示す "break"。
         UserAction:
-            Ctrl+S キー押下 - 現在のフォーム内容がデータベースへ保存される。
+            Ctrl+S キー押下 - フォーカス中のペインのフォーム内容がデータベースへ保存される。
         """
-        self.btn_save_click()
+        if self._fws_view_work_log_obj.is_glossary_pane_focused():
+            self.btn_glossary_save_click()
+        else:
+            self.btn_save_click()
         return "break"
 
     @fws_gui_wgt_window.on_event(
@@ -273,7 +327,7 @@ class FwsEventWorkLog:
     def btn_delete_click(self) -> None:
         """
         Summary:
-            削除ボタン押下時に確認ダイアログ承認後、対象行動記録を論理削除します。
+            行動記録の削除ボタン押下時に確認ダイアログ承認後、対象行動記録を論理削除します。
         Args:
             なし
         Returns:
@@ -311,7 +365,7 @@ class FwsEventWorkLog:
     def btn_search_click(self) -> None:
         """
         Summary:
-            検索実行時に現在の行動タグ・日付条件で行動記録一覧を絞り込み表示します。
+            行動記録の検索実行時に現在の行動タグ・日付条件で一覧を絞り込み表示します。
         Args:
             なし
         Returns:
@@ -327,7 +381,7 @@ class FwsEventWorkLog:
     def btn_search_today_click(self) -> None:
         """
         Summary:
-            検索バーの今日ボタン押下時に開始日・終了日へ当日日付を設定して検索します。
+            行動記録検索バーの今日ボタン押下時に開始日・終了日へ当日日付を設定して検索します。
         Args:
             なし
         Returns:
@@ -355,7 +409,7 @@ class FwsEventWorkLog:
     def btn_search_clear_click(self) -> None:
         """
         Summary:
-            検索条件クリアボタン押下時に全検索条件を空にして全件を再表示します。
+            行動記録の検索条件クリアボタン押下時に全検索条件を空にして全件を再表示します。
         Args:
             なし
         Returns:
@@ -376,7 +430,7 @@ class FwsEventWorkLog:
     def trv_work_logs_select(self, log_id: str) -> None:
         """
         Summary:
-            一覧テーブルで行が選択された際に該当レコードを左フォームへ読み込みます。
+            行動記録一覧テーブルで行が選択された際に該当レコードを左フォームへ読み込みます。
         Args:
             log_id: str - 選択された行動記録ID。
         Returns:
@@ -403,21 +457,237 @@ class FwsEventWorkLog:
         )
 
     @fws_gui_wgt_window.on_event(
-        fws_view_work_log.FwsViewWorkLog.EVENT_WIN_MAIN_REFRESH_KEY_PRESS
+        fws_view_component_work_log_glossary_form_pane.FwsViewComponentWorkLogGlossaryFormPane.EVENT_BTN_GLOSSARY_NEW_CLICK
     )
-    def win_main_refresh_key_press(self) -> None:
+    def btn_glossary_new_click(self) -> None:
         """
         Summary:
-            Ctrl+Alt+F5 キー押下時に共通マスタ・フォント・テーマ・タグ候補・一覧を再読み込みします。
-        Description:
-            フォームの未保存入力を保護するため、左フォーム内容は上書きせず
-            タグ候補と右ペイン一覧のみ再取得します。
+            用語集タブの新規ボタン押下時にフォームを新規登録モードへ切り替えます。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         UserAction:
-            Ctrl+Alt+F5 キー押下 - 共通マスタ・テーマ・フォント・タグ候補・行動記録一覧が再読み込みされる。
+            用語集の新規ボタンクリック - 一覧選択が解除され、用語の新規登録フォームへ切り替わる。
+        """
+        self._reset_glossary_form_to_new(focus_category=True)
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_glossary_form_pane.FwsViewComponentWorkLogGlossaryFormPane.EVENT_BTN_GLOSSARY_CLEAR_CLICK
+    )
+    def btn_glossary_clear_click(self) -> None:
+        """
+        Summary:
+            用語集フォームのクリアボタン押下時に現在モードを維持しつつ入力内容をクリアします。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            用語集のクリアボタンクリック - 用語集フォームの入力欄がクリアされる。
+        """
+        if not self._current_glossary_entry_id:
+            self._reset_glossary_form_to_new(focus_category=True)
+            return
+        self._fws_view_work_log_obj.fws_view_component_work_log_glossary_form_pane_obj.set_form_data(
+            work_category="",
+            timing="",
+            term="",
+            description="",
+            is_edit_mode=True,
+        )
+        self._fws_view_work_log_obj.fws_view_component_work_log_glossary_form_pane_obj.focus_work_category()
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_glossary_form_pane.FwsViewComponentWorkLogGlossaryFormPane.EVENT_BTN_GLOSSARY_SAVE_CLICK
+    )
+    def btn_glossary_save_click(self) -> None:
+        """
+        Summary:
+            用語集の登録／更新ボタン押下時にフォーム内容を検証・保存し、候補と一覧を更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            用語集の登録／更新ボタンクリック - 入力内容が DB へ保存され、一覧と業務／タイミング候補が更新される。
+        """
+        form_input: fws_types_work_log.FwsGlossaryFormInput = (
+            self._fws_view_work_log_obj.fws_view_component_work_log_glossary_form_pane_obj.get_form_input()
+        )
+        try:
+            saved_id, is_new = self._fws_business_work_log_glossary_obj.save_glossary_entry(
+                self._current_glossary_entry_id,
+                form_input,
+            )
+        except ValueError as err:
+            self._notify_warning(str(err), show_dialog=True)
+            return
+
+        self._reload_glossary_candidates()
+        if is_new:
+            self._current_glossary_entry_id = ""
+            self._reload_glossary_entries(selected_entry_id=saved_id, notify_count=False)
+            self._reset_glossary_form_to_new(clear_list_selection=False, focus_category=True)
+            self._notify_info(
+                fws_const_work_log.get_message(fws_const_work_log.MSG_INFO_GLOSSARY_CREATED)
+            )
+        else:
+            self._current_glossary_entry_id = saved_id
+            self._reload_glossary_entries(selected_entry_id=saved_id, notify_count=False)
+            self._notify_info(
+                fws_const_work_log.get_message(fws_const_work_log.MSG_INFO_GLOSSARY_UPDATED)
+            )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_glossary_form_pane.FwsViewComponentWorkLogGlossaryFormPane.EVENT_BTN_GLOSSARY_DELETE_CLICK
+    )
+    def btn_glossary_delete_click(self) -> None:
+        """
+        Summary:
+            用語集の削除ボタン押下時に確認ダイアログ承認後、対象用語を論理削除します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            用語集の削除ボタンクリック - 確認ダイアログで承認すると選択中の用語が論理削除される。
+        """
+        target_id: str = self._resolve_target_glossary_entry_id()
+        if not target_id:
+            self._notify_warning(
+                fws_const_work_log.get_message(
+                    fws_const_work_log.MSG_WARN_GLOSSARY_NO_DELETE_TARGET
+                ),
+                show_dialog=True,
+            )
+            return
+
+        is_confirmed: bool = fws_gui_util_dialog.ask_yes_no(
+            fws_const_work_log.WINDOW_TITLE,
+            fws_const_work_log.get_message(fws_const_work_log.MSG_CONFIRM_DELETE_GLOSSARY),
+            parent=self._fws_view_work_log_obj,
+        )
+        if not is_confirmed:
+            return
+
+        self._fws_business_work_log_glossary_obj.delete_glossary_entry(target_id)
+        self._reload_glossary_candidates()
+        self._reset_glossary_form_to_new(focus_category=False)
+        self._reload_glossary_entries(notify_count=False)
+        self._notify_info(
+            fws_const_work_log.get_message(fws_const_work_log.MSG_INFO_GLOSSARY_DELETED)
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_glossary_list_pane.FwsViewComponentWorkLogGlossaryListPane.EVENT_BTN_GLOSSARY_SEARCH_CLICK
+    )
+    def btn_glossary_search_click(self) -> None:
+        """
+        Summary:
+            用語集の検索実行時に業務・タイミング・スペース区切りANDキーワードで一覧を絞り込みます。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            用語集の検索ボタンクリック・Enter押下・業務／タイミング選択 - 条件に一致する用語が一覧表示される。
+        """
+        self._reload_glossary_entries(
+            selected_entry_id=self._current_glossary_entry_id,
+            notify_count=True,
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_glossary_list_pane.FwsViewComponentWorkLogGlossaryListPane.EVENT_ENT_GLOSSARY_KEYWORD_CHANGE
+    )
+    def ent_glossary_keyword_change(self) -> None:
+        """
+        Summary:
+            用語集キーワード入力欄のデバウンス確定時に一覧をインクリメンタル絞り込みします。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            キーワード欄への文字入力 - スペース区切りAND検索結果が一覧へ自動反映される。
+        """
+        self._reload_glossary_entries(
+            selected_entry_id=self._current_glossary_entry_id,
+            notify_count=False,
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_glossary_list_pane.FwsViewComponentWorkLogGlossaryListPane.EVENT_BTN_GLOSSARY_SEARCH_CLEAR_CLICK
+    )
+    def btn_glossary_search_clear_click(self) -> None:
+        """
+        Summary:
+            用語集の検索条件クリアボタン押下時に全検索条件を空にして全件を再表示します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            用語集の検索クリアボタンクリック - キーワード・業務・タイミング条件がクリアされ全件表示に戻る。
+        """
+        self._fws_view_work_log_obj.fws_view_component_work_log_glossary_list_pane_obj.set_search_criteria(
+            work_category="",
+            timing="",
+            keyword="",
+        )
+        self._reload_glossary_entries(
+            selected_entry_id=self._current_glossary_entry_id,
+            notify_count=True,
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_work_log_glossary_list_pane.FwsViewComponentWorkLogGlossaryListPane.EVENT_TRV_GLOSSARY_SELECT
+    )
+    def trv_glossary_select(self, entry_id: str) -> None:
+        """
+        Summary:
+            用語一覧テーブルで行が選択された際に該当レコードを左フォームへ読み込みます。
+        Args:
+            entry_id: str - 選択された用語レコードID。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            用語一覧の行選択 - 選択した用語の内容が左フォームへ編集モードで読み込まれる。
+        """
+        try:
+            record: fws_types_work_log.FwsGlossaryRecord = (
+                self._fws_business_work_log_glossary_obj.get_glossary_entry(entry_id)
+            )
+        except ValueError as err:
+            self._notify_warning(str(err), show_dialog=False)
+            self._reload_glossary_entries(notify_count=False)
+            return
+
+        self._current_glossary_entry_id = record["entry_id"]
+        self._fws_view_work_log_obj.fws_view_component_work_log_glossary_form_pane_obj.set_form_data(
+            work_category=record["work_category"],
+            timing=record["timing"],
+            term=record["term"],
+            description=record["description"],
+            is_edit_mode=True,
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_work_log.FwsViewWorkLog.EVENT_WIN_MAIN_REFRESH_KEY_PRESS
+    )
+    def win_main_refresh_key_press(self) -> None:
+        """
+        Summary:
+            Ctrl+Alt+F5 キー押下時に共通マスタ・フォント・テーマ・両タブの候補と一覧を再読み込みします。
+        Description:
+            未保存フォーム入力を保護するため、各左フォーム内容は上書きせず候補と一覧のみ再取得します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            Ctrl+Alt+F5 キー押下 - 共通マスタ・テーマ・フォント・行動記録および用語集の一覧が再読み込みされる。
         """
         fws_common_master.initialize(
             fws_const_work_log.FWS_APP_PATHS.path_master_common_db,
@@ -427,6 +697,11 @@ class FwsEventWorkLog:
         self._fws_view_work_log_obj.refresh_font_and_theme()
         self._reload_tag_candidates()
         self._reload_work_logs(selected_log_id=self._current_log_id, notify_count=False)
+        self._reload_glossary_candidates()
+        self._reload_glossary_entries(
+            selected_entry_id=self._current_glossary_entry_id,
+            notify_count=False,
+        )
         self._notify_info(
             fws_const_work_log.get_message(fws_const_work_log.MSG_INFO_REFRESHED)
         )
@@ -480,13 +755,16 @@ class FwsEventWorkLog:
             font_size=self._session_data.get(fws_const_work_log.SESSION_KEY_FONT_SIZE),
         )
         self._fws_view_work_log_obj.fws_paned_window_obj.set_sash_positions(
-            self._session_data.get(fws_const_work_log.SESSION_KEY_SASH_POSITIONS),
+            self._session_data.get(fws_const_work_log.SESSION_KEY_MAIN_SASH_POSITIONS),
+        )
+        self._fws_view_work_log_obj.fws_paned_window_glossary_obj.set_sash_positions(
+            self._session_data.get(fws_const_work_log.SESSION_KEY_GLOSSARY_SASH_POSITIONS),
         )
 
     def _save_session(self) -> None:
         """
         Summary:
-            現在の通常ウィンドウサイズ・制御バー状態・左右サッシュ位置をセッション JSON へ保存します。
+            現在の通常ウィンドウサイズ・制御バー状態・横3分割および右ペイン上下サッシュ位置をセッション JSON へ保存します。
         Args:
             なし
         Returns:
@@ -510,11 +788,19 @@ class FwsEventWorkLog:
         self._session_data[fws_const_work_log.SESSION_KEY_FONT_SIZE] = control_state["font_size"]
 
         # 最小化・未描画時の 0 や空リストで前回保存値を潰さないよう正数のみ保存する
-        positions: list[int] = (
-            self._fws_view_work_log_obj.fws_paned_window_obj.get_sash_positions()
-        )
-        if positions and all(pos > 0 for pos in positions):
-            self._session_data[fws_const_work_log.SESSION_KEY_SASH_POSITIONS] = positions
+        sash_entries: list[tuple[str, list[int]]] = [
+            (
+                fws_const_work_log.SESSION_KEY_MAIN_SASH_POSITIONS,
+                self._fws_view_work_log_obj.fws_paned_window_obj.get_sash_positions(),
+            ),
+            (
+                fws_const_work_log.SESSION_KEY_GLOSSARY_SASH_POSITIONS,
+                self._fws_view_work_log_obj.fws_paned_window_glossary_obj.get_sash_positions(),
+            ),
+        ]
+        for session_key, positions in sash_entries:
+            if positions and all(pos > 0 for pos in positions):
+                self._session_data[session_key] = positions
 
         fws_json.save_json_section(
             fws_const_work_log.FWS_APP_PATHS.path_app_session_file,
@@ -525,7 +811,7 @@ class FwsEventWorkLog:
     def _reload_tag_candidates(self) -> None:
         """
         Summary:
-            行動タグ候補一覧を再取得し、フォームおよび検索バーのコンボボックスへ反映します。
+            行動タグ候補一覧を再取得し、行動記録フォームおよび検索バーへ反映します。
         Args:
             なし
         Returns:
@@ -583,7 +869,7 @@ class FwsEventWorkLog:
     ) -> None:
         """
         Summary:
-            編集状態とフォーム表示を現在日時の新規登録モードへリセットします。
+            行動記録タブの編集状態とフォーム表示を現在日時の新規登録モードへリセットします。
         Args:
             clear_list_selection: bool - 一覧の選択状態を解除する場合は True。
             focus_tag: bool - リセット後に行動タグ欄へフォーカスを移動する場合は True。
@@ -610,8 +896,6 @@ class FwsEventWorkLog:
         """
         Summary:
             削除対象となる行動記録IDを解決します。
-        Description:
-            現在編集中の行動記録IDを優先し、空の場合は一覧で選択中の行動記録IDを返却します。
         Args:
             なし
         Returns:
@@ -621,6 +905,108 @@ class FwsEventWorkLog:
             return self._current_log_id
         return (
             self._fws_view_work_log_obj.fws_view_component_work_log_list_pane_obj.get_selected_log_id()
+        )
+
+    def _reload_glossary_candidates(self) -> None:
+        """
+        Summary:
+            業務およびタイミング候補一覧を再取得し、用語集フォームおよび検索バーへ反映します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        work_categories: list[str] = (
+            self._fws_business_work_log_glossary_obj.get_work_category_candidates()
+        )
+        timings: list[str] = self._fws_business_work_log_glossary_obj.get_timing_candidates()
+        self._fws_view_work_log_obj.fws_view_component_work_log_glossary_form_pane_obj.set_candidates(
+            work_categories,
+            timings,
+        )
+        self._fws_view_work_log_obj.fws_view_component_work_log_glossary_list_pane_obj.set_candidates(
+            work_categories,
+            timings,
+        )
+
+    def _reload_glossary_entries(
+        self,
+        selected_entry_id: str = "",
+        notify_count: bool = False,
+    ) -> None:
+        """
+        Summary:
+            現在の検索条件で用語一覧を再取得・再描画します。
+        Args:
+            selected_entry_id: str - 再描画後に再選択する用語ID（未選択時は空文字）。
+            notify_count: bool - ステータスバーへ検索件数を表示する場合は True。
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_view_component_work_log_glossary_list_pane_obj: (
+            fws_view_component_work_log_glossary_list_pane.FwsViewComponentWorkLogGlossaryListPane
+        ) = self._fws_view_work_log_obj.fws_view_component_work_log_glossary_list_pane_obj
+        criteria: fws_types_work_log.FwsGlossarySearchCriteria = (
+            fws_view_component_work_log_glossary_list_pane_obj.get_search_criteria()
+        )
+        records: list[fws_types_work_log.FwsGlossaryRecord] = (
+            self._fws_business_work_log_glossary_obj.search_glossary_entries(criteria)
+        )
+        fws_view_component_work_log_glossary_list_pane_obj.set_glossary_entries(
+            records,
+            selected_entry_id,
+        )
+        if notify_count:
+            self._notify_info(
+                fws_const_work_log.get_message(
+                    fws_const_work_log.MSG_INFO_GLOSSARY_SEARCH_COUNT,
+                    [len(records)],
+                )
+            )
+
+    def _reset_glossary_form_to_new(
+        self,
+        clear_list_selection: bool = True,
+        focus_category: bool = False,
+    ) -> None:
+        """
+        Summary:
+            用語集タブの編集状態とフォーム表示を新規登録モードへリセットします。
+        Args:
+            clear_list_selection: bool - 一覧の選択状態を解除する場合は True。
+            focus_category: bool - リセット後に業務欄へフォーカスを移動する場合は True。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._current_glossary_entry_id = ""
+        if clear_list_selection:
+            self._fws_view_work_log_obj.fws_view_component_work_log_glossary_list_pane_obj.clear_selection()
+        fws_view_component_work_log_glossary_form_pane_obj: (
+            fws_view_component_work_log_glossary_form_pane.FwsViewComponentWorkLogGlossaryFormPane
+        ) = self._fws_view_work_log_obj.fws_view_component_work_log_glossary_form_pane_obj
+        fws_view_component_work_log_glossary_form_pane_obj.set_form_data(
+            work_category="",
+            timing="",
+            term="",
+            description="",
+            is_edit_mode=False,
+        )
+        if focus_category:
+            fws_view_component_work_log_glossary_form_pane_obj.focus_work_category()
+
+    def _resolve_target_glossary_entry_id(self) -> str:
+        """
+        Summary:
+            削除対象となる用語IDを解決します。
+        Args:
+            なし
+        Returns:
+            str - 対象の用語ID（未選択時は空文字）。
+        """
+        if self._current_glossary_entry_id:
+            return self._current_glossary_entry_id
+        return (
+            self._fws_view_work_log_obj.fws_view_component_work_log_glossary_list_pane_obj.get_selected_entry_id()
         )
 
     def _notify_info(self, message: str) -> None:
