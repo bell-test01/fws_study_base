@@ -3,11 +3,12 @@ Summary:
     fws_json 単体動作確認デモモジュール。
 Description:
     一時ディレクトリ配下のJSONファイルに対して load_json / save_json、
+    load_json_section / save_json_section（セクション分離保存・Lost Update 防止）、
     デフォルト値再帰補完、およびアトミック保存後の .tmp 非残存を確認するデモUIを構築します。
 Attachment:
-    fws_apps/tkinter/fws_dev_preview/docs_fws_dev_preview/implementation_plan.md
+    fws_tools/tkinter/fws_dev_preview/docs_fws_dev_preview/implementation_plan.md
 Version:
-    2.6.0.0
+    1.0.0.0
 """
 
 from collections.abc import Callable
@@ -123,6 +124,48 @@ def _on_save_click(
     )
 
 
+def _on_verify_sections_click(
+    txt_json: tk.Text,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        一時ディレクトリ上で load_json_section / save_json_section の分離保存・再帰補完を検証します。
+    Description:
+        ボタン押下時のみ一時JSONを作成し、"main" と "sub" の2セクションへ順次保存した後に
+        ルート全体と再帰補完結果をプレビュー欄およびログへ出力します。
+    Args:
+        txt_json: tk.Text - JSON表示用テキストウィジェット。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    with tempfile.TemporaryDirectory(prefix="fws_json_section_demo_") as tmp_dir:
+        tmp_path: Path = Path(tmp_dir) / "session.json"
+        fws_json.save_json_section(tmp_path, "main", {"width": 1024, "nested": {"a": 1}})
+        fws_json.save_json_section(tmp_path, "sub", {"width": 400})
+        main_loaded: dict[str, Any] = fws_json.load_json_section(
+            tmp_path,
+            "main",
+            defaults={"width": 800, "nested": {"a": 0, "b": 2}},
+        )
+        sub_loaded: dict[str, Any] = fws_json.load_json_section(
+            tmp_path,
+            "sub",
+            defaults={"width": 300, "note": "default"},
+        )
+        root_after: dict[str, Any] = fws_json.load_json(tmp_path)
+
+    formatted_json: str = json.dumps(root_after, ensure_ascii=False, indent=2)
+    txt_json.delete("1.0", tk.END)
+    txt_json.insert("1.0", formatted_json)
+    txt_json.edit_reset()
+    log_callback(
+        "fws_json",
+        f"セクション検証完了: main={main_loaded}, sub={sub_loaded}",
+    )
+
+
 def build_demo(
     parent: ttk.Frame,
     log_callback: Callable[[str, str], None],
@@ -189,7 +232,14 @@ def build_demo(
             _on_save_click, ent_note, var_auto_expand, txt_json, log_callback
         ),
     )
-    btn_save.pack(side=tk.LEFT)
+    btn_save.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_verify_sections: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="セクション分離保存検証 (load/save_json_section)",
+        command=partial(_on_verify_sections_click, txt_json, log_callback),
+    )
+    btn_verify_sections.pack(side=tk.LEFT)
 
     initial_config: dict[str, Any] = fws_json.load_json(
         _DEMO_JSON_PATH, defaults=_DEFAULT_CONFIG

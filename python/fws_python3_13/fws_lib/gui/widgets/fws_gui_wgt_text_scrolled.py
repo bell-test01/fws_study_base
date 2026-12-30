@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    5.7.0.0
+    1.0.0.0
 """
 #region imports
 import tkinter as tk
@@ -15,6 +15,7 @@ from tkinter import ttk
 from typing import Any
 
 from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.utils import fws_gui_util_widget
 #endregion
 
 #region classes
@@ -33,15 +34,23 @@ class FwsTextScrolled(ttk.Frame):
     """
 
     #region Constructor
-    def __init__(self, parent: Any, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        parent: Any,
+        undo: bool = True,
+        wrap: str = tk.NONE,
+        **kwargs: Any,
+    ) -> None:
         """
         Summary:
             コンストラクタ。
         Description:
-            undo や wrap などの Text オプションを抽出し、内部 Text ウィジェットおよびスクロールバーを構築・連携配置します。
+            undo や wrap などの Text オプションを受け取り、内部 Text ウィジェットおよびスクロールバーを構築・連携配置します。
         Args:
             parent: Any - 親ウィジェット。
-            **kwargs: Any - tk.Text に渡す追加オプション（undo, wrap, font, height 等）。
+            undo: bool - Undo 機能を有効にするか。既定値は True。
+            wrap: str - テキスト折り返しモード。既定値は tk.NONE。
+            **kwargs: Any - tk.Text に渡す追加オプション（font, height 等）。
         Returns:
             None - 戻り値なし。
         Example:
@@ -51,14 +60,19 @@ class FwsTextScrolled(ttk.Frame):
         super().__init__(parent)
         self.text_widget: tk.Text
         """tk.Text - 内部テキストウィジェット本体"""
-        self.scb_v: ttk.Scrollbar
-        """ttk.Scrollbar - 垂直スクロールバー"""
-        self.scb_h: ttk.Scrollbar
-        """ttk.Scrollbar - 水平スクロールバー"""
+        self.scb_v: ttk.Scrollbar | None
+        """ttk.Scrollbar | None - 垂直スクロールバー"""
+        self.scb_h: ttk.Scrollbar | None
+        """ttk.Scrollbar | None - 水平スクロールバー"""
 
-        self._init_layout(**kwargs)
+        self._init_layout(undo=undo, wrap=wrap, **kwargs)
 
-    def _init_layout(self, **kwargs: Any) -> None:
+    def _init_layout(
+        self,
+        undo: bool = True,
+        wrap: str = tk.NONE,
+        **kwargs: Any,
+    ) -> None:
         """
         Summary:
             レイアウト初期化を行います。
@@ -66,26 +80,24 @@ class FwsTextScrolled(ttk.Frame):
             内部 Text ウィジェットと縦横スクロールバーを生成し、交差 grid 配置およびスクロール連動を設定し、
             現在テーマの配色を self.text_widget へ自動適用します。
         Args:
+            undo: bool - Undo 機能を有効にするか。既定値は True。
+            wrap: str - テキスト折り返しモード。既定値は tk.NONE。
             **kwargs: Any - tk.Text 生成オプション。
         Returns:
             None - 戻り値なし。
         """
-        # 未指定時はプロジェクト規約のUndo有効化と横スクロール前提の折り返しなしを既定にする
-        undo: bool = kwargs.pop("undo", True)
-        wrap: str = kwargs.pop("wrap", tk.NONE)
-
         # Text本体セルのみ伸縮させ、縦横スクロールバーは外辺に追従させる
         self.rowconfigure(0, weight=1)
         self.columnconfigure(0, weight=1)
 
         self.text_widget = tk.Text(self, undo=undo, wrap=wrap, **kwargs)
-        self.scb_v = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.text_widget.yview)
-        self.scb_h = ttk.Scrollbar(self, orient=tk.HORIZONTAL, command=self.text_widget.xview)
-        self.text_widget.configure(yscrollcommand=self.scb_v.set, xscrollcommand=self.scb_h.set)
-
         self.text_widget.grid(row=0, column=0, sticky="nsew")
-        self.scb_v.grid(row=0, column=1, sticky="ns")
-        self.scb_h.grid(row=1, column=0, sticky="ew")
+        self.scb_v, self.scb_h = fws_gui_util_widget.attach_scrollbars(
+            self,
+            self.text_widget,
+            enable_vertical=True,
+            enable_horizontal=True,
+        )
         fws_gui_util_style.apply_widget_theme(self.text_widget)
     #endregion
 

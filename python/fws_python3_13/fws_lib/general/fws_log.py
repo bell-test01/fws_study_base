@@ -1,14 +1,13 @@
 """
 Summary:
-    FWSロギングおよび未捕捉例外ハンドリング統合ユーティリティモジュール。
+    FWSロギングユーティリティモジュール。
 Description:
     ファイル出力（UTF-8ローテーション対応）およびコンソール出力をサポートする軽量ロガー、
-    アプリ全体への自動ロギング一括適用窓口（enable_auto_log）、
-    およびCLI・スレッド・Tkinter未捕捉例外グローバルハンドラ（setup_global_exception_handler）を提供します。
+    ならびにアプリ全体への自動ロギング一括適用窓口（enable_auto_log）を提供します。
 Attachment:
     なし
 Version:
-    2.5.0.1
+    1.0.0.0
 """
 #region imports
 from enum import StrEnum
@@ -19,9 +18,7 @@ import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 import sys
-import threading
-import traceback
-from types import ModuleType, TracebackType
+from types import ModuleType
 from typing import Any
 #endregion
 
@@ -63,8 +60,8 @@ class FwsLogger:
         logging.Loggerをラップし、UTF-8ローテーションファイルハンドラ（RotatingFileHandler）および
         コンソールハンドラ（標準エラー出力）へのログ出力を提供します。
         動詞始まりのログ出力メソッド（output_info, output_warning, output_error,
-        output_debug, output_critical）、ハンドラ解放メソッド（close）、アプリ全体への自動ロギング一括適用窓口（enable_auto_log）、
-        およびCLI・ワーカースレッド・Tkinterの未捕捉例外自動ロギング（setup_global_exception_handler）を備えます。
+        output_debug, output_critical）、ハンドラ解放メソッド（close）、
+        およびアプリ全体への自動ロギング一括適用窓口（enable_auto_log）を備えます。
     Example:
         fws_logger_obj = FwsLogger("my_app", Path("log/app.log"))
         fws_logger_obj.output_info("アプリケーションを開始しました")
@@ -296,103 +293,6 @@ class FwsLogger:
             app_mod_name: str = mod_name.removeprefix(mod_prefix)
             submodule: ModuleType = importlib.import_module(mod_name)
             self._wrap_module(submodule, app_mod_name, log_internal=log_internal)
-
-    def setup_global_exception_handler(self) -> None:
-        """
-        Summary:
-            未捕捉例外（クラッシュ時）を自動捕捉してログ出力するグローバルハンドラを設定します。
-        Description:
-            sys.excepthook、threading.excepthook、および tkinter.Tk.report_callback_exception にカスタムハンドラを登録し、
-            アプリケーション内（CLI/メイン処理、マルチスレッド処理、GUIイベントコールバック）で
-            キャッチされずに漏れた例外を本ロガーの出力先（ファイル・コンソール）へ
-            完全なスタックトレース付きで [CRITICAL] ログとして自動記録します。
-            KeyboardInterrupt は通常中断とみなしログ出力を行わずに元のハンドラへ委譲します。
-            ログ記録後は元のハンドラを呼び出して Python および Tkinter の標準挙動を維持します。
-            tkinter が利用できない環境では ImportError を安全に無視します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        Example:
-            fws_logger_obj.setup_global_exception_handler()
-            # -> None (未捕捉例外フックを登録)
-        """
-        # 元ハンドラを退避し、CRITICALログ記録後に標準の例外表示・終了処理を継続できるようにする
-        original_sys_excepthook: Any = sys.excepthook
-        original_threading_excepthook: Any = threading.excepthook
-
-        def _format_traceback(
-            exc_type: type[BaseException] | None,
-            exc_value: BaseException | None,
-            exc_traceback: TracebackType | None,
-        ) -> str:
-            formatted_tb: list[str] = traceback.format_exception(
-                exc_type, exc_value, exc_traceback
-            )
-            return "".join(formatted_tb).rstrip()
-
-        def _handle_uncaught_exception(
-            exc_type: type[BaseException],
-            exc_value: BaseException,
-            exc_traceback: TracebackType | None,
-        ) -> None:
-            # Ctrl+C等のユーザー中断は異常終了とみなさず、ログ記録なしで元ハンドラへ委譲
-            if issubclass(exc_type, KeyboardInterrupt):
-                original_sys_excepthook(exc_type, exc_value, exc_traceback)
-                return
-
-            tb_text: str = _format_traceback(exc_type, exc_value, exc_traceback)
-            self.output_critical(
-                f"[UNCAUGHT_EXCEPTION] {exc_type.__name__}: {exc_value}\n{tb_text}"
-            )
-            original_sys_excepthook(exc_type, exc_value, exc_traceback)
-
-        def _handle_threading_exception(args: threading.ExceptHookArgs) -> None:
-            if args.exc_type is not None and issubclass(args.exc_type, KeyboardInterrupt):
-                original_threading_excepthook(args)
-                return
-
-            tb_text: str = _format_traceback(
-                args.exc_type, args.exc_value, args.exc_traceback
-            )
-            thread_name: str = args.thread.name if args.thread else "UnknownThread"
-            exc_name: str = (
-                args.exc_type.__name__ if args.exc_type is not None else "Exception"
-            )
-            self.output_critical(
-                f"[UNCAUGHT_THREAD_EXCEPTION] [{thread_name}] {exc_name}: {args.exc_value}\n{tb_text}"
-            )
-            original_threading_excepthook(args)
-
-        # メインスレッドおよびワーカースレッド（threading.Thread）の未捕捉例外を捕捉
-        sys.excepthook = _handle_uncaught_exception
-        threading.excepthook = _handle_threading_exception
-
-        # 3. Tkinter GUIコールバックの未捕捉例外ハンドラ（Tkイベントループ内の例外はsys.excepthookに届かないため個別フック）
-        try:
-            import tkinter as tk
-
-            original_tk_report: Any = tk.Tk.report_callback_exception
-
-            def _handle_tk_exception(
-                self_tk: Any,
-                exc_type: type[BaseException],
-                exc_value: BaseException,
-                exc_traceback: TracebackType | None,
-            ) -> None:
-                if issubclass(exc_type, KeyboardInterrupt):
-                    original_tk_report(self_tk, exc_type, exc_value, exc_traceback)
-                    return
-
-                tb_text: str = _format_traceback(exc_type, exc_value, exc_traceback)
-                self.output_critical(
-                    f"[UNCAUGHT_TKINTER_EXCEPTION] {exc_type.__name__}: {exc_value}\n{tb_text}"
-                )
-                original_tk_report(self_tk, exc_type, exc_value, exc_traceback)
-
-            tk.Tk.report_callback_exception = _handle_tk_exception
-        except ImportError:
-            pass
 
     def output_start_end_log_wrapper(
         self,

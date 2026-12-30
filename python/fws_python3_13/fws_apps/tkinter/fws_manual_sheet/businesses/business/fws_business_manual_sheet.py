@@ -1,13 +1,13 @@
 """
 Summary:
-    手順書シート管理アプリケーションのビジネスロジックモジュール。
+    マニュアルシートアプリの業務ロジックモジュール。
 Description:
-    手順書の検索、取得、入力検証、新規登録・上書き保存、原本からの実行用コピー生成、
-    および論理削除に関する業務処理を提供します。
+    手順書の検索ツリー構築、シート JSON のシリアライズ／デシリアライズ、
+    入力検証、ID 採番、原本からの実行シート複製、および論理削除制御を担当します。
 Attachment:
     なし
 Version:
-    0.10.0.0
+    1.0.0.0
 """
 #region imports
 from datetime import datetime
@@ -16,10 +16,13 @@ from pathlib import Path
 from typing import Any
 import uuid
 
+from fws_lib.general import fws_common_master
+
 from fws_apps.tkinter.fws_manual_sheet.businesses.database_access import (
     fws_database_access_manual_sheet,
 )
 from fws_apps.tkinter.fws_manual_sheet.constant import fws_const_manual_sheet
+from fws_apps.tkinter.fws_manual_sheet.constant import fws_types_manual_sheet
 #endregion
 
 
@@ -27,88 +30,146 @@ from fws_apps.tkinter.fws_manual_sheet.constant import fws_const_manual_sheet
 class FwsBusinessManualSheet:
     """
     Summary:
-        手順書シート管理の業務ロジッククラス。
+        手順書シート管理の業務ロジックを提供するクラス。
     Description:
-        DatabaseAccess 層を呼び出してデータの永続化・検索を行い、
-        タイトル検証や JSON シリアライズ、実行コピー生成などの業務処理を担います。
+        下位層の FwsDatabaseAccessManualSheet を内部で生成し、
+        階層ツリー検索、詳細取得、新規・更新保存、実行シート複製、削除件数確認、論理削除を提供します。
     Example:
-        fws_business_manual_sheet_obj = FwsBusinessManualSheet(db_path, init_sql_path)
-        # -> <FwsBusinessManualSheet instance>
+        fws_business_manual_sheet_obj = FwsBusinessManualSheet(Path("db/fws_manual_sheet.db"))
+        # -> <FwsBusinessManualSheet object>
     """
 
     #region Constructor
-    def __init__(self, db_path: Path, init_sql_path: Path) -> None:
+    def __init__(self, db_path: Path) -> None:
         """
         Summary:
-            データアクセス層を生成し、データベースを初期化します。
+            手順書業務ロジックを初期化し、内部 DAO を生成します。
         Description:
-            FwsDatabaseAccessManualSheet インスタンスを生成して保持し、
-            テーブル初期化処理を実行します。
+            指定された DB パスで FwsDatabaseAccessManualSheet インスタンスを生成して保持します。
         Args:
-            db_path: Path - SQLite データベースファイルパス。
-            init_sql_path: Path - テーブル初期化用 SQL ファイルパス。
+            db_path: Path - 自アプリ SQLite データベースファイルパス。
         Returns:
             None - 戻り値なし。
         Example:
-            fws_business_manual_sheet_obj = FwsBusinessManualSheet(db_path, init_sql_path)
-            # -> <FwsBusinessManualSheet instance>
+            fws_business_manual_sheet_obj = FwsBusinessManualSheet(Path("db/fws_manual_sheet.db"))
+            # -> <FwsBusinessManualSheet object>
         """
-        self._fws_database_access_manual_sheet_obj: (
-            fws_database_access_manual_sheet.FwsDatabaseAccessManualSheet
-        ) = fws_database_access_manual_sheet.FwsDatabaseAccessManualSheet(
-            db_path,
-            init_sql_path,
+        self._fws_database_access_manual_sheet_obj: fws_database_access_manual_sheet.FwsDatabaseAccessManualSheet = (
+            fws_database_access_manual_sheet.FwsDatabaseAccessManualSheet(db_path)
         )
-        """fws_database_access_manual_sheet.FwsDatabaseAccessManualSheet - データアクセス層インスタンス"""
-        self._fws_database_access_manual_sheet_obj.initialize_db()
+        """fws_database_access_manual_sheet.FwsDatabaseAccessManualSheet - 手順書テーブル DAO"""
     #endregion
 
     #region Public Methods
-    def search_manuals(self, keyword: str, sheet_type: str) -> list[dict[str, Any]]:
+    def search_manual_tree(self, keyword: str) -> list[fws_types_manual_sheet.FwsManualSheetTreeNode]:
         """
         Summary:
-            キーワードおよび種別で手順書一覧を検索します。
+            検索キーワードに基づき原本・実行シートの階層ツリー構造を構築して返却します。
         Description:
-            検索キーワードの前後空白を除去し、データアクセス層へ種別別検索を委譲します。
+            キーワード空文字時は全原本と全配下実行シートを自動展開なしで返します。
+            キーワード指定時は、原本一致なら配下全件を表示して子があれば自動展開、
+            原本不一致でも一致する実行シートがあれば一致子のみを表示して自動展開します。
         Args:
             keyword: str - 検索キーワード文字列。
-            sheet_type: str - シート種別コード（TEMPLATE / EXECUTION）。
         Returns:
-            list[dict[str, Any]] - 検索結果の手順書サマリ辞書リスト。
+            list[fws_types_manual_sheet.FwsManualSheetTreeNode] - 階層ツリー表示用原本ノード一覧。
         Example:
-            manuals = fws_business_manual_sheet_obj.search_manuals("点検", "TEMPLATE")
-            # -> [{"manual_id": "M2026...", "title": "点検手順書", ...}]
+            nodes = fws_business_manual_sheet_obj.search_manual_tree("手順")
+            # -> [{'manual_id': 'M...', 'title': '作業手順A', 'executions': [...], 'should_expand': True}]
         """
-        return self._fws_database_access_manual_sheet_obj.select_manuals_by_type(
-            keyword.strip(),
-            sheet_type,
+        trimmed_keyword: str = keyword.strip()
+        rows: list[fws_types_manual_sheet.FwsManualSheetSearchRow] = (
+            self._fws_database_access_manual_sheet_obj.select_active_manuals(trimmed_keyword)
         )
 
-    def get_manual(self, manual_id: str) -> dict[str, Any]:
+        # DB 側の title ASC, manual_id ASC 順を維持したまま原本リストと親別子辞書へ仕分ける
+        templates: list[fws_types_manual_sheet.FwsManualSheetSearchRow] = []
+        executions_by_source: dict[str, list[fws_types_manual_sheet.FwsManualSheetSearchRow]] = {}
+        for row in rows:
+            if row["sheet_type"] == fws_const_manual_sheet.SHEET_TYPE_TEMPLATE:
+                templates.append(row)
+            else:
+                executions_by_source.setdefault(row["source_manual_id"], []).append(row)
+
+        tree_nodes: list[fws_types_manual_sheet.FwsManualSheetTreeNode] = []
+        for template_row in templates:
+            template_id: str = template_row["manual_id"]
+            children: list[fws_types_manual_sheet.FwsManualSheetSearchRow] = (
+                executions_by_source.get(template_id, [])
+            )
+
+            if trimmed_keyword == "":
+                selected_children: list[fws_types_manual_sheet.FwsManualSheetSearchRow] = children
+                should_expand: bool = False
+            elif template_row["is_matched"] == 1:
+                selected_children = children
+                should_expand = bool(children)
+            else:
+                selected_children = [child for child in children if child["is_matched"] == 1]
+                if not selected_children:
+                    continue
+                should_expand = True
+
+            tree_nodes.append(
+                {
+                    "manual_id": template_id,
+                    "title": template_row["title"],
+                    "executions": [self._to_summary(child) for child in selected_children],
+                    "should_expand": should_expand,
+                }
+            )
+        return tree_nodes
+
+    def get_manual(self, manual_id: str) -> fws_types_manual_sheet.FwsManualSheetDetail:
         """
         Summary:
-            指定された manual_id の手順書詳細とセル辞書・列幅マップ・罫線マップ・ワークフロー情報を取得します。
+            指定した手順書IDの詳細データと展開済みシート情報を取得します。
         Description:
-            データアクセス層からレコードを取得し、sheet_json をパースして
-            cells 辞書・正規化済み col_widths 辞書・正規化済み borders 辞書（未保存時は {}）および
-            workflow 情報（未保存時は None）を付与した状態で返却します。
+            DB からレコードを取得し、sheet_json をパースして
+            正規化済みの col_widths / borders、cells、および workflow（未保存時は None）を展開します。
         Args:
             manual_id: str - 取得対象の手順書ID。
         Returns:
-            dict[str, Any] - セルデータ（cells）・列幅マップ（col_widths）・罫線マップ（borders）・ワークフロー（workflow）・メモ（memo）を含む手順書レコード辞書。
+            fws_types_manual_sheet.FwsManualSheetDetail - 展開済みシート情報を含む手順書詳細辞書。
+        Raises:
+            ValueError: 対象の未削除手順書が存在しない場合。
         Example:
-            manual = fws_business_manual_sheet_obj.get_manual("M20260101_0001")
-            # -> {"manual_id": "M20260101_0001", "cells": {"R0C0": "開始"}, "col_widths": {0: 200}, "borders": {"R0C0": "trbl"}, "memo": "", ...}
+            detail = fws_business_manual_sheet_obj.get_manual("M20261226120000123_ab12")
+            # -> {'manual_id': 'M20261226120000123_ab12', 'cells': {'R0C0': '手順1'}, ...}
         """
-        record: dict[str, Any] = self._fws_database_access_manual_sheet_obj.select_manual_by_id(
+        row: dict[str, Any] = self._fws_database_access_manual_sheet_obj.select_manual_by_id(
             manual_id
         )
-        parsed_sheet: dict[str, Any] = json.loads(record["sheet_json"])
-        record["cells"] = parsed_sheet.get("cells", {})
-        record["col_widths"] = self._normalize_col_widths(parsed_sheet.get("col_widths", {}))
-        record["borders"] = self._normalize_borders(parsed_sheet.get("borders", {}))
-        record["workflow"] = parsed_sheet.get("workflow")
-        return record
+        sheet_json: str = row["sheet_json"]
+        parsed_payload: dict[str, Any] = json.loads(sheet_json)
+
+        raw_cells: dict[str, Any] = parsed_payload.get("cells", {})
+        cells: dict[str, str] = {
+            str(key): str(val) for key, val in raw_cells.items() if val
+        }
+        col_widths: dict[int, int] = self._normalize_col_widths(
+            parsed_payload.get("col_widths", {})
+        )
+        borders: dict[str, str] = self._normalize_borders(
+            parsed_payload.get("borders", {})
+        )
+        workflow: dict[str, Any] | None = parsed_payload.get("workflow")
+
+        return {
+            "manual_id": row["manual_id"],
+            "title": row["title"],
+            "sheet_type": row["sheet_type"],
+            "source_manual_id": row["source_manual_id"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "search_text": row["search_text"],
+            "sheet_json": sheet_json,
+            "memo": row["memo"],
+            "cells": cells,
+            "col_widths": col_widths,
+            "borders": borders,
+            "workflow": workflow,
+        }
 
     def save_manual(
         self,
@@ -119,41 +180,51 @@ class FwsBusinessManualSheet:
         cells: dict[str, str],
         col_widths: dict[int, int],
         borders: dict[str, str],
-        memo: str,
+        memo: str = "",
         workflow: dict[str, Any] | None = None,
     ) -> str:
         """
         Summary:
-            手順書を検証し、新規登録または上書き更新で保存します。
+            手順書を新規登録または上書き更新し、手順書IDを返却します。
         Description:
-            タイトルの必須チェックを行い、空文字セルを除外したセル辞書、
-            正規化後に既定幅と異なる列のみを残した列幅マップ（非空時のみ文字列キー昇順で格納）、
-            正規化済みの罫線マップ（非空時のみ格納）、
-            およびノードを1件以上持つワークフロー情報から JSON を構築します。
-            manual_id が空の場合は採番して新規登録し、非空の場合は既存レコードを上書き更新します。
+            タイトル前後トリム後に空文字を検証し、非空セル・正規化済み列幅・正規化済み罫線・
+            ノードを1件以上持つワークフロー情報を JSON 化して保存します。
+            manual_id が空文字の場合は新規採番して INSERT し、非空の場合は既存レコードを UPDATE します。
         Args:
-            manual_id: str - 既存手順書ID（新規作成時は空文字）。
+            manual_id: str - 更新対象の手順書ID（新規登録時は空文字）。
             title: str - 手順書タイトル。
-            sheet_type: str - シート種別コード（TEMPLATE / EXECUTION）。
-            source_manual_id: str - 複製元原本ID（該当なし時は空文字）。
-            cells: dict[str, str] - セル座標キーと入力値の辞書。
-            col_widths: dict[int, int] - 既定幅から変更された列インデックスと列幅（ピクセル）の辞書。
-            borders: dict[str, str] - セル座標キー（R{row}C{col}）と罫線辺コード（trbl）の辞書。
-            memo: str - 手順書に紐付くメモ本文。
+            sheet_type: str - 手順書種別（TEMPLATE / EXECUTION）。
+            source_manual_id: str - 複製元原本手順書ID（原本の場合は空文字）。
+            cells: dict[str, str] - セル座標キーと文字列値の辞書。
+            col_widths: dict[int, int] - 列インデックスと列幅（px）の辞書。
+            borders: dict[str, str] - セル座標キーと罫線辺コードの辞書。
+            memo: str - 手順書メモ。既定値は空文字。
             workflow: dict[str, Any] | None - ワークフロー座標・エッジ辞書（省略または0件時は未格納）。
         Returns:
-            str - 保存された手順書の manual_id。
+            str - 保存された手順書ID。
+        Raises:
+            ValueError: トリム後のタイトルが空文字の場合。
         Example:
-            manual_id = fws_business_manual_sheet_obj.save_manual("", "手順書A", "TEMPLATE", "", {"R0C0": "開始"}, {0: 200}, {"R0C0": "trbl"}, "メモ")
-            # -> "M20260101120000123_ab12"
+            saved_id = fws_business_manual_sheet_obj.save_manual(
+                "",
+                "作業手順A",
+                "TEMPLATE",
+                "",
+                {"R0C0": "手順1"},
+                {},
+                {},
+            )
+            # -> 'M20261226120000123_ab12'
         """
         trimmed_title: str = title.strip()
         if not trimmed_title:
-            raise ValueError("タイトルを入力してください。")
+            raise ValueError(
+                fws_common_master.get_message(fws_const_manual_sheet.MSG_WARN_TITLE_REQUIRED)
+            )
 
-        # 空セルを除外した疎マップのみを JSON 化し、同時に全文検索用のフラット文字列を生成する
         cleaned_cells: dict[str, str] = {key: val for key, val in cells.items() if val}
         search_text: str = "\n".join(cleaned_cells.values())
+
         sheet_payload: dict[str, Any] = {"cells": cleaned_cells}
         # 全列が既定幅の場合は col_widths キーを省略して JSON を肥大化させない
         normalized_col_widths: dict[int, int] = self._normalize_col_widths(col_widths)
@@ -168,85 +239,110 @@ class FwsBusinessManualSheet:
         # ノードが1件以上存在する場合のみ workflow キーを保存し、空シートの JSON を肥大化させない
         if workflow is not None and workflow.get("nodes"):
             sheet_payload["workflow"] = workflow
+
         sheet_json: str = json.dumps(sheet_payload, ensure_ascii=False)
-        now_text: str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        now: datetime = datetime.now()
+        now_iso: str = now.isoformat(timespec="milliseconds")
 
         if manual_id:
-            update_record: dict[str, Any] = {
-                "manual_id": manual_id,
+            self._fws_database_access_manual_sheet_obj.update_manual(
+                {
+                    "manual_id": manual_id,
+                    "title": trimmed_title,
+                    "search_text": search_text,
+                    "sheet_json": sheet_json,
+                    "memo": memo,
+                    "updated_at": now_iso,
+                }
+            )
+            return manual_id
+
+        new_manual_id: str = (
+            f"M{now:%Y%m%d%H%M%S}{now.microsecond // 1000:03d}_{uuid.uuid4().hex[:4]}"
+        )
+        self._fws_database_access_manual_sheet_obj.insert_manual(
+            {
+                "manual_id": new_manual_id,
                 "title": trimmed_title,
+                "sheet_type": sheet_type,
+                "source_manual_id": source_manual_id,
                 "search_text": search_text,
                 "sheet_json": sheet_json,
                 "memo": memo,
-                "updated_at": now_text,
+                "created_at": now_iso,
+                "updated_at": now_iso,
             }
-            self._fws_database_access_manual_sheet_obj.update_manual(update_record)
-            return manual_id
-
-        new_manual_id: str = self._generate_manual_id()
-        insert_record: dict[str, Any] = {
-            "manual_id": new_manual_id,
-            "title": trimmed_title,
-            "sheet_type": sheet_type,
-            "source_manual_id": source_manual_id,
-            "search_text": search_text,
-            "sheet_json": sheet_json,
-            "memo": memo,
-            "created_at": now_text,
-            "updated_at": now_text,
-        }
-        self._fws_database_access_manual_sheet_obj.insert_manual(insert_record)
+        )
         return new_manual_id
 
     def create_execution_copy(self, template_manual_id: str) -> str:
         """
         Summary:
-            原本手順書を複製して独立した実行記録シートを作成します。
+            原本手順書を複製して新しい実行シートを作成し、手順書IDを返却します。
         Description:
-            指定された手順書が原本（TEMPLATE）であることを検証した上で、
-            原本と同タイトル・セル・列幅・罫線・メモ・ワークフローを持つ実行記録（EXECUTION）として新規保存します。
+            複製元が原本（TEMPLATE）でない場合は警告メッセージ付き ValueError を送出します。
+            原本と同じタイトル・セル・列幅・罫線・メモ・ワークフローレイアウトを EXECUTION として新規保存します。
         Args:
-            template_manual_id: str - 複製元となる原本手順書ID。
+            template_manual_id: str - 複製元の原本手順書ID。
         Returns:
-            str - 新規作成された実行記録の manual_id。
+            str - 新規作成された実行シートの手順書ID。
+        Raises:
+            ValueError: 複製元が存在しない、または原本手順書でない場合。
         Example:
-            new_id = fws_business_manual_sheet_obj.create_execution_copy("M20260101_0001")
-            # -> "M20260101120500456_cd34"
+            exec_id = fws_business_manual_sheet_obj.create_execution_copy("M20261226120000123_ab12")
+            # -> 'M20261226120100456_cd34'
         """
-        # 原本のみを複製元として許可し、実行記録（EXECUTION）からさらに派生複製されるのを防ぐ
-        source: dict[str, Any] = self.get_manual(template_manual_id)
+        source: fws_types_manual_sheet.FwsManualSheetDetail = self.get_manual(template_manual_id)
         if source["sheet_type"] != fws_const_manual_sheet.SHEET_TYPE_TEMPLATE:
-            raise ValueError("原本手順書を選択してください。")
-
-        # manual_id="" で独立した別レコードとして保存し、実行時の書換が原本へ波及しないよう分離する
+            raise ValueError(
+                fws_common_master.get_message(fws_const_manual_sheet.MSG_WARN_TEMPLATE_ONLY_COPY)
+            )
         return self.save_manual(
             manual_id="",
-            title=str(source["title"]),
+            title=source["title"],
             sheet_type=fws_const_manual_sheet.SHEET_TYPE_EXECUTION,
             source_manual_id=template_manual_id,
-            cells=dict(source["cells"]),
-            col_widths=dict(source["col_widths"]),
-            borders=dict(source["borders"]),
-            memo=str(source["memo"]),
+            cells=source["cells"],
+            col_widths=source["col_widths"],
+            borders=source["borders"],
+            memo=source["memo"],
             workflow=source["workflow"],
+        )
+
+    def count_child_executions(self, manual_id: str) -> int:
+        """
+        Summary:
+            指定された原本手順書に紐づく未削除の実行シート件数を取得します。
+        Description:
+            削除確認メッセージの出し分け用に DAO へ委譲して配下件数を返却します。
+        Args:
+            manual_id: str - 対象の手順書ID。
+        Returns:
+            int - 配下の未削除実行シート件数。
+        Example:
+            child_count = fws_business_manual_sheet_obj.count_child_executions("M20261226120000123_ab12")
+            # -> 2
+        """
+        return self._fws_database_access_manual_sheet_obj.count_active_executions_by_source(
+            manual_id
         )
 
     def delete_manual(self, manual_id: str) -> None:
         """
         Summary:
-            指定された手順書を論理削除します。
+            指定した手順書および配下の実行シートを論理削除します。
         Description:
-            現在日時を更新日時として設定し、データアクセス層へ論理削除を委譲します。
+            現在日時を更新日時として DAO の一括論理削除処理へ委譲します。
         Args:
             manual_id: str - 削除対象の手順書ID。
         Returns:
             None - 戻り値なし。
         Example:
-            fws_business_manual_sheet_obj.delete_manual("M20260101_0001")
-            # -> 対象手順書が論理削除される
+            fws_business_manual_sheet_obj.delete_manual("M20261226120000123_ab12")
+            # -> None（対象と配下実行シートを論理削除）
         """
-        now_text: str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        self._fws_database_access_manual_sheet_obj.logical_delete_manual(manual_id, now_text)
+        now_iso: str = datetime.now().isoformat(timespec="milliseconds")
+        self._fws_database_access_manual_sheet_obj.logical_delete_manual(manual_id, now_iso)
     #endregion
 
     #region Private Methods
@@ -255,7 +351,7 @@ class FwsBusinessManualSheet:
         Summary:
             列幅マップを検証・正規化して既定幅と異なる非負整数列のみを返します。
         Description:
-            dict 以外・非整数キーまたは値・負数インデックスを除外し、
+            dict 以外・非整数キーまたは値・bool・負数インデックスを除外し、
             最小セル幅未満の値をクランプした上で既定セル幅と一致するエントリを除去します。
         Args:
             raw_col_widths: Any - JSON 復元値または外部から渡された列幅マップ。
@@ -268,6 +364,9 @@ class FwsBusinessManualSheet:
         default_width: int = fws_const_manual_sheet.DEFAULT_CELL_WIDTH
         min_width: int = fws_const_manual_sheet.MIN_CELL_WIDTH
         for raw_key, raw_val in raw_col_widths.items():
+            # Python では bool が int のサブクラスのため、int() 変換前に明示除外する
+            if isinstance(raw_key, bool) or isinstance(raw_val, bool):
+                continue
             try:
                 col_index: int = int(raw_key)
                 width: int = int(raw_val)
@@ -304,22 +403,33 @@ class FwsBusinessManualSheet:
             row_text, col_text = raw_key[1:].split("C", 1)
             if not (row_text.isdigit() and col_text.isdigit()):
                 continue
+            # 辺コード順序を ("t", "r", "b", "l") に揃えて JSON 表現を決定論的に保つ
             cleaned_sides: str = "".join(side for side in valid_sides if side in raw_val)
             if cleaned_sides:
                 normalized[f"R{int(row_text)}C{int(col_text)}"] = cleaned_sides
         return normalized
 
-    def _generate_manual_id(self) -> str:
+    def _to_summary(
+        self,
+        row: fws_types_manual_sheet.FwsManualSheetSearchRow,
+    ) -> fws_types_manual_sheet.FwsManualSheetSummary:
         """
         Summary:
-            一意な手順書IDを生成します。
+            検索行辞書から一致フラグを除いたサマリ辞書を生成します。
         Description:
-            ミリ秒精度の日時文字列と4桁のランダム16進数を組み合わせて一意IDを生成します。
+            ツリーノードの実行シート配列へ渡すため、FwsManualSheetSummary 定義項目のみを抽出します。
         Args:
-            なし
+            row: fws_types_manual_sheet.FwsManualSheetSearchRow - 検索結果行辞書。
         Returns:
-            str - 生成された手順書ID。
+            fws_types_manual_sheet.FwsManualSheetSummary - サマリ辞書。
         """
-        return f"{datetime.now().strftime('M%Y%m%d%H%M%S%f')[:-3]}_{uuid.uuid4().hex[:4]}"
+        return {
+            "manual_id": row["manual_id"],
+            "title": row["title"],
+            "sheet_type": row["sheet_type"],
+            "source_manual_id": row["source_manual_id"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
     #endregion
 #endregion

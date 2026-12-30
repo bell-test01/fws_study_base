@@ -1,0 +1,9 @@
+businesses/business/fws_business_template_generator.py
+constant/fws_const_template_generator.py
+constant/fws_types_template_generator.py
+data/init_db.sql
+fws_template_generator.pyw
+views/event/fws_event_template_generator.py
+views/view/component/fws_view_component_template_generator_log_pane.py
+views/view/component/fws_view_component_template_generator_target_pane.py
+views/view/fws_view_template_generator.py

@@ -10,7 +10,7 @@ Description:
 Attachment:
     なし
 Version:
-    5.9.0.0
+    1.0.0.0
 """
 #region imports
 from dataclasses import dataclass
@@ -20,8 +20,10 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Any
 
-from fws_lib.gui._internal import fws_gui_internal_geometry, fws_gui_internal_scroll
+from fws_lib.gui._internal import fws_gui_internal_geometry
 from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.utils import fws_gui_util_widget
+from fws_lib.gui.widgets import fws_gui_wgt_window
 #endregion
 
 #region classes
@@ -88,6 +90,10 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
         # -> <FwsTreeviewHierarchyEditable object>
     """
 
+    EVENT_TRV_HIERARCHY_CELL_CHANGE: str = "trv_hierarchy_cell_change"
+    """str - セル編集確定時（値変化あり）に発火するカスタムイベント識別名"""
+    EVENT_TRV_HIERARCHY_ROW_CHANGE: str = "trv_hierarchy_row_change"
+    """str - 同一親内の兄弟ノード並べ替え確定時に発火するカスタムイベント識別名"""
     DRAG_THRESHOLD_PX: int = 5
     """int - ドラッグ開始と判定する最小Y座標移動量（ピクセル）"""
 
@@ -99,6 +105,8 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
         allow_tree_column_edit: bool = False,
         readonly_parent_nodes: bool = True,
         enable_sibling_drag: bool = False,
+        show: str = "tree headings",
+        event_scope: str = "",
         **tree_kwargs: Any,
     ) -> None:
         """
@@ -113,7 +121,9 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
             allow_tree_column_edit: bool - #0 ツリー列の編集を許可する場合は True。
             readonly_parent_nodes: bool - 子ノードを持つ親ノードを既定で編集不可にする場合は True。
             enable_sibling_drag: bool - 全親に対する兄弟ノード D&D 並べ替えの既定有効フラグ。
-            **tree_kwargs: Any - ttk.Treeview に渡す追加オプション。show 未指定時は "tree headings" を適用。
+            show: str - Treeview の表示要素指定。既定値は "tree headings"。
+            event_scope: str - 同一ウィンドウ上で複数配置する際のイベント識別スコープ名。既定値は空文字。
+            **tree_kwargs: Any - ttk.Treeview に渡す追加オプション。
         Returns:
             None - 戻り値なし。
         Example:
@@ -126,8 +136,6 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
             )
             # -> <FwsTreeviewHierarchyEditable object>
         """
-        tree_kwargs.setdefault("show", "tree headings")
-
         self._fws_managed_container_obj: fws_gui_internal_geometry.FwsManagedContainer = (
             fws_gui_internal_geometry.FwsManagedContainer(master)
         )
@@ -135,7 +143,7 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
         self._fws_managed_container_obj.columnconfigure(0, weight=1)
         self._fws_managed_container_obj.rowconfigure(0, weight=1)
 
-        super().__init__(self._fws_managed_container_obj, **tree_kwargs)
+        super().__init__(self._fws_managed_container_obj, show=show, **tree_kwargs)
 
         self._is_destroying: bool = False
         """bool - 破棄処理中フラグ（再入・無限再帰防止用）"""
@@ -149,6 +157,8 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
         """bool - 子を持つ親ノードの既定編集不可フラグ"""
         self.enable_sibling_drag: bool = enable_sibling_drag
         """bool - 同一親内兄弟 D&D 並べ替えの既定有効フラグ"""
+        self._event_scope: str = event_scope
+        """str - イベント送出時に付与する識別スコープ名"""
         self.last_edited_info: dict[str, str] | None = None
         """dict[str, str] | None - 直近のセル編集情報（item_id, column, old_value, new_value）"""
         self.last_reordered_info: dict[str, str | int] | None = None
@@ -190,7 +200,7 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
         """tk.Frame - D&D 挿入位置を示す水平インジケータ"""
 
         super().grid(row=0, column=0, sticky=tk.NSEW)
-        self.scb_vertical, self.scb_horizontal = fws_gui_internal_scroll.attach_scrollbars(
+        self.scb_vertical, self.scb_horizontal = fws_gui_util_widget.attach_scrollbars(
             self._fws_managed_container_obj,
             self,
         )
@@ -390,7 +400,7 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
             現在のインライン編集内容を確定してエディタを閉じます。
         Description:
             編集中セルが存在する場合に現在のエディタ値をセルへ反映し、
-            値変化時のみ <<TreeviewCellEdited>> イベントを発火してエディタを閉じます。
+            値変化時のみ trv_hierarchy_cell_change イベントを発火してエディタを閉じます。
             保存・転記ボタン押下時など、Return 未押下のまま確定させたい場面で使用します。
         Args:
             なし
@@ -407,7 +417,7 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
         Summary:
             現在のインライン編集を破棄してエディタを閉じます。
         Description:
-            セルの値は変更せず、<<TreeviewCellEdited>> イベントも発火させずにエディタを閉じます。
+            セルの値は変更せず、trv_hierarchy_cell_change イベントも発火させずにエディタを閉じます。
         Args:
             なし
         Returns:
@@ -747,10 +757,10 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
     def _commit_edit(self) -> None:
         """
         Summary:
-            編集中エディタの値をセルへ反映し、値変化時のみ仮想イベントを発火します。
+            編集中エディタの値をセルへ反映し、値変化時のみカスタムイベントを発火します。
         Description:
             再入防止のため編集対象と新旧値を取得した直後にエディタを閉じ、
-            値が変わっている場合のみセル更新・last_edited_info 更新・<<TreeviewCellEdited>> 発火を行います。
+            値が変わっている場合のみセル更新・last_edited_info 更新・trv_hierarchy_cell_change 発火を行います。
         Args:
             なし
         Returns:
@@ -768,7 +778,7 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
         col_key: str = self._editing_column
         old_value: str = self._get_cell_value(item_id, col_key)
         new_value: str = self._active_editor.get()
-        # セル更新や仮想イベント発火時のフォーカス移動で再入しないよう先にエディタを閉じる
+        # セル更新や emit_event() 通知時のフォーカス移動で再入しないよう先にエディタを閉じる
         self._close_editor()
 
         if new_value == old_value:
@@ -781,7 +791,12 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
             "old_value": old_value,
             "new_value": new_value,
         }
-        self.event_generate("<<TreeviewCellEdited>>")
+        fws_gui_wgt_window.emit_event(
+            self,
+            self.EVENT_TRV_HIERARCHY_CELL_CHANGE,
+            dict(self.last_edited_info),
+            scope=self._event_scope,
+        )
 
     def _close_editor(self) -> None:
         """
@@ -1065,7 +1080,7 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
     def _on_drag_end(self, _event: tk.Event) -> None:
         """
         Summary:
-            ボタン解放時に同一親内へノードを移動し、順序変化時のみ仮想イベントを発火します。
+            ボタン解放時に同一親内へノードを移動し、順序変化時のみカスタムイベント（EVENT_TRV_HIERARCHY_ROW_CHANGE）を発火します。
         Args:
             _event: tk.Event - マウスボタン解放イベント。
         Returns:
@@ -1096,6 +1111,11 @@ class FwsTreeviewHierarchyEditable(ttk.Treeview):
                 "old_index": old_index,
                 "new_index": new_index,
             }
-            self.event_generate("<<TreeviewSiblingReordered>>")
+            fws_gui_wgt_window.emit_event(
+                self,
+                self.EVENT_TRV_HIERARCHY_ROW_CHANGE,
+                dict(self.last_reordered_info),
+                scope=self._event_scope,
+            )
     #endregion
 #endregion

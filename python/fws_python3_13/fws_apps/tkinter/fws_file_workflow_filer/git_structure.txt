@@ -1,0 +1,11 @@
+businesses/business/fws_business_file_workflow_filer.py
+businesses/database_access/fws_database_access_file_workflow_filer_preset.py
+constant/fws_const_file_workflow_filer.py
+constant/fws_types_file_workflow_filer.py
+data/init_db.sql
+fws_file_workflow_filer.pyw
+views/event/fws_event_file_workflow_filer.py
+views/view/component/fws_view_component_file_workflow_filer_preset_bar.py
+views/view/component/fws_view_component_file_workflow_filer_source_pane.py
+views/view/component/fws_view_component_file_workflow_filer_work_pane.py
+views/view/fws_view_file_workflow_filer.py

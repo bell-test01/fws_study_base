@@ -8,17 +8,132 @@ Description:
 Attachment:
     なし
 Version:
-    5.6.1.0
+    1.0.0.0
 """
 
+#region imports
 from collections.abc import Callable
 from functools import partial
 import tkinter as tk
 from tkinter import ttk
 
 from fws_lib.gui.widgets import fws_gui_wgt_treeview_hierarchy_editable
+from fws_lib.gui.widgets import fws_gui_wgt_window
+#endregion
 
 
+#region classes
+class FwsTreeviewDemoEventHandler:
+    """
+    Summary:
+        FwsTreeviewHierarchyEditable デモ用の @on_event 受信ハンドラクラス。
+    Description:
+        セル編集確定・兄弟並べ替え確定のカスタムイベントを受信し、
+        ステータスラベルとイベントログへ発火回数・詳細を出力します。
+    Example:
+        fws_treeview_demo_event_handler_obj = FwsTreeviewDemoEventHandler(
+            lbl_last_edit,
+            lbl_last_reorder,
+            log_callback,
+        )
+        # -> <FwsTreeviewDemoEventHandler object>
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        lbl_last_edit: ttk.Label,
+        lbl_last_reorder: ttk.Label,
+        log_callback: Callable[[str, str], None],
+    ) -> None:
+        """
+        Summary:
+            表示ラベルとログ出力コールバックを保持し、発火回数カウンタを初期化します。
+        Args:
+            lbl_last_edit: ttk.Label - 直近編集内容表示ラベル。
+            lbl_last_reorder: ttk.Label - 直近並べ替え内容表示ラベル。
+            log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_treeview_demo_event_handler_obj = FwsTreeviewDemoEventHandler(
+                lbl_last_edit,
+                lbl_last_reorder,
+                log_callback,
+            )
+            # -> <FwsTreeviewDemoEventHandler object>
+        """
+        self._lbl_last_edit: ttk.Label = lbl_last_edit
+        """ttk.Label - 直近編集内容表示ラベル"""
+        self._lbl_last_reorder: ttk.Label = lbl_last_reorder
+        """ttk.Label - 直近並べ替え内容表示ラベル"""
+        self._log_callback: Callable[[str, str], None] = log_callback
+        """Callable[[str, str], None] - イベントログ追記コールバック"""
+        self._edit_count: int = 0
+        """int - セル編集イベント受信回数"""
+        self._reorder_count: int = 0
+        """int - 兄弟並べ替えイベント受信回数"""
+    #endregion
+
+    #region Public Methods
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_treeview_hierarchy_editable.FwsTreeviewHierarchyEditable.EVENT_TRV_HIERARCHY_CELL_CHANGE
+    )
+    def trv_hierarchy_cell_change(self, info: dict[str, str]) -> None:
+        """
+        Summary:
+            trv_hierarchy_cell_change イベント受信時に編集詳細を表示・記録します。
+        Args:
+            info: dict[str, str] - 編集詳細辞書（item_id, column, old_value, new_value）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ツリーセル編集確定 - 直近編集内容ラベルとログが更新される。
+        """
+        self._edit_count += 1
+        detail: str = (
+            f"item_id={info['item_id']}, column={info['column']}, "
+            f"old='{info['old_value']}', new='{info['new_value']}'"
+        )
+        self._lbl_last_edit.configure(
+            text=f"編集 ({self._edit_count}回): {detail}",
+        )
+        self._log_callback(
+            fws_gui_wgt_treeview_hierarchy_editable.FwsTreeviewHierarchyEditable.EVENT_TRV_HIERARCHY_CELL_CHANGE,
+            detail,
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_treeview_hierarchy_editable.FwsTreeviewHierarchyEditable.EVENT_TRV_HIERARCHY_ROW_CHANGE
+    )
+    def trv_hierarchy_row_change(self, info: dict[str, str | int]) -> None:
+        """
+        Summary:
+            trv_hierarchy_row_change イベント受信時に並べ替え詳細を表示・記録します。
+        Args:
+            info: dict[str, str | int] - 並べ替え詳細辞書（item_id, parent_id, old_index, new_index）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            兄弟ノードD&D並べ替え確定 - 直近並べ替え内容ラベルとログが更新される。
+        """
+        self._reorder_count += 1
+        detail: str = (
+            f"item_id={info['item_id']}, parent_id='{info['parent_id']}', "
+            f"{info['old_index']} -> {info['new_index']}"
+        )
+        self._lbl_last_reorder.configure(
+            text=f"並べ替え ({self._reorder_count}回): {detail}",
+        )
+        self._log_callback(
+            fws_gui_wgt_treeview_hierarchy_editable.FwsTreeviewHierarchyEditable.EVENT_TRV_HIERARCHY_ROW_CHANGE,
+            detail,
+        )
+    #endregion
+#endregion
+
+
+#region Private Functions
 def _populate_sample_tree(
     fws_treeview_hierarchy_editable_obj: (
         fws_gui_wgt_treeview_hierarchy_editable.FwsTreeviewHierarchyEditable
@@ -263,82 +378,10 @@ def _refresh_tree_theme(
     """
     fws_treeview_hierarchy_editable_obj.refresh_theme()
     log_callback("テーマ同期", "refresh_theme() を実行しました。")
+#endregion
 
 
-def _on_cell_edited(
-    fws_treeview_hierarchy_editable_obj: (
-        fws_gui_wgt_treeview_hierarchy_editable.FwsTreeviewHierarchyEditable
-    ),
-    event_state: dict[str, int],
-    lbl_last_edit: ttk.Label,
-    log_callback: Callable[[str, str], None],
-    _event: tk.Event,
-) -> None:
-    """
-    Summary:
-        <<TreeviewCellEdited>> 仮想イベント受信時に編集詳細を表示・記録します。
-    Args:
-        fws_treeview_hierarchy_editable_obj: fws_gui_wgt_treeview_hierarchy_editable.FwsTreeviewHierarchyEditable - 対象ツリー。
-        event_state: dict[str, int] - イベント発火回数カウンタ辞書。
-        lbl_last_edit: ttk.Label - 直近編集内容表示ラベル。
-        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
-        _event: tk.Event - Tkinter 仮想イベントオブジェクト。
-    Returns:
-        None - 戻り値なし。
-    """
-    event_state["edit_count"] += 1
-    info: dict[str, str] | None = fws_treeview_hierarchy_editable_obj.last_edited_info
-    if info is not None:
-        detail: str = (
-            f"item_id={info['item_id']}, column={info['column']}, "
-            f"old='{info['old_value']}', new='{info['new_value']}'"
-        )
-    else:
-        detail = "なし"
-
-    lbl_last_edit.configure(
-        text=f"編集 ({event_state['edit_count']}回): {detail}",
-    )
-    log_callback("<<TreeviewCellEdited>>", detail)
-
-
-def _on_sibling_reordered(
-    fws_treeview_hierarchy_editable_obj: (
-        fws_gui_wgt_treeview_hierarchy_editable.FwsTreeviewHierarchyEditable
-    ),
-    event_state: dict[str, int],
-    lbl_last_reorder: ttk.Label,
-    log_callback: Callable[[str, str], None],
-    _event: tk.Event,
-) -> None:
-    """
-    Summary:
-        <<TreeviewSiblingReordered>> 仮想イベント受信時に並べ替え詳細を表示・記録します。
-    Args:
-        fws_treeview_hierarchy_editable_obj: fws_gui_wgt_treeview_hierarchy_editable.FwsTreeviewHierarchyEditable - 対象ツリー。
-        event_state: dict[str, int] - イベント発火回数カウンタ辞書。
-        lbl_last_reorder: ttk.Label - 直近並べ替え内容表示ラベル。
-        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
-        _event: tk.Event - Tkinter 仮想イベントオブジェクト。
-    Returns:
-        None - 戻り値なし。
-    """
-    event_state["reorder_count"] += 1
-    info: dict[str, str | int] | None = fws_treeview_hierarchy_editable_obj.last_reordered_info
-    if info is not None:
-        detail: str = (
-            f"item_id={info['item_id']}, parent_id='{info['parent_id']}', "
-            f"{info['old_index']} -> {info['new_index']}"
-        )
-    else:
-        detail = "なし"
-
-    lbl_last_reorder.configure(
-        text=f"並べ替え ({event_state['reorder_count']}回): {detail}",
-    )
-    log_callback("<<TreeviewSiblingReordered>>", detail)
-
-
+#region Public Functions
 def build_demo(
     parent: ttk.Frame,
     log_callback: Callable[[str, str], None],
@@ -348,14 +391,14 @@ def build_demo(
         FwsTreeviewHierarchyEditable の単体動作確認ステージを構築します。
     Description:
         3階層ツリーサンプル、エディタ切替・兄弟D&D操作パネル、
-        および <<TreeviewCellEdited>> / <<TreeviewSiblingReordered>> 表示領域を構築します。
+        および trv_hierarchy_cell_change / trv_hierarchy_row_change 表示領域を構築します。
     Args:
         parent: ttk.Frame - デモウィジェット配置先の親フレーム。
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
     Example:
-        build_demo(demo_frame, lambda tag, msg: print(f"[{tag}] {msg}"))
+        build_demo(demo_frame, log_callback)
         # -> None
     """
     parent.columnconfigure(0, weight=1)
@@ -467,24 +510,10 @@ def build_demo(
     )
     btn_refresh_theme.pack(side=tk.LEFT)
 
-    event_state: dict[str, int] = {"edit_count": 0, "reorder_count": 0}
-    fws_treeview_hierarchy_editable_obj.bind(
-        "<<TreeviewCellEdited>>",
-        partial(
-            _on_cell_edited,
-            fws_treeview_hierarchy_editable_obj,
-            event_state,
-            lbl_last_edit,
-            log_callback,
-        ),
+    fws_treeview_demo_event_handler_obj: FwsTreeviewDemoEventHandler = (
+        FwsTreeviewDemoEventHandler(lbl_last_edit, lbl_last_reorder, log_callback)
     )
-    fws_treeview_hierarchy_editable_obj.bind(
-        "<<TreeviewSiblingReordered>>",
-        partial(
-            _on_sibling_reordered,
-            fws_treeview_hierarchy_editable_obj,
-            event_state,
-            lbl_last_reorder,
-            log_callback,
-        ),
-    )
+    top_window: tk.Misc = parent.winfo_toplevel()
+    if isinstance(top_window, (fws_gui_wgt_window.FwsTk, fws_gui_wgt_window.FwsToplevel)):
+        top_window.set_event_handler(fws_treeview_demo_event_handler_obj)
+#endregion

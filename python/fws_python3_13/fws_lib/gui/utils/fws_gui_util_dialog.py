@@ -6,7 +6,7 @@ Description:
 Attachment:
     なし
 Version:
-    5.8.0.0
+    1.0.0.0
 """
 #region Imports
 from pathlib import Path
@@ -18,6 +18,7 @@ import tkinter.simpledialog as simpledialog
 from typing import Any
 
 from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.utils import fws_gui_util_window
 #endregion
 
 
@@ -54,56 +55,22 @@ def _get_icon_image(dialog_type: str) -> tk.PhotoImage | None:
 def _setup_modal_parent(dialog: tk.Toplevel, parent: tk.Misc) -> None:
     """
     Summary:
-        ダイアログを親トップレベルウィンドウへ従属させてモーダル化し、表示属性を継承します。
+        ダイアログを親トップレベルウィンドウへ従属させ、表示属性を継承します。
     Description:
-        parent が子ウィジェットであっても winfo_toplevel() で親トップレベルウィンドウを解決し、
-        transient / grab_set によるモーダル設定と -topmost / -alpha 属性の継承を行います。
+        fws_gui_util_window.inherit_parent_window_attributes() で親トップレベル解決と
+        -topmost / -alpha 属性継承を行い、transient を設定します。
+        withdraw() 中の grab_set() は Windows Tk で早期可視化・失敗の原因となるため、
+        呼び出し側で deiconify() 後に grab_set() を実行します。
     Args:
         dialog: tk.Toplevel - 設定対象のダイアログウィンドウ。
         parent: tk.Misc - 親ウィンドウまたは親ウィジェット。
     Returns:
         None - 戻り値なし。
     """
-    # 子ウィジェット渡し時の TclError を防ぐため親トップレベルウィンドウへ解決してから従属・モーダル化する
-    top_parent: tk.Misc = parent.winfo_toplevel()
+    # withdraw() 中に grab_set() を呼ぶと Windows Tk で早期可視化・失敗の原因となるため、
+    # ここでは属性継承と transient 設定のみ行い、grab_set() は呼び出し側の deiconify() 後に実行する
+    top_parent: tk.Misc = fws_gui_util_window.inherit_parent_window_attributes(dialog, parent)
     dialog.transient(top_parent)
-    dialog.grab_set()
-
-    # 親トップレベルの最前面固定(-topmost)と透過度(-alpha)を継承し、操作性と表示一貫性を保つ
-    try:
-        if bool(top_parent.attributes("-topmost")):
-            dialog.attributes("-topmost", True)
-        dialog.attributes("-alpha", float(top_parent.attributes("-alpha")))
-    except tk.TclError:
-        pass
-
-
-def _center_dialog_on_parent(dialog: tk.Toplevel, parent: tk.Misc) -> None:
-    """
-    Summary:
-        ダイアログの実測サイズを確定した上で親ウィジェット中央へ配置します。
-    Description:
-        update_idletasks() でレイアウトを確定してから中央座標を算出し、
-        負座標にならないよう 0 以上へクランプして geometry() を適用します。
-    Args:
-        dialog: tk.Toplevel - 配置対象のダイアログウィンドウ。
-        parent: tk.Misc - 基準となる親ウィンドウまたは親ウィジェット。
-    Returns:
-        None - 戻り値なし。
-    """
-    dialog.update_idletasks()
-
-    w: int = dialog.winfo_width()
-    h: int = dialog.winfo_height()
-    px: int = parent.winfo_rootx()
-    py: int = parent.winfo_rooty()
-    pw: int = parent.winfo_width()
-    ph: int = parent.winfo_height()
-
-    # 親ウィンドウが画面端付近にある場合の負座標による画面外見切れを防ぐため 0 以上へクランプする
-    x: int = max(0, px + (pw - w) // 2)
-    y: int = max(0, py + (ph - h) // 2)
-    dialog.geometry(f"+{x}+{y}")
 #endregion
 
 
@@ -141,12 +108,12 @@ class FwsCustomDialog(tk.Toplevel):
             # -> <FwsCustomDialog modal closed, result=True>
         """
         super().__init__(parent)
+        # 透過度適用・UI構築・中央配置完了まで非表示にし、早期実体化による座標ズレとチラつきを防止する
+        self.withdraw()
         self.title(title)
         self.resizable(False, False)
         self.result: bool = False
         """bool - ダイアログの押下結果（はい/OKならTrue、いいえ/キャンセルならFalse）"""
-
-        _setup_modal_parent(self, parent)
 
         # UI構築
         frm: ttk.Frame = ttk.Frame(self, padding=20)
@@ -186,10 +153,13 @@ class FwsCustomDialog(tk.Toplevel):
             btn_ok: ttk.Button = ttk.Button(frm_btn, text="OK", width=10, command=self._on_yes)
             btn_ok.pack()
 
-        # テーマ適用後にレイアウトを確定させてから実測サイズを取得し、親ウィンドウ中央へ配置
+        # テーマ適用後に親属性継承・transient・中央配置を行い、表示後に grab_set() する
         fws_gui_util_style.apply_widget_theme(self)
-        _center_dialog_on_parent(self, parent)
+        _setup_modal_parent(self, parent)
+        fws_gui_util_window.center_window_on_parent(self, parent)
 
+        self.deiconify()
+        self.grab_set()
         # Enter=肯定 / Escape・×ボタン=否定 へバインドし、初期フォーカスを与えてキーボード操作を即時有効化
         self.bind("<Return>", self._on_yes)
         self.bind("<Escape>", self._on_no)
@@ -274,6 +244,8 @@ class FwsInputDialog(tk.Toplevel):
             # -> <FwsInputDialog modal closed, result='TKT-001'>
         """
         super().__init__(parent)
+        # 透過度適用・UI構築・中央配置完了まで非表示にし、早期実体化による座標ズレとチラつきを防止する
+        self.withdraw()
         self.title(title)
         self.resizable(False, False)
         self.result: str | None = None
@@ -284,8 +256,6 @@ class FwsInputDialog(tk.Toplevel):
         """str - 必須入力時の未入力エラーメッセージ"""
         self._var_input: tk.StringVar = tk.StringVar(value=initial_value)
         """tk.StringVar - 入力欄バインド用文字列変数"""
-
-        _setup_modal_parent(self, parent)
 
         frm: ttk.Frame = ttk.Frame(self, padding=16)
         frm.pack(fill=tk.BOTH, expand=True)
@@ -309,11 +279,14 @@ class FwsInputDialog(tk.Toplevel):
         btn_ok: ttk.Button = ttk.Button(frm_btn, text="OK", width=10, command=self._on_ok)
         btn_ok.pack(side=tk.RIGHT, padx=(0, 6))
 
-        # テーマ適用後にエラー文字色を設定し、実測サイズを確定してから親中央へ配置
+        # テーマ適用・エラー文字色設定後に親属性継承・transient・中央配置を行い、表示後に grab_set() する
         fws_gui_util_style.apply_widget_theme(self)
         self._lbl_error.configure(foreground=fws_gui_util_style.get_status_fg_color(is_error=True))
-        _center_dialog_on_parent(self, parent)
+        _setup_modal_parent(self, parent)
+        fws_gui_util_window.center_window_on_parent(self, parent)
 
+        self.deiconify()
+        self.grab_set()
         # Enter=確定 / Escape・×ボタン=キャンセル へバインドし、初期値を全選択状態で即入力可能にする
         self.bind("<Return>", self._on_ok)
         self.bind("<Escape>", self._on_cancel)

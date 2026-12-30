@@ -1,21 +1,22 @@
 """
 Summary:
-    手順書シート管理アプリケーションのデータアクセスモジュール。
+    マニュアルシートアプリの手順書テーブルデータアクセスモジュール。
 Description:
-    manual_sheets テーブルの初期化、種別別一覧検索、詳細取得、
-    新規登録、上書き更新、および論理削除の SQL 実行を担当します。
+    manual_sheets テーブルに対する検索・単件取得・配下実行シート件数取得・
+    新規登録・更新・一括論理削除の SQL 発行のみを担当します。
 Attachment:
-    data/init_db.sql
+    なし
 Version:
-    0.7.0.0
+    1.0.0.0
 """
 #region imports
 from pathlib import Path
-import sqlite3
 from typing import Any
 
-from fws_lib.general import fws_file
 from fws_lib.general import fws_sqlite
+
+from fws_apps.tkinter.fws_manual_sheet.constant import fws_const_manual_sheet
+from fws_apps.tkinter.fws_manual_sheet.constant import fws_types_manual_sheet
 #endregion
 
 
@@ -23,218 +24,255 @@ from fws_lib.general import fws_sqlite
 class FwsDatabaseAccessManualSheet:
     """
     Summary:
-        手順書シートデータの SQLite アクセス専門クラス。
+        manual_sheets テーブル専用のデータベースアクセスクラス。
     Description:
-        SQLite データベースへの接続、DDL 実行、および manual_sheets テーブルに対する
-        検索・登録・更新処理を提供します。
+        SQLite 接続と純粋な SQL 実行を担当し、業務ロジックやUI処理は保持しません。
     Example:
-        fws_database_access_manual_sheet_obj = FwsDatabaseAccessManualSheet(db_path, init_sql_path)
-        # -> <FwsDatabaseAccessManualSheet instance>
+        fws_database_access_manual_sheet_obj = FwsDatabaseAccessManualSheet(Path("db/fws_manual_sheet.db"))
+        # -> <FwsDatabaseAccessManualSheet object>
     """
 
     #region Constructor
-    def __init__(self, db_path: Path, init_sql_path: Path) -> None:
+    def __init__(self, db_path: Path) -> None:
         """
         Summary:
-            データベースパスおよび初期化SQLパスを保持して初期化します。
+            接続先のデータベースパスを保持して初期化します。
         Description:
-            データアクセス対象となる SQLite ファイルパスと DDL スクリプトパスをインスタンス変数へ設定します。
+            各クエリ実行時に with FwsSqlite(self._db_path) で接続を開くためのパスを格納します。
         Args:
-            db_path: Path - SQLite データベースファイルパス。
-            init_sql_path: Path - テーブル初期化用 SQL ファイルパス。
+            db_path: Path - 接続対象の自アプリ SQLite データベースファイルパス。
         Returns:
             None - 戻り値なし。
         Example:
-            fws_database_access_manual_sheet_obj = FwsDatabaseAccessManualSheet(db_path, init_sql_path)
-            # -> <FwsDatabaseAccessManualSheet instance>
+            fws_database_access_manual_sheet_obj = FwsDatabaseAccessManualSheet(Path("db/fws_manual_sheet.db"))
+            # -> <FwsDatabaseAccessManualSheet object>
         """
         self._db_path: Path = db_path
-        """Path - SQLiteデータベースファイルパス"""
-        self._init_sql_path: Path = init_sql_path
-        """Path - 初期化用SQLファイルパス"""
+        """Path - 接続対象の自アプリ SQLite データベースファイルパス"""
     #endregion
 
     #region Public Methods
-    def initialize_db(self) -> None:
+    def select_active_manuals(self, keyword: str) -> list[fws_types_manual_sheet.FwsManualSheetSearchRow]:
         """
         Summary:
-            初期化用 SQL を読み込み、テーブルを作成します。
+            未削除の全手順書と検索キーワード一致フラグを1クエリで取得します。
         Description:
-            init_db.sql の内容をすべて読み込み、FwsSqlite 経由で DDL スクリプトを実行します。
+            LIKE のワイルドカード文字（%, _）による誤一致を避けるため INSTR と LOWER を用いて
+            タイトル・検索用テキスト・メモの部分一致を判定し、タイトル昇順・ID昇順で返却します。
         Args:
-            なし
+            keyword: str - 前後トリム済みの検索キーワード（空文字時は全件一致扱い）。
         Returns:
-            None - 戻り値なし。
+            list[fws_types_manual_sheet.FwsManualSheetSearchRow] - 一致フラグ付きの未削除手順書一覧。
         Example:
-            fws_database_access_manual_sheet_obj.initialize_db()
-            # -> manual_sheets テーブルが初期化される
+            rows = fws_database_access_manual_sheet_obj.select_active_manuals("手順")
+            # -> [{'manual_id': 'M...', 'title': '作業手順A', ..., 'is_matched': 1}]
         """
-        ddl_sql: str = fws_file.read_text_all(self._init_sql_path)
-        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
-            fws_sqlite_obj.execute_script(ddl_sql)
-
-    def select_manuals_by_type(self, keyword: str, sheet_type: str) -> list[dict[str, Any]]:
-        """
-        Summary:
-            未削除の手順書を指定種別およびキーワードで検索します。
-        Description:
-            シート種別と、タイトル・検索テキスト・メモの部分一致条件で絞り込み、
-            タイトル昇順・ID昇順で返却します。
-        Args:
-            keyword: str - 検索キーワード（空文字時は全件対象）。
-            sheet_type: str - シート種別コード（TEMPLATE / EXECUTION）。
-        Returns:
-            list[dict[str, Any]] - 検索結果の手順書サマリ辞書リスト。
-        Example:
-            rows = fws_database_access_manual_sheet_obj.select_manuals_by_type("", "TEMPLATE")
-            # -> [{"manual_id": "M2026...", "title": "手順書A", ...}]
-        """
-        sql_text: str = """
-            SELECT manual_id, title, sheet_type, source_manual_id, created_at, updated_at
-            FROM manual_sheets
-            WHERE is_deleted = 0
-              AND sheet_type = ?
-              AND (
-                  ? = ''
-                  OR title LIKE '%' || ? || '%'
-                  OR search_text LIKE '%' || ? || '%'
-                  OR memo LIKE '%' || ? || '%'
-              )
-            ORDER BY title ASC, manual_id ASC
-        """
-        params: tuple[str, str, str, str, str] = (
-            sheet_type,
-            keyword,
-            keyword,
-            keyword,
-            keyword,
+        # 親が不一致でも子の一致をツリー表示する必要があるため、未削除全行を1クエリで取得して一致フラグのみ付与する
+        # LIKE の % / _ ワイルドカード誤爆を避けるため INSTR + LOWER でリテラル部分一致判定を行う
+        sql_text: str = (
+            "SELECT "
+            "    manual_id, "
+            "    title, "
+            "    sheet_type, "
+            "    source_manual_id, "
+            "    created_at, "
+            "    updated_at, "
+            "    CASE "
+            "        WHEN ? = '' "
+            "             OR INSTR(LOWER(title), LOWER(?)) > 0 "
+            "             OR INSTR(LOWER(search_text), LOWER(?)) > 0 "
+            "             OR INSTR(LOWER(memo), LOWER(?)) > 0 "
+            "        THEN 1 "
+            "        ELSE 0 "
+            "    END AS is_matched "
+            "FROM manual_sheets "
+            "WHERE is_deleted = 0 "
+            "ORDER BY title ASC, manual_id ASC;"
         )
         with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
-            rows: list[sqlite3.Row] = fws_sqlite_obj.execute_fetch_all(sql_text, params)
-        return [dict(row) for row in rows]
+            rows = fws_sqlite_obj.execute_fetch_all(
+                sql_text,
+                (keyword, keyword, keyword, keyword),
+            )
+        return [
+            {
+                "manual_id": row["manual_id"],
+                "title": row["title"],
+                "sheet_type": row["sheet_type"],
+                "source_manual_id": row["source_manual_id"],
+                "created_at": row["created_at"],
+                "updated_at": row["updated_at"],
+                "is_matched": int(row["is_matched"]),
+            }
+            for row in rows
+        ]
 
     def select_manual_by_id(self, manual_id: str) -> dict[str, Any]:
         """
         Summary:
-            指定された manual_id の未削除手順書を1件取得します。
+            指定された手順書IDの未削除レコードを1件取得します。
         Description:
-            対象 manual_id かつ未削除レコードを取得し、辞書化して返却します。
-            該当レコードが存在しない場合は ValueError を送出します。
+            manual_sheets から全カラムを取得して素の辞書として返却します。
+            該当する未削除レコードが存在しない場合は ValueError を送出します。
         Args:
             manual_id: str - 取得対象の手順書ID。
         Returns:
-            dict[str, Any] - 取得された手順書レコード辞書。
+            dict[str, Any] - 取得した手順書レコード辞書。
+        Raises:
+            ValueError: 対象の未削除手順書が存在しない場合。
         Example:
-            record = fws_database_access_manual_sheet_obj.select_manual_by_id("M20260101_0001")
-            # -> {"manual_id": "M20260101_0001", "title": "手順書A", "memo": "", ...}
+            row = fws_database_access_manual_sheet_obj.select_manual_by_id("M20261226120000123_ab12")
+            # -> {'manual_id': 'M20261226120000123_ab12', 'title': '作業手順A', ...}
         """
-        sql_text: str = """
-            SELECT
-                manual_id,
-                title,
-                sheet_type,
-                source_manual_id,
-                search_text,
-                sheet_json,
-                memo,
-                created_at,
-                updated_at
-            FROM manual_sheets
-            WHERE manual_id = ?
-              AND is_deleted = 0
-        """
+        sql_text: str = (
+            "SELECT "
+            "    manual_id, "
+            "    title, "
+            "    sheet_type, "
+            "    source_manual_id, "
+            "    search_text, "
+            "    sheet_json, "
+            "    memo, "
+            "    is_deleted, "
+            "    created_at, "
+            "    updated_at "
+            "FROM manual_sheets "
+            "WHERE manual_id = ? AND is_deleted = 0;"
+        )
         with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
-            row: sqlite3.Row | None = fws_sqlite_obj.execute_fetch_one(sql_text, (manual_id,))
+            row = fws_sqlite_obj.execute_fetch_one(sql_text, (manual_id,))
         if row is None:
-            raise ValueError(f"対象の手順書が見つかりません: {manual_id}")
+            raise ValueError(f"手順書が見つかりません: {manual_id}")
         return dict(row)
 
-    def insert_manual(self, record: dict[str, Any]) -> None:
+    def count_active_executions_by_source(self, source_manual_id: str) -> int:
         """
         Summary:
-            手順書レコードを新規登録します。
+            指定された原本手順書に紐づく未削除の実行シート件数を取得します。
         Description:
-            名前付きパラメータを用いて manual_sheets テーブルへ 1 件分のレコードを挿入します。
+            sheet_type が EXECUTION かつ source_manual_id が一致する未削除レコード件数を返却します。
         Args:
-            record: dict[str, Any] - 登録する手順書レコード辞書。
+            source_manual_id: str - 原本手順書ID。
         Returns:
-            None - 戻り値なし。
+            int - 配下の未削除実行シート件数。
         Example:
-            fws_database_access_manual_sheet_obj.insert_manual(record)
-            # -> manual_sheets テーブルへ1件登録される
+            count = fws_database_access_manual_sheet_obj.count_active_executions_by_source("M20261226120000123_ab12")
+            # -> 2
         """
-        sql_text: str = """
-            INSERT INTO manual_sheets (
-                manual_id,
-                title,
-                sheet_type,
-                source_manual_id,
-                search_text,
-                sheet_json,
-                memo,
-                is_deleted,
-                created_at,
-                updated_at
-            ) VALUES (
-                :manual_id,
-                :title,
-                :sheet_type,
-                :source_manual_id,
-                :search_text,
-                :sheet_json,
-                :memo,
-                0,
-                :created_at,
-                :updated_at
+        sql_text: str = (
+            "SELECT COUNT(*) "
+            "FROM manual_sheets "
+            "WHERE is_deleted = 0 AND sheet_type = ? AND source_manual_id = ?;"
+        )
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            count_value: Any = fws_sqlite_obj.execute_scalar(
+                sql_text,
+                (fws_const_manual_sheet.SHEET_TYPE_EXECUTION, source_manual_id),
+                default=0,
             )
-        """
-        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
-            fws_sqlite_obj.execute_non_query(sql_text, record)
+        return int(count_value)
 
-    def update_manual(self, record: dict[str, Any]) -> None:
+    def insert_manual(self, record: fws_types_manual_sheet.FwsManualSheetInsertRecord) -> None:
         """
         Summary:
-            既存の手順書レコードを上書き更新します。
+            手順書レコードを manual_sheets テーブルへ新規登録します。
         Description:
-            指定 manual_id の未削除レコードに対し、タイトル・検索テキスト・シートJSON・メモ・更新日時を更新します。
+            渡された登録用レコード辞書の内容をそのまま INSERT します。
         Args:
-            record: dict[str, Any] - 更新する手順書レコード辞書。
+            record: fws_types_manual_sheet.FwsManualSheetInsertRecord - 登録対象の手順書レコード辞書。
         Returns:
             None - 戻り値なし。
         Example:
-            fws_database_access_manual_sheet_obj.update_manual(record)
-            # -> manual_sheets テーブルの該当レコードが更新される
+            fws_database_access_manual_sheet_obj.insert_manual(insert_record)
+            # -> None（1件登録）
         """
-        sql_text: str = """
-            UPDATE manual_sheets
-            SET title = :title,
-                search_text = :search_text,
-                sheet_json = :sheet_json,
-                memo = :memo,
-                updated_at = :updated_at
-            WHERE manual_id = :manual_id
-              AND is_deleted = 0
-        """
+        sql_text: str = (
+            "INSERT INTO manual_sheets ("
+            "    manual_id, "
+            "    title, "
+            "    sheet_type, "
+            "    source_manual_id, "
+            "    search_text, "
+            "    sheet_json, "
+            "    memo, "
+            "    created_at, "
+            "    updated_at"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);"
+        )
         with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
-            fws_sqlite_obj.execute_non_query(sql_text, record)
+            fws_sqlite_obj.execute_non_query(
+                sql_text,
+                (
+                    record["manual_id"],
+                    record["title"],
+                    record["sheet_type"],
+                    record["source_manual_id"],
+                    record["search_text"],
+                    record["sheet_json"],
+                    record["memo"],
+                    record["created_at"],
+                    record["updated_at"],
+                ),
+            )
+
+    def update_manual(self, record: fws_types_manual_sheet.FwsManualSheetUpdateRecord) -> None:
+        """
+        Summary:
+            既存の未削除手順書レコードを上書き更新します。
+        Description:
+            manual_id が一致する未削除レコードのタイトル・検索用テキスト・シートJSON・メモ・更新日時を更新します。
+        Args:
+            record: fws_types_manual_sheet.FwsManualSheetUpdateRecord - 更新対象の手順書レコード辞書。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_database_access_manual_sheet_obj.update_manual(update_record)
+            # -> None（対象1件を上書き更新）
+        """
+        sql_text: str = (
+            "UPDATE manual_sheets "
+            "SET title = ?, search_text = ?, sheet_json = ?, memo = ?, updated_at = ? "
+            "WHERE manual_id = ? AND is_deleted = 0;"
+        )
+        with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
+            fws_sqlite_obj.execute_non_query(
+                sql_text,
+                (
+                    record["title"],
+                    record["search_text"],
+                    record["sheet_json"],
+                    record["memo"],
+                    record["updated_at"],
+                    record["manual_id"],
+                ),
+            )
 
     def logical_delete_manual(self, manual_id: str, updated_at: str) -> None:
         """
         Summary:
-            指定された manual_id の手順書を論理削除します。
+            指定した手順書および配下の実行シートを単一SQLで一括論理削除します。
         Description:
-            対象 manual_id のレコードに対して is_deleted = 1 および更新日時を設定します。
+            対象ID自身または source_manual_id が対象IDと一致する未削除レコードの
+            is_deleted を 1 に更新します。
         Args:
             manual_id: str - 削除対象の手順書ID。
-            updated_at: str - 更新日時文字列。
+            updated_at: str - 更新日時（ISO 8601 形式）。
         Returns:
             None - 戻り値なし。
         Example:
-            fws_database_access_manual_sheet_obj.logical_delete_manual("M20260101_0001", "2026-01-01 12:00:00")
-            # -> is_deleted が 1 に更新される
+            fws_database_access_manual_sheet_obj.logical_delete_manual("M20261226120000123_ab12", "2026-12-26T12:10:00.000")
+            # -> None（対象と配下実行シートを論理削除）
         """
-        sql_text: str = "UPDATE manual_sheets SET is_deleted = 1, updated_at = ? WHERE manual_id = ?"
+        # 原本削除時に孤立実行シートが残らないよう、単一SQL・同一トランザクションで親と子を一括論理削除する
+        sql_text: str = (
+            "UPDATE manual_sheets "
+            "SET is_deleted = 1, updated_at = ? "
+            "WHERE is_deleted = 0 AND (manual_id = ? OR source_manual_id = ?);"
+        )
         with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
-            fws_sqlite_obj.execute_non_query(sql_text, (updated_at, manual_id))
+            fws_sqlite_obj.execute_non_query(
+                sql_text,
+                (updated_at, manual_id, manual_id),
+            )
     #endregion
 #endregion

@@ -4,12 +4,12 @@ Summary:
 Description:
     本番の fws_master_common.db には一切触れず、tempfile.TemporaryDirectory 内に
     init_master_common.sql から構築した一時マスタDBに対して tool_id 切替（T0000 / T0001）、
-    get_message、get_code_value（個別・グループ）、コンボボックス連動、KeyError 捕捉を
-    安全に確認するデモUIを構築します。
+    get_message、get_code_value（個別・グループ）、コンボボックス連動、KeyError 捕捉、
+    および setup_and_initialize による一括初期化を安全に確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    5.6.0.0
+    1.0.0.0
 """
 
 from collections.abc import Callable
@@ -434,6 +434,80 @@ def _btn_key_error_click(
     log_callback("fws_common_master", f"KeyError捕捉確認完了: {captured_messages}")
 
 
+def _btn_setup_init_click(
+    temp_db_path: Path,
+    cmb_tool_id: ttk.Combobox,
+    lbl_output: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        一括初期化確認ボタン押下時のイベント処理を行います。
+    Description:
+        本番DBには一切触れず、一時ディレクトリ内に別DBと初期データSQLを作成して
+        fws_common_master.setup_and_initialize() を実行し、取得結果をラベルとログへ出力します。
+        実行後は必ず元の隔離一時DB・選択中 tool_id へキャッシュを復元します。
+    Args:
+        temp_db_path: Path - 復元元の隔離一時マスタDBファイルパス。
+        cmb_tool_id: ttk.Combobox - 復元対象の tool_id 選択コンボボックス。
+        lbl_output: ttk.Label - 実行結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    UserAction:
+        一括初期化確認ボタンクリック - 一時DBで setup_and_initialize() を検証し、元のキャッシュへ復帰する。
+    """
+    setup_sql: str = (
+        "CREATE TABLE IF NOT EXISTS demo_app_items ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);\n"
+        "INSERT OR IGNORE INTO fws_master_common.master_tools "
+        "(tool_id, start_date, end_date, tool_code, tool_name, description) VALUES "
+        "('T0000', '2026-01-01', '9999-12-31', 'fws_common', '全アプリ共通', '共通'), "
+        "('T9999', '2026-01-01', '9999-12-31', 'demo_setup', 'デモ一括初期化', '一時確認用');\n"
+        "INSERT OR IGNORE INTO fws_master_common.master_code_value "
+        "(tool_id, code_group_id, code_id, start_date, end_date, display_order, "
+        "value_type, value_text, value_display_text, description) VALUES "
+        "('T9999', 'GC9001', 'C9001', '2026-01-01', '9999-12-31', 1, "
+        "'int', '42', 'テスト数値', 'setup_and_initialize確認用');\n"
+    )
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix="fws_common_master_setup_demo_"
+        ) as setup_tmp_dir:
+            setup_dir_path: Path = Path(setup_tmp_dir)
+            setup_db_path: Path = setup_dir_path / "fws_master_common_setup.db"
+            app_db_path: Path = setup_dir_path / "demo_app.db"
+            init_db_sql_path: Path = setup_dir_path / "init_db.sql"
+            fws_file.write_text_all(init_db_sql_path, setup_sql)
+            fws_common_master.setup_and_initialize(
+                setup_db_path,
+                init_db_sql_path,
+                "T9999",
+                app_db_path=app_db_path,
+            )
+            loaded_val: int = fws_common_master.get_code_value("GC9001", "C9001")
+            with fws_sqlite.FwsSqlite(app_db_path) as fws_sqlite_obj:
+                table_name: str | None = fws_sqlite_obj.execute_scalar(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='demo_app_items';"
+                )
+    finally:
+        # デモ他ボタン操作が破綻しないよう、元の隔離一時DBと選択中 tool_id へ必ずキャッシュを復元
+        fws_common_master.initialize(temp_db_path, cmb_tool_id.get())
+
+    lbl_output.configure(
+        text=(
+            f"setup_and_initialize 確認完了: "
+            f"GC9001/C9001={loaded_val!r} ({type(loaded_val).__name__}), "
+            f"app_table={table_name!r} / 元キャッシュ復元済み"
+        )
+    )
+    log_callback(
+        "fws_common_master",
+        f"setup_and_initialize 確認完了: value={loaded_val!r}, "
+        f"app_table={table_name!r}, restored_tool_id='{cmb_tool_id.get()}'",
+    )
+
+
 def _frm_root_destroy(
     frm_root: ttk.Frame,
     sandbox_state: dict[str, Any],
@@ -540,7 +614,10 @@ def build_demo(
     cmb_format.pack(side=tk.LEFT, padx=(0, 6))
 
     frm_buttons: ttk.Frame = ttk.Frame(frm_root)
-    frm_buttons.grid(row=5, column=0, columnspan=2, pady=8, sticky=tk.W)
+    frm_buttons.grid(row=5, column=0, columnspan=2, pady=(8, 4), sticky=tk.W)
+
+    frm_buttons_row2: ttk.Frame = ttk.Frame(frm_root)
+    frm_buttons_row2.grid(row=6, column=0, columnspan=2, pady=(0, 8), sticky=tk.W)
 
     lbl_output: ttk.Label = ttk.Label(
         frm_root,
@@ -548,7 +625,7 @@ def build_demo(
         wraplength=760,
         justify=tk.LEFT,
     )
-    lbl_output.grid(row=6, column=0, columnspan=2, sticky=tk.W)
+    lbl_output.grid(row=7, column=0, columnspan=2, sticky=tk.W)
 
     cmb_tool_id.bind(
         "<<ComboboxSelected>>",
@@ -622,3 +699,16 @@ def build_demo(
         command=partial(_btn_msg_no_double_click, lbl_output, log_callback),
     )
     btn_msg_no_double.pack(side=tk.LEFT)
+
+    btn_setup_init: ttk.Button = ttk.Button(
+        frm_buttons_row2,
+        text="一括初期化確認 (setup_and_initialize)",
+        command=partial(
+            _btn_setup_init_click,
+            temp_db_path,
+            cmb_tool_id,
+            lbl_output,
+            log_callback,
+        ),
+    )
+    btn_setup_init.pack(side=tk.LEFT)

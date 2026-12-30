@@ -2,23 +2,23 @@
 Summary:
     共通参照データアクセスモジュール。
 Description:
-    複数機能から重複参照され得る読み取り専用の参照行動（マスタ参照・チケット候補検索・過去履歴集約）を提供します。
+    fws_master_r のマスタテーブル群（機種・交換パーツ・R指定予備品・タスクテンプレート）および
+    過去チケット履歴（所属名・保守員氏名・フリガナ・電話番号）に対する読み取り専用DBアクセスを提供します。
 Attachment:
-    docs_fws_chat_template/implementation_plan.md
+    なし
 Version:
-    0.68.0.0
+    1.0.0.0
 """
+
 #region imports
 from pathlib import Path
+import sqlite3
 from typing import Any
 
 from fws_lib.general import fws_sqlite
 
-from fws_apps.tkinter.fws_chat_template.businesses.entity import (
-    fws_entity_chat_template_r_spare_master,
-    fws_entity_chat_template_task_template,
-)
 from fws_apps.tkinter.fws_chat_template.constant import fws_const_chat_template
+from fws_apps.tkinter.fws_chat_template.constant import fws_types_chat_template
 #endregion
 
 #region classes
@@ -27,30 +27,35 @@ class FwsDatabaseAccessChatTemplateCommonReference:
     Summary:
         共通参照データアクセスクラス。
     Description:
-        マスタテーブル参照、チケット候補検索、および過去履歴集約の読み取り専用データアクセスを担当します。
+        fws_master_r マスタテーブル参照および有効チケット履歴からの入力候補集約を担当します。
+    Example:
+        fws_database_access_chat_template_common_reference_obj = (
+            FwsDatabaseAccessChatTemplateCommonReference()
+        )
+        # -> <FwsDatabaseAccessChatTemplateCommonReference object>
     """
 
     #region Constructor
-    def __init__(
-        self,
-        db_path: Path = fws_const_chat_template.PATH_APP_DB_FILE,
-        attache_db_paths: dict[str, str | Path] = fws_const_chat_template.ATTACHE_DB_PATHS,
-    ) -> None:
+    def __init__(self) -> None:
         """
         Summary:
-            コンストラクタ。
+            共通参照データアクセスクラスを初期化します。
         Description:
-            対象のデータベースパスおよびアタッチデータベースパス辞書を保持して初期化します。
+            アプリケーション定数から自アプリDBパスおよびATTACH DB辞書を保持します。
         Args:
-            db_path: Path - データベースファイルパス（デフォルト: PATH_APP_DB_FILE）。
-            attache_db_paths: dict[str, str | Path] - アタッチデータベースパス辞書（デフォルト: ATTACHE_DB_PATHS）。
+            なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_database_access_chat_template_common_reference_obj = (
+                FwsDatabaseAccessChatTemplateCommonReference()
+            )
+            # -> <FwsDatabaseAccessChatTemplateCommonReference object>
         """
-        self._db_path: Path = db_path
-        """Path - データベースファイルパス"""
-        self._attache_db_paths: dict[str, str | Path] = attache_db_paths
-        """dict[str, str | Path] - アタッチデータベースパス辞書"""
+        self._db_path: Path = fws_const_chat_template.FWS_APP_PATHS.path_app_db_file
+        """Path - 自アプリ用SQLiteデータベースファイルパス"""
+        self._attache_db_paths: dict[str, str | Path] = fws_const_chat_template.ATTACHE_DB_PATHS
+        """dict[str, str | Path] - ATTACH対象データベースパス辞書"""
     #endregion
 
     #region Public Methods
@@ -59,39 +64,46 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         Summary:
             機器機種名一覧を取得します。
         Description:
-            fws_master_r.master_device_models テーブルから sort_order 昇順で機器機種名を取得し、リストで返却します。
+            fws_master_r.master_device_models から sort_order 昇順で機種名を取得します。
         Args:
             なし
         Returns:
             list[str] - 機器機種名のリスト。
+        Example:
+            models = fws_database_access_chat_template_common_reference_obj.select_model_names()
+            # -> ['RTX1210', 'RTX1220', ...]
         """
         sql_text: str = (
             "SELECT model_name "
             "FROM fws_master_r.master_device_models "
             "ORDER BY sort_order ASC"
         )
-        rows: list[Any] = self._fetch_rows(sql_text)
+        rows: list[sqlite3.Row] = self._fetch_rows(sql_text)
         return [str(row["model_name"]) for row in rows]
 
-    def select_canonical_model_name(self, model_name: str) -> str:
+    def select_canonical_model_name(self, raw_model_name: str) -> str:
         """
         Summary:
-            入力機種名に含まれる正式機種名をマスタテーブルから検索して取得します。
+            入力機種名に含まれる正式機種名をマスタから検索します。
         Description:
-            model_name の前後空白を除去し、空文字の場合は空文字列を返却します。
-            非空の場合は fws_master_r.master_device_models から入力文字列に大文字・小文字を区別せず部分一致する
-            正式機種名を文字長降順・sort_order 昇順で1件取得し、前後空白を除去して返却します。
-            一致するマスタが存在しない場合は空文字列を返却します。
+            大文字小文字を区別せず部分一致する正式機種名を文字長降順・sort_order 昇順で1件取得します。
+            空入力または未一致時は空文字列を返却します。
         Args:
-            model_name: str - 検索対象の入力機種名。
+            raw_model_name: str - 検索対象の入力機種名。
         Returns:
             str - 一致した正式機種名。未一致または空入力時は空文字列。
+        Example:
+            canonical = (
+                fws_database_access_chat_template_common_reference_obj
+                .select_canonical_model_name("YAMAHA RTX1220 ルータ")
+            )
+            # -> 'RTX1220'
         """
-        trimmed_model: str = model_name.strip()
+        trimmed_model: str = raw_model_name.strip()
         if not trimmed_model:
             return ""
 
-        # 入力文字列に内包されるマスタ機種名を文字長降順で取得し、部分一致する最長の正式名称を優先採用する
+        # 入力文字列に内包されるマスタ機種名のうち最長一致を優先採用して表記ゆれを吸収する
         sql_text: str = (
             "SELECT model_name "
             "FROM fws_master_r.master_device_models "
@@ -100,7 +112,7 @@ class FwsDatabaseAccessChatTemplateCommonReference:
             "ORDER BY LENGTH(model_name) DESC, sort_order ASC "
             "LIMIT 1"
         )
-        rows: list[Any] = self._fetch_rows(sql_text, (trimmed_model,))
+        rows: list[sqlite3.Row] = self._fetch_rows(sql_text, (trimmed_model,))
         if not rows:
             return ""
         return str(rows[0]["model_name"]).strip()
@@ -110,423 +122,195 @@ class FwsDatabaseAccessChatTemplateCommonReference:
         Summary:
             交換パーツ名一覧を取得します。
         Description:
-            fws_master_r.master_parts テーブルから sort_order 昇順で交換パーツ名を取得し、リストで返却します。
+            fws_master_r.master_parts から sort_order 昇順で交換パーツ名を取得します。
         Args:
             なし
         Returns:
             list[str] - 交換パーツ名のリスト。
+        Example:
+            parts = fws_database_access_chat_template_common_reference_obj.select_part_names()
+            # -> ['本体（シャーシ）', '電源ユニット (PSU)', ...]
         """
         sql_text: str = (
             "SELECT part_name "
             "FROM fws_master_r.master_parts "
             "ORDER BY sort_order ASC"
         )
-        rows: list[Any] = self._fetch_rows(sql_text)
+        rows: list[sqlite3.Row] = self._fetch_rows(sql_text)
         return [str(row["part_name"]) for row in rows]
 
-    def select_all_r_spares(
-        self,
-    ) -> list[fws_entity_chat_template_r_spare_master.FwsEntityChatTemplateRSpareMaster]:
+    def select_all_r_spares(self) -> list[fws_types_chat_template.FwsRSpareMasterRecord]:
         """
         Summary:
             R指定予備品マスタ一覧を取得します。
         Description:
-            fws_master_r.master_r_spares テーブルから sort_order 昇順で全レコードを取得し、Entityリストで返却します。
+            fws_master_r.master_r_spares から sort_order 昇順で全レコードを取得します。
         Args:
             なし
         Returns:
-            list[fws_entity_chat_template_r_spare_master.FwsEntityChatTemplateRSpareMaster] - R指定予備品マスタエンティティのリスト。
+            list[fws_types_chat_template.FwsRSpareMasterRecord] - R指定予備品マスタのリスト。
+        Example:
+            spares = fws_database_access_chat_template_common_reference_obj.select_all_r_spares()
+            # -> [{'rm_number': 'RM-0001', ...}, ...]
         """
         sql_text: str = (
-            "SELECT"
-            "   rm_number"
-            "   ,model_name"
-            "   ,item_name"
-            "   ,description"
-            "   ,sort_order"
-            "   ,created_at"
-            "   ,updated_at "
-            "FROM"
-            "   fws_master_r.master_r_spares "
-            "ORDER BY"
-            "   sort_order ASC"
+            "SELECT rm_number, model_name, item_name, description, sort_order "
+            "FROM fws_master_r.master_r_spares "
+            "ORDER BY sort_order ASC"
         )
-        rows: list[Any] = self._fetch_rows(sql_text)
-        return [self._map_row_to_r_spare_master_entity(row) for row in rows]
+        rows: list[sqlite3.Row] = self._fetch_rows(sql_text)
+        return [
+            {
+                "rm_number": str(row["rm_number"]),
+                "model_name": str(row["model_name"]),
+                "item_name": str(row["item_name"]),
+                "description": str(row["description"]),
+                "sort_order": int(row["sort_order"]),
+            }
+            for row in rows
+        ]
 
     def select_all_categories(self) -> list[str]:
         """
         Summary:
             全作業分類名一覧を取得します。
         Description:
-            fws_master_r.master_task_templates テーブルに登録されている作業分類名を sort_order 昇順でグループ化して取得します。
+            fws_master_r.master_task_templates から分類名を MIN(sort_order) 昇順で取得します。
         Args:
             なし
         Returns:
-            list[str] - 作業分類名の文字列リスト。
+            list[str] - 作業分類名のリスト。
+        Example:
+            categories = fws_database_access_chat_template_common_reference_obj.select_all_categories()
+            # -> ['手配', '現地対応']
         """
         sql_text: str = (
-            "SELECT"
-            "   category_name "
-            "FROM"
-            "   fws_master_r.master_task_templates "
-            "GROUP BY"
-            "   category_name "
-            "ORDER BY"
-            "   MIN(sort_order) ASC"
+            "SELECT category_name "
+            "FROM fws_master_r.master_task_templates "
+            "GROUP BY category_name "
+            "ORDER BY MIN(sort_order) ASC"
         )
-        rows: list[Any] = self._fetch_rows(sql_text)
+        rows: list[sqlite3.Row] = self._fetch_rows(sql_text)
         return [str(row["category_name"]) for row in rows]
 
     def select_task_templates_by_category(
         self,
         category_name: str,
-    ) -> list[fws_entity_chat_template_task_template.FwsEntityChatTemplateTaskTemplate]:
+    ) -> list[fws_types_chat_template.FwsTaskTemplateRecord]:
         """
         Summary:
-            指定された作業分類に属するタスクテンプレートエンティティ一覧を取得します。
+            指定分類のタスクテンプレート一覧を取得します。
         Description:
-            指定された作業分類名に対応するタスクテンプレートを sort_order 昇順で取得し返却します。
-            category_name が "ALL" または空文字の場合は全タスクテンプレートを取得します。
+            category_name が "ALL" または空文字の場合は全件、それ以外は指定分類一致レコードを
+            sort_order 昇順で返却します。
         Args:
-            category_name: str - 作業分類名（"ALL" または個別分類名）。
+            category_name: str - 作業分類名（"ALL" または空文字で全件取得）。
         Returns:
-            list[fws_entity_chat_template_task_template.FwsEntityChatTemplateTaskTemplate] - タスクテンプレートエンティティのリスト。
+            list[fws_types_chat_template.FwsTaskTemplateRecord] - タスクテンプレートのリスト。
+        Example:
+            templates = (
+                fws_database_access_chat_template_common_reference_obj
+                .select_task_templates_by_category("手配")
+            )
+            # -> [{'task_template_id': 'T0006', ...}, ...]
         """
         sql_text: str = (
-            "SELECT"
-            "   task_template_id"
-            "   ,category_name"
-            "   ,task_name"
-            "   ,sort_order"
-            "   ,created_at"
-            "   ,updated_at "
-            "FROM"
-            "   fws_master_r.master_task_templates "
-            "WHERE"
-            # 未指定・ALL・個別分類を動的SQL分岐なしで単一クエリで扱う
-            "   (? = '' OR ? = 'ALL' OR category_name = ?) "
-            "ORDER BY"
-            "   sort_order ASC"
+            "SELECT task_template_id, category_name, task_name, sort_order "
+            "FROM fws_master_r.master_task_templates "
+            # 未指定・ALL・個別分類を単一SQLで扱う
+            "WHERE (? = '' OR ? = 'ALL' OR category_name = ?) "
+            "ORDER BY sort_order ASC"
         )
-        rows: list[Any] = self._fetch_rows(sql_text, (category_name, category_name, category_name))
-        return [self._map_row_to_task_template_entity(row) for row in rows]
+        rows: list[sqlite3.Row] = self._fetch_rows(
+            sql_text,
+            (category_name, category_name, category_name),
+        )
+        return [
+            {
+                "task_template_id": str(row["task_template_id"]),
+                "category_name": str(row["category_name"]),
+                "task_name": str(row["task_name"]),
+                "sort_order": int(row["sort_order"]),
+            }
+            for row in rows
+        ]
 
-    def select_distinct_ticket_numbers(
+    def select_engineer_history_candidates(
         self,
-        ticket_number: str = "",
-        prefecture: str = "",
-        building_name: str = "",
-        priority: str = "",
-    ) -> list[str]:
+    ) -> fws_types_chat_template.FwsEngineerHistoryCandidates:
         """
         Summary:
-            条件に一致するチケット番号の重複排除（DISTINCT）一覧を取得します。
+            有効チケットの過去履歴から保守員関連入力候補一覧をDISTINCT取得します。
         Description:
-            ticket_number, prefecture, building_name, priority の各条件（空文字時は全件対象）で tickets テーブルを検索し、
-            重複を除いたチケット番号を昇順で取得してリストで返却します。論理削除されたレコードは除外されます。
-        Args:
-            ticket_number: str - チケット管理番号（未指定時は空文字）。
-            prefecture: str - 都道府県（未指定時は空文字）。
-            building_name: str - 物件名（未指定時は空文字）。
-            priority: str - 優先度（未指定時は空文字）。
-        Returns:
-            list[str] - 重複を除いたチケット番号の文字列リスト。
-        """
-        return self._select_distinct_ticket_column("ticket_number", ticket_number, prefecture, building_name, priority)
-
-    def select_distinct_prefectures(
-        self,
-        ticket_number: str = "",
-        prefecture: str = "",
-        building_name: str = "",
-        priority: str = "",
-    ) -> list[str]:
-        """
-        Summary:
-            条件に一致する県域の重複排除（DISTINCT）一覧を取得します。
-        Description:
-            ticket_number, prefecture, building_name, priority の各条件（空文字時は全件対象）で tickets テーブルを検索し、
-            重複を除いた県域を昇順で取得してリストで返却します。論理削除されたレコードは除外されます。
-        Args:
-            ticket_number: str - チケット管理番号（未指定時は空文字）。
-            prefecture: str - 都道府県（未指定時は空文字）。
-            building_name: str - 物件名（未指定時は空文字）。
-            priority: str - 優先度（未指定時は空文字）。
-        Returns:
-            list[str] - 重複を除いた県域の文字列リスト。
-        """
-        return self._select_distinct_ticket_column("prefecture", ticket_number, prefecture, building_name, priority)
-
-    def select_distinct_building_names(
-        self,
-        ticket_number: str = "",
-        prefecture: str = "",
-        building_name: str = "",
-        priority: str = "",
-    ) -> list[str]:
-        """
-        Summary:
-            条件に一致するビル名の重複排除（DISTINCT）一覧を取得します。
-        Description:
-            ticket_number, prefecture, building_name, priority の各条件（空文字時は全件対象）で tickets テーブルを検索し、
-            重複を除いたビル名を昇順で取得してリストで返却します。論理削除されたレコードは除外されます。
-        Args:
-            ticket_number: str - チケット管理番号（未指定時は空文字）。
-            prefecture: str - 都道府県（未指定時は空文字）。
-            building_name: str - 物件名（未指定時は空文字）。
-            priority: str - 優先度（未指定時は空文字）。
-        Returns:
-            list[str] - 重複を除いたビル名の文字列リスト。
-        """
-        return self._select_distinct_ticket_column("building_name", ticket_number, prefecture, building_name, priority)
-
-    def select_distinct_priorities(
-        self,
-        ticket_number: str = "",
-        prefecture: str = "",
-        building_name: str = "",
-        priority: str = "",
-    ) -> list[str]:
-        """
-        Summary:
-            条件に一致する優先度の重複排除（DISTINCT）一覧を取得します。
-        Description:
-            ticket_number, prefecture, building_name, priority の各条件（空文字時は全件対象）で tickets テーブルを検索し、
-            重複を除いた非空の優先度を昇順で取得してリストで返却します。論理削除されたレコードは除外されます。
-        Args:
-            ticket_number: str - チケット管理番号（未指定時は空文字）。
-            prefecture: str - 都道府県（未指定時は空文字）。
-            building_name: str - 物件名（未指定時は空文字）。
-            priority: str - 優先度（未指定時は空文字）。
-        Returns:
-            list[str] - 重複を除いた優先度の文字列リスト。
-        """
-        return self._select_distinct_ticket_column("priority", ticket_number, prefecture, building_name, priority)
-
-    def select_affiliation_history(self) -> list[str]:
-        """
-        Summary:
-            全有効チケットの最新有効リビジョンから所属名履歴一覧を集約取得します。
-        Description:
-            有効チケット（tickets.is_deleted = 0）それぞれの最新リビジョン（a.revision = t.revision）に属する
-            is_deleted = 0 かつ affiliation_name != '' のレコードを新しい順（updated_at DESC, rowid DESC）で取得し、
-            重複排除した所属名文字列リストを返却します。
+            親チケットおよび子レコードがいずれも is_deleted = 0 のデータから、
+            所属名・保守員氏名・フリガナ・電話番号それぞれの非空・重複排除・昇順ソート済みリストを取得します。
         Args:
             なし
         Returns:
-            list[str] - 新しい順・重複排除済みの所属名文字列リスト。
+            fws_types_chat_template.FwsEngineerHistoryCandidates - 保守員履歴候補辞書。
+        Example:
+            history = (
+                fws_database_access_chat_template_common_reference_obj
+                .select_engineer_history_candidates()
+            )
+            # -> {'affiliation_names': [...], 'engineer_names': [...], 'furiganas': [...], 'phone_numbers': [...]}
         """
-        # 各有効チケットの最新リビジョンのみを更新日時降順で取得し、出現順を維持して重複排除する
-        sql_text: str = (
-            "SELECT"
-            "   a.affiliation_name "
-            "FROM"
-            "   ticket_onsite_affiliations a "
-            "INNER JOIN"
-            "   tickets t"
-            "   ON a.ticket_number = t.ticket_number"
-            "   AND a.prefecture = t.prefecture"
-            "   AND a.building_name = t.building_name "
-            "WHERE"
-            "   t.is_deleted = 0"
-            "   AND a.is_deleted = 0"
-            "   AND a.affiliation_name != ''"
-            "   AND a.revision = t.revision "
-            "ORDER BY"
-            "   a.updated_at DESC"
-            "   ,a.rowid DESC"
+        affiliation_sql: str = (
+            "SELECT DISTINCT a.affiliation_name "
+            "FROM ticket_onsite_affiliations a "
+            "INNER JOIN tickets t ON a.ticket_number = t.ticket_number "
+            "WHERE t.is_deleted = 0 AND a.is_deleted = 0 AND a.affiliation_name != '' "
+            "ORDER BY a.affiliation_name ASC"
         )
-        rows: list[Any] = self._fetch_rows(sql_text)
-
-        history_list: list[str] = []
-        seen_names: set[str] = set()
-        for row in rows:
-            affiliation_name: str = str(row["affiliation_name"])
-            if affiliation_name not in seen_names:
-                seen_names.add(affiliation_name)
-                history_list.append(affiliation_name)
-        return history_list
-
-    def select_member_history(self) -> list[dict[str, str]]:
-        """
-        Summary:
-            全有効チケットの最新有効リビジョンから所属別保守員履歴一覧を集約取得します。
-        Description:
-            tickets（is_deleted = 0）および ticket_onsite_affiliations（is_deleted = 0, affiliation_name != ''）と結合し、
-            各有効チケットの最新リビジョン（m.revision = t.revision, a.revision = t.revision）に属する
-            is_deleted = 0 かつ engineer_name != '' のレコードを新しい順（m.updated_at DESC, m.rowid DESC）で取得します。
-            同一 (affiliation_name, engineer_name) は最新1件のみを採用し、新しい順を維持して返却します。
-        Args:
-            なし
-        Returns:
-            list[dict[str, str]] - 保守員履歴辞書リスト（affiliation_name, engineer_name, furigana）。
-        """
-        # 所属×保守員のペアを最新更新順（チケット最新リビジョン基準）で取得し、最新の組み合わせのみ採用する
-        sql_text: str = (
-            "SELECT"
-            "   a.affiliation_name"
-            "   ,m.engineer_name"
-            "   ,m.furigana "
-            "FROM"
-            "   ticket_onsite_affiliation_members m "
-            "INNER JOIN"
-            "   tickets t"
-            "   ON m.ticket_number = t.ticket_number"
-            "   AND m.prefecture = t.prefecture"
-            "   AND m.building_name = t.building_name "
-            "INNER JOIN"
-            "   ticket_onsite_affiliations a"
-            "   ON m.ticket_number = a.ticket_number"
-            "   AND m.prefecture = a.prefecture"
-            "   AND m.building_name = a.building_name"
-            "   AND m.revision = a.revision"
-            "   AND m.affiliation_item_number = a.item_number "
-            "WHERE"
-            "   t.is_deleted = 0"
-            "   AND a.is_deleted = 0"
-            "   AND a.affiliation_name != ''"
-            "   AND m.is_deleted = 0"
-            "   AND m.engineer_name != ''"
-            "   AND m.revision = t.revision"
-            "   AND a.revision = t.revision "
-            "ORDER BY"
-            "   m.updated_at DESC"
-            "   ,m.rowid DESC"
+        engineer_sql: str = (
+            "SELECT DISTINCT m.engineer_name "
+            "FROM ticket_onsite_affiliation_members m "
+            "INNER JOIN tickets t ON m.ticket_number = t.ticket_number "
+            "WHERE t.is_deleted = 0 AND m.is_deleted = 0 AND m.engineer_name != '' "
+            "ORDER BY m.engineer_name ASC"
         )
-        rows: list[Any] = self._fetch_rows(sql_text)
+        furigana_sql: str = (
+            "SELECT DISTINCT m.furigana "
+            "FROM ticket_onsite_affiliation_members m "
+            "INNER JOIN tickets t ON m.ticket_number = t.ticket_number "
+            "WHERE t.is_deleted = 0 AND m.is_deleted = 0 AND m.furigana != '' "
+            "ORDER BY m.furigana ASC"
+        )
+        phone_sql: str = (
+            "SELECT DISTINCT c.phone_number "
+            "FROM ticket_onsite_contacts c "
+            "INNER JOIN tickets t ON c.ticket_number = t.ticket_number "
+            "WHERE t.is_deleted = 0 AND c.is_deleted = 0 AND c.phone_number != '' "
+            "ORDER BY c.phone_number ASC"
+        )
+        with fws_sqlite.FwsSqlite(self._db_path, self._attache_db_paths) as fws_sqlite_obj:
+            aff_rows: list[sqlite3.Row] = fws_sqlite_obj.execute_fetch_all(affiliation_sql)
+            eng_rows: list[sqlite3.Row] = fws_sqlite_obj.execute_fetch_all(engineer_sql)
+            furi_rows: list[sqlite3.Row] = fws_sqlite_obj.execute_fetch_all(furigana_sql)
+            phone_rows: list[sqlite3.Row] = fws_sqlite_obj.execute_fetch_all(phone_sql)
 
-        history_list: list[dict[str, str]] = []
-        seen_pairs: set[tuple[str, str]] = set()
-        for row in rows:
-            affiliation_name: str = str(row["affiliation_name"])
-            engineer_name: str = str(row["engineer_name"])
-            pair: tuple[str, str] = (affiliation_name, engineer_name)
-            if pair not in seen_pairs:
-                seen_pairs.add(pair)
-                history_list.append(
-                    {
-                        "affiliation_name": affiliation_name,
-                        "engineer_name": engineer_name,
-                        "furigana": str(row["furigana"]),
-                    }
-                )
-        return history_list
+        return {
+            "affiliation_names": [str(row["affiliation_name"]) for row in aff_rows],
+            "engineer_names": [str(row["engineer_name"]) for row in eng_rows],
+            "furiganas": [str(row["furigana"]) for row in furi_rows],
+            "phone_numbers": [str(row["phone_number"]) for row in phone_rows],
+        }
     #endregion
 
     #region Private Methods
-    def _fetch_rows(self, sql_text: str, params: tuple[Any, ...] = ()) -> list[Any]:
+    def _fetch_rows(self, sql_text: str, params: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
         """
         Summary:
             SELECT クエリを実行し全行を取得します。
         Description:
-            FwsSqlite コネクションを用いて SQL とパラメータを実行し、取得行リストを返却します。
+            FwsSqlite コネクションを用いてSQLおよびパラメータを実行し、結果行リストを返却します。
         Args:
             sql_text: str - 実行する SELECT SQL 文字列。
             params: tuple[Any, ...] - バインドパラメータタプル。
         Returns:
-            list[Any] - 取得行リスト。
+            list[sqlite3.Row] - 取得行リスト。
         """
         with fws_sqlite.FwsSqlite(self._db_path, self._attache_db_paths) as fws_sqlite_obj:
             return fws_sqlite_obj.execute_fetch_all(sql_text, params)
-
-    def _select_distinct_ticket_column(
-        self,
-        column_name: str,
-        ticket_number: str,
-        prefecture: str,
-        building_name: str,
-        priority: str,
-    ) -> list[str]:
-        """
-        Summary:
-            条件に一致するチケット指定カラムの重複排除（DISTINCT）一覧を取得します。
-        Description:
-            ticket_number, prefecture, building_name, priority の各条件（空文字時は全件対象）で tickets テーブルを検索し、
-            指定カラムの重複を除いた非空値を昇順で取得してリストで返却します。
-        Args:
-            column_name: str - 取得対象カラム名。
-            ticket_number: str - チケット管理番号（未指定時は空文字）。
-            prefecture: str - 都道府県（未指定時は空文字）。
-            building_name: str - 物件名（未指定時は空文字）。
-            priority: str - 優先度（未指定時は空文字）。
-        Returns:
-            list[str] - 重複を除いた対象カラム値の文字列リスト。
-        """
-        # 空文字条件は全件一致として扱い、4キーの任意組み合わせ絞り込みを単一SQLで実行する
-        sql_text: str = (
-            f"SELECT DISTINCT {column_name} "
-            "FROM"
-            "   tickets "
-            "WHERE"
-            "   (? = '' OR ticket_number = ?)"
-            "   AND (? = '' OR prefecture = ?)"
-            "   AND (? = '' OR building_name = ?)"
-            "   AND (? = '' OR priority = ?)"
-            f"   AND {column_name} != ''"
-            "   AND is_deleted = 0 "
-            f"ORDER BY {column_name} ASC"
-        )
-        rows: list[Any] = self._fetch_rows(
-            sql_text,
-            (
-                ticket_number,
-                ticket_number,
-                prefecture,
-                prefecture,
-                building_name,
-                building_name,
-                priority,
-                priority,
-            ),
-        )
-        return [str(row[column_name]) for row in rows]
-
-    def _map_row_to_r_spare_master_entity(
-        self,
-        row: Any,
-    ) -> fws_entity_chat_template_r_spare_master.FwsEntityChatTemplateRSpareMaster:
-        """
-        Summary:
-            DB取得行データをR指定予備品マスタEntityへマッピングします。
-        Description:
-            sqlite3.Row オブジェクトの各列を FwsEntityChatTemplateRSpareMaster の属性に設定して返却します。
-        Args:
-            row: Any - sqlite3.Row またはマッピング互換オブジェクト。
-        Returns:
-            fws_entity_chat_template_r_spare_master.FwsEntityChatTemplateRSpareMaster - マッピングされたR指定予備品マスタエンティティ。
-        """
-        return fws_entity_chat_template_r_spare_master.FwsEntityChatTemplateRSpareMaster(
-            rm_number=str(row["rm_number"]),
-            model_name=str(row["model_name"]),
-            item_name=str(row["item_name"]),
-            description=str(row["description"]),
-            sort_order=int(row["sort_order"]),
-            created_at=str(row["created_at"]),
-            updated_at=str(row["updated_at"]),
-        )
-
-    def _map_row_to_task_template_entity(
-        self,
-        row: Any,
-    ) -> fws_entity_chat_template_task_template.FwsEntityChatTemplateTaskTemplate:
-        """
-        Summary:
-            DB取得行データをタスクテンプレートEntityへマッピングします。
-        Description:
-            sqlite3.Row オブジェクトの各列を FwsEntityChatTemplateTaskTemplate の属性に設定して返却します。
-        Args:
-            row: Any - sqlite3.Row またはマッピング互換オブジェクト。
-        Returns:
-            fws_entity_chat_template_task_template.FwsEntityChatTemplateTaskTemplate - マッピングされたエンティティ。
-        """
-        return fws_entity_chat_template_task_template.FwsEntityChatTemplateTaskTemplate(
-            task_template_id=str(row["task_template_id"]),
-            category_name=str(row["category_name"]),
-            task_name=str(row["task_name"]),
-            sort_order=int(row["sort_order"]),
-            created_at=str(row["created_at"]),
-            updated_at=str(row["updated_at"]),
-        )
     #endregion
 #endregion

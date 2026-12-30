@@ -2,18 +2,17 @@
 Summary:
     fws_lib 共通のJSON操作ユーティリティモジュール。
 Description:
-    JSON 形式のファイル読み込み、書き出し、部分更新、デフォルト補完等の操作を提供します。
+    JSON 形式のファイル読み込み、書き出し、部分更新、セクション単位の安全読込・
+    再読込マージ保存、デフォルト補完等の操作を提供します。
 Attachment:
     なし
 Version:
-    5.8.0.0
+    1.0.0.0
 """
 #region imports
 import copy
 import json
-import os
 from pathlib import Path
-import tempfile
 from typing import Any
 
 from fws_lib.constant import fws_const_lib
@@ -63,9 +62,9 @@ def save_json(path: str | Path, data: dict[str, Any], indent: int = 4) -> None:
     Summary:
         辞書データを JSON ファイルとしてアトミックに保存します。
     Description:
-        与えられた辞書データをJSON形式で整形し、親ディレクトリを自動作成した上で
-        保存先と同一ディレクトリに一時ファイルを作成・フラッシュ・fsync し、
-        クローズ確定後に os.replace() で置換することで書き込み途中の破損を防止します。
+        与えられた辞書データをJSON形式で整形し、fws_file.open_atomic_write() を用いて
+        親ディレクトリの自動作成・同一ディレクトリ一時ファイル・flush・fsync・
+        クローズ確定後 os.replace() によるアトミック保存を行います。
     Args:
         path: str | Path - 保存先のファイルパス。
         data: dict[str, Any] - 保存するデータ。
@@ -76,30 +75,11 @@ def save_json(path: str | Path, data: dict[str, Any], indent: int = 4) -> None:
         save_json("config.json", {"timeout": 30, "theme": "dark"})
         # -> None (JSONファイルへアトミック保存)
     """
-    target_path: Path = Path(path).resolve()
     content: str = json.dumps(data, indent=indent, ensure_ascii=False)
-    tmp_path: Path | None = None
-    try:
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        # 同一ファイルシステム上で原子置換(os.replace)を行うため、保存先と同階層に一時ファイルを生成する
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding=fws_const_lib.ENCODING_TYPE_UTF_8,
-            dir=target_path.parent,
-            prefix=f".{target_path.stem}_",
-            suffix=".tmp",
-            delete=False,
-        ) as tmp_file:
-            tmp_path = Path(tmp_file.name)
-            tmp_file.write(content)
-            tmp_file.flush()
-            os.fsync(tmp_file.fileno())
-        # Windows環境でファイルロック競合を防ぐため、withブロックを抜けてクローズ確定後に置換する
-        os.replace(tmp_path, target_path)
-    except Exception:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
-        raise
+    with fws_file.open_atomic_write(
+        path, encoding=fws_const_lib.ENCODING_TYPE_UTF_8
+    ) as tmp_file:
+        tmp_file.write(content)
 
 
 def update_json_value(path: str | Path, key: str, value: Any, indent: int = 4) -> None:
@@ -122,6 +102,73 @@ def update_json_value(path: str | Path, key: str, value: Any, indent: int = 4) -
     data: dict[str, Any] = load_json(path)
     data[key] = value
     save_json(path, data, indent)
+
+
+def load_json_section(
+    path: str | Path,
+    section: str,
+    defaults: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """
+    Summary:
+        JSON ファイル内の指定セクション辞書を安全に読み込み、必要に応じて既定値で再帰補完します。
+    Description:
+        セクション名を検証した上でファイル全体を読み込み、未存在・読込エラー・JSON破損・非辞書ルート時は
+        空ルートとして扱います。対象セクションが辞書型であれば defaults（指定時）で不足キーを
+        再帰補完マージし、未存在または非辞書の場合は defaults のディープコピー（未指定時は空辞書）を返却します。
+    Args:
+        path: str | Path - 対象の JSON ファイルパス。
+        section: str - 読み込むセクションキー名（空文字・空白のみ不可）。
+        defaults: dict[str, Any] | None - 不足キー補完およびフォールバック用の既定辞書（省略可）。
+    Returns:
+        dict[str, Any] - 読み込み・補完済みのセクション辞書。
+    Raises:
+        ValueError - section が空文字または空白のみの場合。
+    Example:
+        section_data = load_json_section("data/session.json", "main", defaults={"width": 800})
+        # -> {'width': 800}
+    """
+    _validate_section(section)
+    root_data: dict[str, Any] = _load_root_dict_safe(path)
+    raw_section: Any = root_data.get(section)
+    if isinstance(raw_section, dict):
+        if defaults is not None:
+            return _merge_defaults(defaults, raw_section)
+        return copy.deepcopy(raw_section)
+    return copy.deepcopy(defaults) if defaults is not None else {}
+
+
+def save_json_section(
+    path: str | Path,
+    section: str,
+    data: dict[str, Any],
+    indent: int = 4,
+) -> None:
+    """
+    Summary:
+        JSON ファイル内の指定セクション辞書のみを最新ファイルへ再読込マージしてアトミック保存します。
+    Description:
+        セクション名を検証し、保存直前に最新 JSON ファイル全体を再読込した上で
+        対象セクションのみを data のディープコピーで差し替えて save_json() により保存します。
+        他セクションの直前保存内容が上書き消失する Lost Update を防止します。
+    Args:
+        path: str | Path - 保存先の JSON ファイルパス。
+        section: str - 保存するセクションキー名（空文字・空白のみ不可）。
+        data: dict[str, Any] - 対象セクションへ保存する辞書データ。
+        indent: int - JSON のインデント幅（既定値は 4）。
+    Returns:
+        None - 戻り値なし。
+    Raises:
+        ValueError - section が空文字または空白のみの場合。
+    Example:
+        save_json_section("data/session.json", "main", {"width": 1024})
+        # -> None（他セクションを保持したまま main セクションのみアトミック保存）
+    """
+    _validate_section(section)
+    # 他セクションの直前保存を消さないよう保存直前に最新ルート辞書を再読込して対象セクションのみ差し替える
+    root_data: dict[str, Any] = _load_root_dict_safe(path)
+    root_data[section] = copy.deepcopy(data)
+    save_json(path, root_data, indent)
 #endregion
 
 
@@ -151,4 +198,38 @@ def _merge_defaults(
         else:
             merged[key] = copy.deepcopy(value)
     return merged
+
+
+def _validate_section(section: str) -> None:
+    """
+    Summary:
+        JSON セクション名が有効な非空文字列か検証します。
+    Description:
+        空文字または空白のみのセクション名が指定された場合に ValueError を送出します。
+    Args:
+        section: str - 検証対象のセクションキー名。
+    Returns:
+        None - 戻り値なし。
+    Raises:
+        ValueError - section が空文字または空白のみの場合。
+    """
+    if not section.strip():
+        raise ValueError("section には空でないセクション名を指定してください。")
+
+
+def _load_root_dict_safe(path: str | Path) -> dict[str, Any]:
+    """
+    Summary:
+        JSON ファイル全体のルート辞書を安全に読み込みます。
+    Description:
+        ファイル未存在・読込エラー・JSON破損の場合は空辞書を返却します。
+    Args:
+        path: str | Path - 対象の JSON ファイルパス。
+    Returns:
+        dict[str, Any] - 読み込んだルート辞書。失敗時は空辞書。
+    """
+    try:
+        return load_json(path)
+    except (OSError, ValueError):
+        return {}
 #endregion

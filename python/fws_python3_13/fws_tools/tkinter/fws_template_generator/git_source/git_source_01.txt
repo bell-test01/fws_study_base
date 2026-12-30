@@ -1,0 +1,2959 @@
+<<<FWS_BUNDLE_META app="fws_template_generator" part="1/1" files="9" >>>
+<<<FWS_FILE_BEGIN path="businesses/business/fws_business_template_generator.py" sha256="d0061227b1df94c00a3f6bbddd8a7144cfc5d7ccf44bd18addc29fa08c14c787" eof_nl="1" >>>
+"""
+Summary:
+    FWS テンプレートジェネレータの業務ロジックモジュール。
+Description:
+    コンソール版 FwsGitSourceBundleCore を再利用し、アプリ名バリデーション、
+    対象ディレクトリ解決、選択パスからの対象種別・アプリ名判定、存在状態検査、
+    初期ディレクトリ作成、git_source 同期・展開、およびセッション読み書きを提供します。
+    tkinter に依存せず、GUI 層から独立して動作します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+
+#region imports
+from pathlib import Path
+from typing import Any
+
+from fws_lib.general import fws_json
+
+from fws_tools.console.fws_apps_template_generator.constant import (
+    fws_apps_template_generator_const,
+)
+from fws_tools.console.fws_apps_template_generator.core import fws_git_source_bundle_core
+from fws_tools.tkinter.fws_template_generator.constant import fws_const_template_generator
+from fws_tools.tkinter.fws_template_generator.constant import fws_types_template_generator
+#endregion
+
+
+#region classes
+class FwsBusinessTemplateGenerator:
+    """
+    Summary:
+        テンプレート生成・同期展開およびセッション永続化を担う業務ロジッククラス。
+    Description:
+        FwsGitSourceBundleCore へ初期ワークスペース作成と同期展開を委譲しつつ、
+        対象パス解決・妥当性検証・状態検査・セッション JSON 操作を統括します。
+    Example:
+        fws_business_template_generator_obj = FwsBusinessTemplateGenerator()
+        # -> <FwsBusinessTemplateGenerator object>
+    """
+
+    #region Constructor
+    def __init__(self) -> None:
+        """
+        Summary:
+            業務ロジックインスタンスとバンドル操作コアを初期化します。
+        Description:
+            コンソール版コアロジック（FwsGitSourceBundleCore）を内部インスタンスとして生成します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_business_template_generator_obj = FwsBusinessTemplateGenerator()
+            # -> <FwsBusinessTemplateGenerator object>
+        """
+        self._fws_git_source_bundle_core_obj: fws_git_source_bundle_core.FwsGitSourceBundleCore = (
+            fws_git_source_bundle_core.FwsGitSourceBundleCore()
+        )
+        """fws_git_source_bundle_core.FwsGitSourceBundleCore - バンドル作成・同期展開コア"""
+    #endregion
+
+    #region Public Methods
+    def validate_app_name(self, app_name: str) -> None:
+        """
+        Summary:
+            Windows ファイルシステム上で安全なアプリ名かを検証します。
+        Description:
+            コンソール版 _validate_app_name と同一基準で、空文字・ドット参照・禁止文字・
+            制御文字・末尾ピリオド/空白・Windows 予約デバイス名を検査します。
+        Args:
+            app_name: str - 検証対象のアプリ名。
+        Returns:
+            None - 戻り値なし。
+        Raises:
+            ValueError - 空文字・禁止文字・制御文字・末尾ピリオド/空白・予約名に該当する場合。
+        Example:
+            fws_business_template_generator_obj.validate_app_name("fws_sample_app")
+            # -> None
+        """
+        if not app_name:
+            raise ValueError("アプリ名は必須です。")
+        if app_name in (".", ".."):
+            raise ValueError(f"無効なアプリ名です: {app_name}")
+        if any(
+            ch in fws_apps_template_generator_const.WINDOWS_FORBIDDEN_NAME_CHARS
+            for ch in app_name
+        ):
+            raise ValueError(f"アプリ名に使用できない文字が含まれています: {app_name}")
+        if any(ord(ch) < 32 for ch in app_name):
+            raise ValueError(f"アプリ名に制御文字は使用できません: {app_name}")
+        if app_name.endswith((".", " ")):
+            raise ValueError(
+                f"アプリ名の末尾にピリオドまたはスペースは使用できません: {app_name}"
+            )
+        if (
+            app_name.split(".")[0].upper()
+            in fws_apps_template_generator_const.WINDOWS_RESERVED_NAMES
+        ):
+            raise ValueError(f"アプリ名に Windows 予約名は使用できません: {app_name}")
+
+    def resolve_target_dir(
+        self,
+        root_dir_str: str,
+        target_type: str,
+        app_name: str,
+    ) -> Path:
+        """
+        Summary:
+            ルートディレクトリ・対象種別・アプリ名から対象ディレクトリの絶対パスを解決します。
+        Description:
+            ルートディレクトリの存在確認、種別ごとの相対構成解決、アプリ名検証、
+            およびルートディレクトリ外参照（ディレクトリトラバーサル）の遮断を行います。
+        Args:
+            root_dir_str: str - ルートディレクトリパス文字列。
+            target_type: str - 対象種別（"apps_tkinter" / "apps_console" / "tools_tkinter" / "tools_console" / "fws_lib"）。
+            app_name: str - アプリ・ツール名（"fws_lib" 以外選択時のみ使用）。
+        Returns:
+            Path - 解決済みの対象ディレクトリ絶対パス。
+        Raises:
+            ValueError - 入力空・無効な種別・不正なアプリ名・ルート外参照の場合。
+            FileNotFoundError - 指定されたルートディレクトリが存在しない場合。
+        Example:
+            target = fws_business_template_generator_obj.resolve_target_dir(
+                "C:/work/fws_python3_13",
+                "apps_tkinter",
+                "fws_sample",
+            )
+            # -> Path('C:/work/fws_python3_13/fws_apps/tkinter/fws_sample')
+        """
+        if not root_dir_str:
+            raise ValueError("ルートディレクトリパスは必須です。")
+
+        root_path: Path = Path(root_dir_str).resolve()
+        if not root_path.is_dir():
+            raise FileNotFoundError(
+                f"指定されたルートディレクトリが存在しません: {root_path}"
+            )
+
+        if target_type == fws_const_template_generator.TARGET_TYPE_LIB:
+            target_path: Path = root_path.joinpath(
+                *fws_apps_template_generator_const.APP_TYPE_LIB_DIR_PARTS
+            ).resolve()
+        else:
+            dir_parts_map: dict[str, tuple[str, ...]] = {
+                fws_const_template_generator.TARGET_TYPE_APPS_TKINTER: (
+                    fws_apps_template_generator_const.APP_TYPE_TKINTER_DIR_PARTS
+                ),
+                fws_const_template_generator.TARGET_TYPE_APPS_CONSOLE: (
+                    fws_apps_template_generator_const.APP_TYPE_CONSOLE_DIR_PARTS
+                ),
+                fws_const_template_generator.TARGET_TYPE_TOOLS_TKINTER: (
+                    fws_apps_template_generator_const.APP_TYPE_TOOLS_TKINTER_DIR_PARTS
+                ),
+                fws_const_template_generator.TARGET_TYPE_TOOLS_CONSOLE: (
+                    fws_apps_template_generator_const.APP_TYPE_TOOLS_CONSOLE_DIR_PARTS
+                ),
+            }
+            if target_type not in dir_parts_map:
+                raise ValueError(f"無効な対象種別です: {target_type}")
+            dir_parts: tuple[str, ...] = dir_parts_map[target_type]
+
+            cleaned_app_name: str = app_name.strip()
+            self.validate_app_name(cleaned_app_name)
+            target_path = root_path.joinpath(*dir_parts, cleaned_app_name).resolve()
+
+        # シンボリックリンク等によるルート外への参照を防止
+        if not target_path.is_relative_to(root_path):
+            raise ValueError(
+                f"対象ディレクトリがルートディレクトリ外を参照しています: {target_path}"
+            )
+        return target_path
+
+    def inspect_target(
+        self,
+        root_dir_str: str,
+        target_type: str,
+        app_name: str,
+    ) -> fws_types_template_generator.FwsTargetInspection:
+        """
+        Summary:
+            入力値の妥当性と対象ディレクトリ・同期必須ファイル群の存在状態を検査します。
+        Description:
+            resolve_target_dir() の検証結果をもとに、対象フォルダ・git_structure.txt・
+            git_source/ の存在有無および同期・展開実行可否を返却します。
+        Args:
+            root_dir_str: str - ルートディレクトリパス文字列。
+            target_type: str - 対象種別（"apps_tkinter" / "apps_console" / "tools_tkinter" / "tools_console" / "fws_lib"）。
+            app_name: str - アプリ名。
+        Returns:
+            fws_types_template_generator.FwsTargetInspection - 検査結果辞書。
+        Example:
+            info = fws_business_template_generator_obj.inspect_target(
+                "C:/work/fws_python3_13",
+                "apps_tkinter",
+                "fws_sample",
+            )
+            # -> {'target_type': 'apps_tkinter', 'is_valid': True, ...}
+        """
+        normalized_app_name: str = (
+            ""
+            if target_type == fws_const_template_generator.TARGET_TYPE_LIB
+            else app_name.strip()
+        )
+        try:
+            target_dir: Path = self.resolve_target_dir(
+                root_dir_str,
+                target_type,
+                normalized_app_name,
+            )
+        except (ValueError, FileNotFoundError) as err:
+            return {
+                "target_type": target_type,
+                "app_name": normalized_app_name,
+                "is_valid": False,
+                "validation_error": str(err),
+                "target_dir": None,
+                "exists_target_dir": False,
+                "exists_git_structure": False,
+                "exists_git_source_dir": False,
+                "can_sync": False,
+            }
+
+        exists_target_dir: bool = target_dir.is_dir()
+        exists_git_structure: bool = (
+            exists_target_dir
+            and (
+                target_dir / fws_apps_template_generator_const.GIT_STRUCTURE_FILENAME
+            ).is_file()
+        )
+        exists_git_source_dir: bool = (
+            exists_target_dir
+            and (
+                target_dir / fws_apps_template_generator_const.GIT_SOURCE_DIRNAME
+            ).is_dir()
+        )
+        return {
+            "target_type": target_type,
+            "app_name": normalized_app_name,
+            "is_valid": True,
+            "validation_error": "",
+            "target_dir": target_dir,
+            "exists_target_dir": exists_target_dir,
+            "exists_git_structure": exists_git_structure,
+            "exists_git_source_dir": exists_git_source_dir,
+            "can_sync": exists_target_dir and exists_git_structure and exists_git_source_dir,
+        }
+
+    def detect_target_from_path(
+        self,
+        root_dir_str: str,
+        selected_path_str: str,
+    ) -> fws_types_template_generator.FwsTargetSelection:
+        """
+        Summary:
+            ツリーで選択されたパスから対象種別とアプリ名を判定します。
+        Description:
+            ルートディレクトリからの相対パス要素を解析し、fws_lib・fws_apps/{tkinter,console}(/<app>)・
+            fws_tools/{tkinter,console}(/<tool>) に該当すれば対象情報を返却します。
+            カテゴリフォルダ自体（アプリ階層未満）に一致した場合は app_name を空文字で返却し、
+            ファイルが指定された場合は親ディレクトリへ変換してから相対パーツ判定を行います。
+        Args:
+            root_dir_str: str - ルートディレクトリパス文字列。
+            selected_path_str: str - ツリーで選択されたファイルまたはディレクトリパス。
+        Returns:
+            fws_types_template_generator.FwsTargetSelection - 判定結果辞書。
+        Example:
+            selection = fws_business_template_generator_obj.detect_target_from_path(
+                "C:/work/fws_python3_13",
+                "C:/work/fws_python3_13/fws_apps/tkinter/fws_sample/fws_sample.pyw",
+            )
+            # -> {'target_type': 'apps_tkinter', 'app_name': 'fws_sample', 'is_matched': True}
+        """
+        cleaned_selected: str = selected_path_str.strip()
+        if not root_dir_str or not cleaned_selected:
+            return {"target_type": "", "app_name": "", "is_matched": False}
+
+        root_path: Path = Path(root_dir_str).resolve()
+        selected_path: Path = Path(cleaned_selected).resolve()
+        if not selected_path.is_relative_to(root_path):
+            return {"target_type": "", "app_name": "", "is_matched": False}
+
+        # ファイル選択時も所属ディレクトリ基準でアプリ名や fws_lib 判定を行う
+        base_path: Path = selected_path.parent if selected_path.is_file() else selected_path
+        rel_parts: tuple[str, ...] = base_path.relative_to(root_path).parts
+
+        lib_parts: tuple[str, ...] = (
+            fws_apps_template_generator_const.APP_TYPE_LIB_DIR_PARTS
+        )
+        if rel_parts[: len(lib_parts)] == lib_parts:
+            return {
+                "target_type": fws_const_template_generator.TARGET_TYPE_LIB,
+                "app_name": "",
+                "is_matched": True,
+            }
+
+        # カテゴリフォルダ自体（長さ2）は新規作成向けに app_name="" として一致扱いとする
+        category_targets: tuple[tuple[tuple[str, ...], str], ...] = (
+            (
+                fws_apps_template_generator_const.APP_TYPE_TKINTER_DIR_PARTS,
+                fws_const_template_generator.TARGET_TYPE_APPS_TKINTER,
+            ),
+            (
+                fws_apps_template_generator_const.APP_TYPE_CONSOLE_DIR_PARTS,
+                fws_const_template_generator.TARGET_TYPE_APPS_CONSOLE,
+            ),
+            (
+                fws_apps_template_generator_const.APP_TYPE_TOOLS_TKINTER_DIR_PARTS,
+                fws_const_template_generator.TARGET_TYPE_TOOLS_TKINTER,
+            ),
+            (
+                fws_apps_template_generator_const.APP_TYPE_TOOLS_CONSOLE_DIR_PARTS,
+                fws_const_template_generator.TARGET_TYPE_TOOLS_CONSOLE,
+            ),
+        )
+        for category_parts, target_type in category_targets:
+            if rel_parts[: len(category_parts)] == category_parts:
+                app_name: str = (
+                    rel_parts[len(category_parts)]
+                    if len(rel_parts) > len(category_parts)
+                    else ""
+                )
+                return {
+                    "target_type": target_type,
+                    "app_name": app_name,
+                    "is_matched": True,
+                }
+
+        return {"target_type": "", "app_name": "", "is_matched": False}
+
+    def init_app_workspace(
+        self,
+        root_dir_str: str,
+        target_type: str,
+        app_name: str,
+    ) -> fws_types_template_generator.FwsInitWorkspaceSummary:
+        """
+        Summary:
+            対象アプリの初期ディレクトリおよび空バンドルファイルを非上書き作成します。
+        Description:
+            対象パスを検証・解決した上で FwsGitSourceBundleCore.init_app_workspace() を呼び出し、
+            作成・スキップ件数を集計して返却します。
+        Args:
+            root_dir_str: str - ルートディレクトリパス文字列。
+            target_type: str - 対象種別（"apps_tkinter" / "apps_console" / "tools_tkinter" / "tools_console" / "fws_lib"）。
+            app_name: str - アプリ名。
+        Returns:
+            fws_types_template_generator.FwsInitWorkspaceSummary - 作成結果サマリー。
+        Raises:
+            ValueError - 対象指定が不正な場合。
+            FileNotFoundError - ルートディレクトリが存在しない場合。
+            FileExistsError - ディレクトリ作成予定パスに同名ファイルが存在する場合。
+            IsADirectoryError - ファイル作成予定パスに同名ディレクトリが存在する場合。
+        Example:
+            summary = fws_business_template_generator_obj.init_app_workspace(
+                "C:/work/fws_python3_13",
+                "apps_tkinter",
+                "fws_sample",
+            )
+            # -> {'items': [...], 'created_count': 4, 'skipped_count': 0}
+        """
+        target_dir: Path = self.resolve_target_dir(root_dir_str, target_type, app_name)
+        items: list[fws_git_source_bundle_core.FwsWorkspaceInitItem] = (
+            self._fws_git_source_bundle_core_obj.init_app_workspace(target_dir)
+        )
+        created_count: int = sum(1 for item in items if item["status"] == "Created")
+        skipped_count: int = sum(1 for item in items if item["status"] == "Skipped")
+        return {
+            "items": items,
+            "created_count": created_count,
+            "skipped_count": skipped_count,
+        }
+
+    def sync_app_from_git_source(
+        self,
+        root_dir_str: str,
+        target_type: str,
+        app_name: str,
+    ) -> fws_types_template_generator.FwsSyncWorkspaceSummary:
+        """
+        Summary:
+            git_structure.txt と git_source/ を検証し、対象アプリへ同期・展開します。
+        Description:
+            対象パスを検証・解決した上で、本アプリの一時ディレクトリ（FWS_APP_PATHS.dir_app_tmp）を
+            バックアップ先として FwsGitSourceBundleCore.sync_app_from_git_source() を実行します。
+        Args:
+            root_dir_str: str - ルートディレクトリパス文字列。
+            target_type: str - 対象種別（"apps_tkinter" / "apps_console" / "tools_tkinter" / "tools_console" / "fws_lib"）。
+            app_name: str - アプリ名。
+        Returns:
+            fws_types_template_generator.FwsSyncWorkspaceSummary - 同期結果サマリー。
+        Raises:
+            ValueError - 対象指定またはバンドル検証が不正な場合。
+            FileNotFoundError - 対象ディレクトリ・構造定義ファイル・バンドルが存在しない場合。
+            RuntimeError - 同期処理中に失敗しロールバックを実施した、またはロールバックにも失敗した場合。
+        Example:
+            summary = fws_business_template_generator_obj.sync_app_from_git_source(
+                "C:/work/fws_python3_13",
+                "apps_tkinter",
+                "fws_sample",
+            )
+            # -> {'result': {...}}
+        """
+        target_dir: Path = self.resolve_target_dir(root_dir_str, target_type, app_name)
+        backup_root_dir: Path = fws_const_template_generator.FWS_APP_PATHS.dir_app_tmp
+        result: fws_git_source_bundle_core.FwsGitSourceSyncResult = (
+            self._fws_git_source_bundle_core_obj.sync_app_from_git_source(
+                target_dir=target_dir,
+                backup_root_dir=backup_root_dir,
+            )
+        )
+        return {
+            "result": result,
+        }
+
+    def load_session(self) -> dict[str, Any]:
+        """
+        Summary:
+            セッション JSON の main セクション辞書を読み込みます。
+        Description:
+            fws_json.load_json_section() を使用し、未存在・破損時は空辞書を返却します。
+        Args:
+            なし
+        Returns:
+            dict[str, Any] - 読み込んだ main セクション辞書。
+        Example:
+            session_data = fws_business_template_generator_obj.load_session()
+            # -> {'window_width': 1100, 'window_height': 720}
+        """
+        return fws_json.load_json_section(
+            fws_const_template_generator.FWS_APP_PATHS.path_app_session_file,
+            fws_const_template_generator.SESSION_SECTION_MAIN,
+        )
+
+    def save_session(self, session_data: dict[str, Any]) -> None:
+        """
+        Summary:
+            セッション JSON の main セクション辞書をアトミックに保存します。
+        Description:
+            fws_json.save_json_section() を使用して他セクションを保持したまま保存します。
+        Args:
+            session_data: dict[str, Any] - main セクションへ保存する辞書データ。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_business_template_generator_obj.save_session({"window_width": 1100})
+            # -> None
+        """
+        fws_json.save_json_section(
+            fws_const_template_generator.FWS_APP_PATHS.path_app_session_file,
+            fws_const_template_generator.SESSION_SECTION_MAIN,
+            session_data,
+        )
+    #endregion
+#endregion
+<<<FWS_FILE_END path="businesses/business/fws_business_template_generator.py" >>>
+<<<FWS_FILE_BEGIN path="constant/fws_const_template_generator.py" sha256="e3577dd4fa4da83af798f39ee3b0577d92696d742dc059f53651f2c09fbb113f" eof_nl="1" >>>
+"""
+Summary:
+    FWS テンプレートジェネレータ共通の定数および初期化モジュール。
+Description:
+    アプリケーションバージョン、ツールID、アプリ英語名称、対象種別定数、
+    session.json 識別定数、共通マスタ識別定数、メッセージID定数、
+    共通マスタDB初期化・再読込、ロガー生成、Tkinter グローバル例外ハンドラ登録、
+    およびメッセージ解決窓口を一元管理します。
+Attachment:
+    なし
+Version:
+    1.1.0.0
+"""
+
+#region imports
+from pathlib import Path
+from typing import Any
+
+from fws_lib.constant import fws_const_lib
+from fws_lib.general import fws_app_paths
+from fws_lib.general import fws_common_master
+from fws_lib.general import fws_log
+from fws_lib.gui.utils import fws_gui_util_exception_handler
+#endregion
+
+
+#region constants
+APP_VERSION: str = "1.1.0.0"
+"""str - アプリケーションバージョン"""
+
+EXCLUDED_TREE_DIRNAMES: frozenset[str] = frozenset(
+    {"__pycache__", ".git", ".agent_tmp", ".venv", "venv"}
+)
+"""frozenset[str] - ディレクトリツリー走査から除外するディレクトリ名集合"""
+
+APP_TOOL_ID: str = "T0007"
+"""str - 共通マスタDB上のアプリケーションツールID"""
+
+APP_NAME_ENGLISH: str = "fws_template_generator"
+"""str - アプリケーション英語名称"""
+
+WINDOW_TITLE: str = "FWS テンプレートジェネレータ"
+"""str - メインウィンドウおよびダイアログのタイトル文字列"""
+
+TARGET_TYPE_APPS_TKINTER: str = "apps_tkinter"
+"""str - 対象種別識別子（業務Tkinterアプリ）"""
+
+TARGET_TYPE_APPS_CONSOLE: str = "apps_console"
+"""str - 対象種別識別子（業務Consoleアプリ）"""
+
+TARGET_TYPE_TOOLS_TKINTER: str = "tools_tkinter"
+"""str - 対象種別識別子（運用・開発支援Tkinterツール）"""
+
+TARGET_TYPE_TOOLS_CONSOLE: str = "tools_console"
+"""str - 対象種別識別子（運用・開発支援Consoleツール）"""
+
+TARGET_TYPE_LIB: str = "fws_lib"
+"""str - 対象種別識別子（共通ライブラリ）"""
+
+SESSION_SECTION_MAIN: str = "main"
+"""str - セッションJSON上のメイン画面セクション名"""
+
+SESSION_KEY_WINDOW_WIDTH: str = "window_width"
+"""str - セッションJSON上のウィンドウ幅キー"""
+
+SESSION_KEY_WINDOW_HEIGHT: str = "window_height"
+"""str - セッションJSON上のウィンドウ高さキー"""
+
+SESSION_KEY_TOPMOST: str = "topmost"
+"""str - セッションJSON上の最前面固定フラグキー"""
+
+SESSION_KEY_ALPHA: str = "alpha"
+"""str - セッションJSON上の透過度キー"""
+
+SESSION_KEY_DARK_MODE: str = "dark_mode"
+"""str - セッションJSON上のダークモードフラグキー"""
+
+SESSION_KEY_FONT_SIZE: str = "font_size"
+"""str - セッションJSON上のフォントサイズキー"""
+
+SESSION_KEY_ROOT_DIR: str = "root_dir"
+"""str - セッションJSON上のルートディレクトリキー"""
+
+SESSION_KEY_MAIN_SASH_POSITIONS: str = "main_sash_positions"
+"""str - セッションJSON上のメイン左右分割サッシュ位置キー"""
+
+SESSION_KEY_RIGHT_SASH_POSITIONS: str = "right_sash_positions"
+"""str - セッションJSON上の右ペイン上下分割サッシュ位置キー"""
+
+CODE_GROUP_APP_FONT: str = "APP_FONT"
+"""str - アプリ共通フォント設定の固定値グループID"""
+
+CODE_ID_FONT_NAME: str = "FONT_NAME"
+"""str - 標準フォント名の固定値ID"""
+
+CODE_ID_FONT_SIZE: str = "FONT_SIZE"
+"""str - 標準フォントサイズの固定値ID"""
+
+CODE_GROUP_WINDOW_SETTINGS: str = "GC0001"
+"""str - ウィンドウ設定の固定値グループID"""
+
+CODE_ID_DEFAULT_WINDOW_WIDTH: str = "C0001"
+"""str - メインウィンドウ初期幅の固定値ID"""
+
+CODE_ID_DEFAULT_WINDOW_HEIGHT: str = "C0002"
+"""str - メインウィンドウ初期高さの固定値ID"""
+
+CODE_ID_MIN_WINDOW_WIDTH: str = "C0003"
+"""str - メインウィンドウ最小幅の固定値ID"""
+
+CODE_ID_MIN_WINDOW_HEIGHT: str = "C0004"
+"""str - メインウィンドウ最小高さの固定値ID"""
+
+CODE_ID_DEFAULT_MAIN_SASH_RATIO: str = "C0005"
+"""str - 左右分割初期比率の固定値ID"""
+
+CODE_ID_DEFAULT_RIGHT_SASH_RATIO: str = "C0006"
+"""str - 右ペイン上下分割初期比率の固定値ID"""
+
+MSG_INFO_READY: str = "I001"
+"""str - ステータスバー初期待機表示メッセージID"""
+
+MSG_INFO_REFRESHED: str = "I101"
+"""str - リフレッシュ完了通知メッセージID"""
+
+MSG_INFO_INIT_COMPLETED: str = "I102"
+"""str - 初期ディレクトリ作成完了通知メッセージID"""
+
+MSG_INFO_SYNC_COMPLETED: str = "I103"
+"""str - 同期・展開完了通知メッセージID"""
+
+MSG_INFO_LOG_CLEARED: str = "I104"
+"""str - 実行ログクリア通知メッセージID"""
+
+MSG_WARN_ROOT_DIR_INVALID: str = "W101"
+"""str - ルートディレクトリ不正警告メッセージID"""
+
+MSG_WARN_APP_NAME_INVALID: str = "W102"
+"""str - 対象設定バリデーション警告メッセージID"""
+
+MSG_WARN_SYNC_PREREQUISITE: str = "W103"
+"""str - 同期前提未充足警告メッセージID"""
+
+MSG_WARN_OPEN_FAILED: str = "W104"
+"""str - OS起動・エクスプローラ起動失敗警告メッセージID"""
+
+MSG_WARN_SYNC_CANCELED: str = "W105"
+"""str - 同期確認キャンセル通知メッセージID"""
+
+MSG_ERR_INIT_FAILED: str = "E101"
+"""str - 初期ディレクトリ作成エラーメッセージID"""
+
+MSG_ERR_SYNC_FAILED: str = "E102"
+"""str - 同期・展開エラーメッセージID"""
+
+MSG_ERR_REFRESH_FAILED: str = "E103"
+"""str - リフレッシュエラーメッセージID"""
+
+MSG_CONFIRM_SYNC: str = "Q101"
+"""str - 同期・展開実行前確認メッセージID"""
+
+FWS_APP_PATHS: fws_app_paths.FwsAppPaths
+"""fws_app_paths.FwsAppPaths - アプリケーションパス集約オブジェクト（実行時設定）"""
+
+APP_LOGGER: fws_log.FwsLogger
+"""fws_log.FwsLogger - アプリケーションロガー（実行時設定）"""
+
+APP_FONT_NAME: str
+"""str - 標準フォント名（共通マスタから読込）"""
+
+APP_FONT_SIZE: int
+"""int - 標準フォントサイズ（共通マスタから読込）"""
+
+DEFAULT_WINDOW_WIDTH: int
+"""int - メインウィンドウ初期幅（ピクセル・共通マスタから読込）"""
+
+DEFAULT_WINDOW_HEIGHT: int
+"""int - メインウィンドウ初期高さ（ピクセル・共通マスタから読込）"""
+
+MIN_WINDOW_WIDTH: int
+"""int - メインウィンドウ最小幅（ピクセル・共通マスタから読込）"""
+
+MIN_WINDOW_HEIGHT: int
+"""int - メインウィンドウ最小高さ（ピクセル・共通マスタから読込）"""
+
+DEFAULT_MAIN_SASH_RATIO: float
+"""float - 左右分割ペイン初期サッシュ比率（0.0〜1.0・共通マスタから読込）"""
+
+DEFAULT_RIGHT_SASH_RATIO: float
+"""float - 右ペイン上下分割ペイン初期サッシュ比率（0.0〜1.0・共通マスタから読込）"""
+#endregion
+
+
+#region Public Functions
+def initialize_application(project_dir: Path, app_dir: Path) -> None:
+    """
+    Summary:
+        アプリケーション実行時定数および共通マスタDBを初期化します。
+    Description:
+        パス一式を解決して共通マスタDBのスキーマ作成・初期データ投入・キャッシュ読込を実行し、
+        共通マスタから実行時設定を読み込みます。続けてアプリケーションロガーを生成し、
+        Tkinter グローバル例外ハンドラを登録します。
+    Args:
+        project_dir: Path - モノレポの Python プロジェクトルートディレクトリ。
+        app_dir: Path - アプリケーションルートディレクトリのパス。
+    Returns:
+        None - 戻り値なし。
+    Example:
+        initialize_application(
+            Path("fws_python3_13"),
+            Path("fws_python3_13/fws_tools/tkinter/fws_template_generator"),
+        )
+        print(APP_VERSION)
+        # -> 1.1.0.0
+    """
+    global FWS_APP_PATHS, APP_LOGGER
+    FWS_APP_PATHS = fws_app_paths.create_app_paths(project_dir, app_dir, APP_NAME_ENGLISH)
+    fws_common_master.setup_and_initialize(
+        FWS_APP_PATHS.path_master_common_db,
+        FWS_APP_PATHS.dir_app_data / fws_const_lib.FILE_NAME_INIT_DB_SQL,
+        APP_TOOL_ID,
+    )
+    reload_master_values()
+    APP_LOGGER = fws_log.FwsLogger(APP_NAME_ENGLISH, FWS_APP_PATHS.path_app_log_file)
+    fws_gui_util_exception_handler.setup_tkinter_exception_handler(
+        APP_LOGGER,
+        error_dialog_title=WINDOW_TITLE,
+    )
+
+
+def reload_master_values() -> None:
+    """
+    Summary:
+        共通マスタキャッシュから実行時設定値8項目を再読み込みして反映します。
+    Description:
+        フォント設定およびウィンドウ・分割ペイン設定を fws_common_master.get_code_value() から取得し、
+        モジュール変数へ反映します。未登録キーがある場合は KeyError をそのまま送出します。
+    Args:
+        なし
+    Returns:
+        None - 戻り値なし。
+    Raises:
+        KeyError - 共通マスタに必須のコードグループまたはコードIDが未登録の場合。
+    Example:
+        reload_master_values()
+        print(APP_FONT_SIZE)
+        # -> 9
+    """
+    global APP_FONT_NAME, APP_FONT_SIZE
+    global DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT
+    global MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT
+    global DEFAULT_MAIN_SASH_RATIO, DEFAULT_RIGHT_SASH_RATIO
+    APP_FONT_NAME = fws_common_master.get_code_value(
+        CODE_GROUP_APP_FONT,
+        CODE_ID_FONT_NAME,
+    )
+    APP_FONT_SIZE = fws_common_master.get_code_value(
+        CODE_GROUP_APP_FONT,
+        CODE_ID_FONT_SIZE,
+    )
+    DEFAULT_WINDOW_WIDTH = fws_common_master.get_code_value(
+        CODE_GROUP_WINDOW_SETTINGS,
+        CODE_ID_DEFAULT_WINDOW_WIDTH,
+    )
+    DEFAULT_WINDOW_HEIGHT = fws_common_master.get_code_value(
+        CODE_GROUP_WINDOW_SETTINGS,
+        CODE_ID_DEFAULT_WINDOW_HEIGHT,
+    )
+    MIN_WINDOW_WIDTH = fws_common_master.get_code_value(
+        CODE_GROUP_WINDOW_SETTINGS,
+        CODE_ID_MIN_WINDOW_WIDTH,
+    )
+    MIN_WINDOW_HEIGHT = fws_common_master.get_code_value(
+        CODE_GROUP_WINDOW_SETTINGS,
+        CODE_ID_MIN_WINDOW_HEIGHT,
+    )
+    DEFAULT_MAIN_SASH_RATIO = fws_common_master.get_code_value(
+        CODE_GROUP_WINDOW_SETTINGS,
+        CODE_ID_DEFAULT_MAIN_SASH_RATIO,
+    )
+    DEFAULT_RIGHT_SASH_RATIO = fws_common_master.get_code_value(
+        CODE_GROUP_WINDOW_SETTINGS,
+        CODE_ID_DEFAULT_RIGHT_SASH_RATIO,
+    )
+
+
+def get_message(
+    message_id: str,
+    params: list[Any] | tuple[Any, ...] | None = None,
+) -> str:
+    """
+    Summary:
+        共通マスタDBからメッセージIDに対応する表示文字列を取得します。
+    Description:
+        fws_common_master.get_message() へ委譲してメッセージ解決およびプレースホルダー置換を行います。
+    Args:
+        message_id: str - 取得対象のメッセージID。
+        params: list[Any] | tuple[Any, ...] | None - プレースホルダー置換パラメータ列。既定値は None。
+    Returns:
+        str - 解決済みのメッセージ文字列。
+    Example:
+        msg = get_message(MSG_INFO_INIT_COMPLETED, [2, 1])
+        # -> '初期ディレクトリ作成が完了しました（作成: 2件 / スキップ: 1件）。'
+    """
+    return fws_common_master.get_message(message_id, params)
+#endregion
+<<<FWS_FILE_END path="constant/fws_const_template_generator.py" >>>
+<<<FWS_FILE_BEGIN path="constant/fws_types_template_generator.py" sha256="5dfdd7e3db633c443807430f3b591289ff75d5fb5d559ec87985712d01412e28" eof_nl="1" >>>
+"""
+Summary:
+    FWS テンプレートジェネレータで使用する TypedDict 型定義モジュール。
+Description:
+    ツリー選択判定結果、対象状態検査結果、初期ディレクトリ作成サマリー、
+    および同期・展開サマリーの辞書データ構造を定義します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+
+#region imports
+from pathlib import Path
+from typing import TypedDict
+
+from fws_tools.console.fws_apps_template_generator.core import fws_git_source_bundle_core
+#endregion
+
+
+#region classes
+class FwsTargetSelection(TypedDict):
+    """
+    Summary:
+        ツリー選択パスから判定した対象種別・アプリ名の結果型定義。
+    Description:
+        選択パスが対象配下に該当するかどうかと、判定された種別・アプリ名を保持します。
+    Example:
+        selection: FwsTargetSelection = {
+            "target_type": "tools_tkinter",
+            "app_name": "fws_template_generator",
+            "is_matched": True,
+        }
+        # -> {'target_type': 'tools_tkinter', 'app_name': 'fws_template_generator', 'is_matched': True}
+    """
+
+    target_type: str
+    app_name: str
+    is_matched: bool
+
+
+class FwsTargetInspection(TypedDict):
+    """
+    Summary:
+        対象アプリ（または fws_lib）の妥当性検証および存在状態検査の結果型定義。
+    Description:
+        ルートディレクトリ・種別・アプリ名の検証結果、解決先ディレクトリ、
+        git_structure.txt / git_source/ の存在有無、および同期実行可否を保持します。
+    Example:
+        inspection: FwsTargetInspection = {
+            "target_type": "apps_tkinter",
+            "app_name": "fws_sample",
+            "is_valid": True,
+            "validation_error": "",
+            "target_dir": Path("fws_apps/tkinter/fws_sample"),
+            "exists_target_dir": True,
+            "exists_git_structure": True,
+            "exists_git_source_dir": True,
+            "can_sync": True,
+        }
+        # -> {'target_type': 'apps_tkinter', ...}
+    """
+
+    target_type: str
+    app_name: str
+    is_valid: bool
+    validation_error: str
+    target_dir: Path | None
+    exists_target_dir: bool
+    exists_git_structure: bool
+    exists_git_source_dir: bool
+    can_sync: bool
+
+
+class FwsInitWorkspaceSummary(TypedDict):
+    """
+    Summary:
+        初期ディレクトリ作成処理の実行結果サマリー型定義。
+    Description:
+        個別作成結果リスト、作成件数およびスキップ件数を保持します。
+    Example:
+        summary: FwsInitWorkspaceSummary = {
+            "items": [],
+            "created_count": 4,
+            "skipped_count": 0,
+        }
+        # -> {'items': [], 'created_count': 4, 'skipped_count': 0}
+    """
+
+    items: list[fws_git_source_bundle_core.FwsWorkspaceInitItem]
+    created_count: int
+    skipped_count: int
+
+
+class FwsSyncWorkspaceSummary(TypedDict):
+    """
+    Summary:
+        git_source 同期・展開処理の実行結果サマリー型定義。
+    Description:
+        コア処理が返却した同期件数サマリーを保持します。
+    Example:
+        summary: FwsSyncWorkspaceSummary = {
+            "result": {
+                "deleted_files": 0,
+                "deleted_dirs": 0,
+                "created": 1,
+                "updated": 0,
+                "skipped": 2,
+            },
+        }
+        # -> {'result': {'deleted_files': 0, ...}}
+    """
+
+    result: fws_git_source_bundle_core.FwsGitSourceSyncResult
+#endregion
+<<<FWS_FILE_END path="constant/fws_types_template_generator.py" >>>
+<<<FWS_FILE_BEGIN path="data/init_db.sql" sha256="2257488d9fb68e1b05e13a20fa1fbd95d077ac860e5545c74dce4f01cdae4044" eof_nl="1" >>>
+-- fws_template_generator DB初期化SQL（fws_master_common ATTACH 実行用）
+-- 既存のユーザー変更値を保持するため INSERT OR IGNORE を使用する
+INSERT OR IGNORE INTO fws_master_common.master_tools (
+    tool_id,
+    start_date,
+    end_date,
+    tool_code,
+    tool_name,
+    description
+) VALUES
+(
+    'T0000',
+    '2026-01-01',
+    '9999-12-31',
+    'fws_common',
+    '全アプリ共通',
+    '全アプリケーション共通マスタ'
+),
+(
+    'T0007',
+    '2026-01-01',
+    '9999-12-31',
+    'fws_template_generator',
+    'FWS テンプレートジェネレータ',
+    'FWSアプリ初期ディレクトリ作成および git_source 同期・展開ツール'
+);
+
+INSERT OR IGNORE INTO fws_master_common.master_code_value (
+    tool_id,
+    code_group_id,
+    code_id,
+    start_date,
+    end_date,
+    display_order,
+    value_type,
+    value_text,
+    value_display_text,
+    description
+) VALUES
+(
+    'T0000',
+    'APP_FONT',
+    'FONT_NAME',
+    '2026-01-01',
+    '9999-12-31',
+    1,
+    'str',
+    'Meiryo UI',
+    '標準フォント名',
+    '共通UI標準フォント名'
+),
+(
+    'T0000',
+    'APP_FONT',
+    'FONT_SIZE',
+    '2026-01-01',
+    '9999-12-31',
+    2,
+    'int',
+    '9',
+    '標準フォントサイズ',
+    '共通UI標準フォントサイズ'
+),
+(
+    'T0007',
+    'GC0001',
+    'C0001',
+    '2026-01-01',
+    '9999-12-31',
+    1,
+    'int',
+    '1100',
+    'メインウィンドウ初期幅',
+    'メインウィンドウの初期幅（px）'
+),
+(
+    'T0007',
+    'GC0001',
+    'C0002',
+    '2026-01-01',
+    '9999-12-31',
+    2,
+    'int',
+    '720',
+    'メインウィンドウ初期高さ',
+    'メインウィンドウの初期高さ（px）'
+),
+(
+    'T0007',
+    'GC0001',
+    'C0003',
+    '2026-01-01',
+    '9999-12-31',
+    3,
+    'int',
+    '780',
+    'メインウィンドウ最小幅',
+    'メインウィンドウの最小幅（px）'
+),
+(
+    'T0007',
+    'GC0001',
+    'C0004',
+    '2026-01-01',
+    '9999-12-31',
+    4,
+    'int',
+    '500',
+    'メインウィンドウ最小高さ',
+    'メインウィンドウの最小高さ（px）'
+),
+(
+    'T0007',
+    'GC0001',
+    'C0005',
+    '2026-01-01',
+    '9999-12-31',
+    5,
+    'float',
+    '0.40',
+    '左右分割初期比率',
+    'メイン画面左右分割ペインの初期サッシュ位置比率（0.0〜1.0）'
+),
+(
+    'T0007',
+    'GC0001',
+    'C0006',
+    '2026-01-01',
+    '9999-12-31',
+    6,
+    'float',
+    '0.52',
+    '右ペイン上下分割初期比率',
+    '右ペイン上下分割ペインの初期サッシュ位置比率（0.0〜1.0）'
+);
+
+INSERT OR IGNORE INTO fws_master_common.master_messages (
+    tool_id,
+    message_id,
+    start_date,
+    end_date,
+    message_text,
+    description
+) VALUES
+(
+    'T0000',
+    'I001',
+    '2026-01-01',
+    '9999-12-31',
+    '待機中',
+    'ステータスバー初期待機表示'
+),
+(
+    'T0007',
+    'I101',
+    '2026-01-01',
+    '9999-12-31',
+    'マスタ・画面を再読み込みしました。',
+    'リフレッシュ完了通知'
+),
+(
+    'T0007',
+    'I102',
+    '2026-01-01',
+    '9999-12-31',
+    '初期ディレクトリ作成が完了しました（作成: {0}件 / スキップ: {1}件）。',
+    '初期ディレクトリ作成完了通知'
+),
+(
+    'T0007',
+    'I103',
+    '2026-01-01',
+    '9999-12-31',
+    '同期・展開が完了しました（削除ファイル: {0} / 削除フォルダ: {1} / 作成: {2} / 更新: {3} / スキップ: {4}）。',
+    '同期・展開完了通知'
+),
+(
+    'T0007',
+    'I104',
+    '2026-01-01',
+    '9999-12-31',
+    '実行ログをクリアしました。',
+    '実行ログクリア通知'
+),
+(
+    'T0007',
+    'W101',
+    '2026-01-01',
+    '9999-12-31',
+    '有効なルートディレクトリを指定してください: {0}',
+    'ルートディレクトリ不正警告'
+),
+(
+    'T0007',
+    'W102',
+    '2026-01-01',
+    '9999-12-31',
+    '入力値エラー: {0}',
+    '対象設定バリデーション警告'
+),
+(
+    'T0007',
+    'W103',
+    '2026-01-01',
+    '9999-12-31',
+    '同期・展開に必要な対象フォルダ・git_structure.txt・git_source/ が揃っていません。',
+    '同期前提未充足警告'
+),
+(
+    'T0007',
+    'W104',
+    '2026-01-01',
+    '9999-12-31',
+    'パスを開けませんでした: {0}',
+    'OS起動・エクスプローラ起動失敗警告'
+),
+(
+    'T0007',
+    'W105',
+    '2026-01-01',
+    '9999-12-31',
+    '同期・展開をキャンセルしました。',
+    '同期確認キャンセル通知'
+),
+(
+    'T0007',
+    'E101',
+    '2026-01-01',
+    '9999-12-31',
+    '初期ディレクトリ作成に失敗しました: {0}',
+    '初期ディレクトリ作成エラー'
+),
+(
+    'T0007',
+    'E102',
+    '2026-01-01',
+    '9999-12-31',
+    '同期・展開に失敗しました: {0}',
+    '同期・展開エラー'
+),
+(
+    'T0007',
+    'E103',
+    '2026-01-01',
+    '9999-12-31',
+    'リフレッシュに失敗しました: {0}',
+    'リフレッシュエラー'
+),
+(
+    'T0007',
+    'Q101',
+    '2026-01-01',
+    '9999-12-31',
+    '以下の対象に対して git_source 同期・展開を実行しますか？\n\n対象パス: {0}\nバックアップ先: {1}\n\n管理外のUTF-8テキストファイルおよび空フォルダは削除されます。',
+    '同期・展開実行前確認'
+);
+<<<FWS_FILE_END path="data/init_db.sql" >>>
+<<<FWS_FILE_BEGIN path="fws_template_generator.pyw" sha256="c5df5c02c0103479c84d253b504158e44099834898ce690b540c6d8b7ecc6208" eof_nl="1" >>>
+"""
+Summary:
+    FWS テンプレートジェネレータ GUI アプリケーションのエントリーポイントモジュール。
+Description:
+    プロジェクトルートのインポートパス解決、アプリケーション定数および共通マスタDBの初期化、
+    および Event クラスの起動・最上位例外通知を行います。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+
+#region imports
+from pathlib import Path
+import sys
+from tkinter import messagebox
+import traceback
+
+_APP_DIR: Path = Path(__file__).resolve().parent
+"""Path - アプリケーションルートディレクトリ"""
+_PROJECT_ROOT_DIR: Path = _APP_DIR.parents[2]
+"""Path - モノレポの Python プロジェクトルートディレクトリ"""
+if str(_PROJECT_ROOT_DIR) not in sys.path:
+    sys.path.append(str(_PROJECT_ROOT_DIR))
+
+from fws_tools.tkinter.fws_template_generator.constant import fws_const_template_generator
+from fws_tools.tkinter.fws_template_generator.views.event import fws_event_template_generator
+#endregion
+
+
+#region Public Functions
+def main() -> None:
+    """
+    Summary:
+        アプリケーションを初期化してメイン画面を起動します。
+    Description:
+        アプリ定数および共通マスタDBを初期化した上で Event クラスを生成し、メインループを開始します。
+        起動中または実行中に未捕捉例外が発生した場合はエラーダイアログで通知します。
+    Args:
+        なし
+    Returns:
+        None - 戻り値なし。
+    Example:
+        main()
+        # -> メインウィンドウが表示されイベントループが開始される
+    """
+    try:
+        fws_const_template_generator.initialize_application(_PROJECT_ROOT_DIR, _APP_DIR)
+        fws_event_template_generator_obj: fws_event_template_generator.FwsEventTemplateGenerator = (
+            fws_event_template_generator.FwsEventTemplateGenerator()
+        )
+        fws_event_template_generator_obj.start()
+    except Exception as err:
+        messagebox.showerror(
+            "起動エラー",
+            f"{type(err).__name__}: {err}\n\n{traceback.format_exc()}",
+        )
+#endregion
+
+
+if __name__ == "__main__":
+    main()
+<<<FWS_FILE_END path="fws_template_generator.pyw" >>>
+<<<FWS_FILE_BEGIN path="views/event/fws_event_template_generator.py" sha256="7c19aaf357f8641f74025fc96de15057140f4ed04ca5069f39cac7b069fbda45" eof_nl="1" >>>
+"""
+Summary:
+    FWS テンプレートジェネレータ メイン画面のイベント制御モジュール。
+Description:
+    ビジネスロジックおよびメイン画面ビューを統括し、セッション復元・保存、
+    マスタ・画面リフレッシュ、ルートディレクトリ変更、ツリー選択連動、
+    初期ディレクトリ作成、同期・展開、およびログクリアの全14イベントを制御します。
+ScreenName:
+    FWS テンプレートジェネレータ メイン画面
+Attachment:
+    なし
+Version:
+    1.1.0.0
+"""
+
+#region imports
+from pathlib import Path
+from typing import Any
+
+from fws_lib.general import fws_common_master
+from fws_lib.general import fws_process
+from fws_lib.gui.utils import fws_gui_util_dialog
+from fws_lib.gui.widgets import fws_gui_wgt_directory_explorer
+from fws_lib.gui.widgets import fws_gui_wgt_directory_viewer
+from fws_lib.gui.widgets import fws_gui_wgt_status_bar
+from fws_lib.gui.widgets import fws_gui_wgt_window
+
+from fws_tools.tkinter.fws_template_generator.businesses.business import (
+    fws_business_template_generator,
+)
+from fws_tools.tkinter.fws_template_generator.constant import fws_const_template_generator
+from fws_tools.tkinter.fws_template_generator.constant import fws_types_template_generator
+from fws_tools.tkinter.fws_template_generator.views.view import fws_view_template_generator
+from fws_tools.tkinter.fws_template_generator.views.view.component import (
+    fws_view_component_template_generator_log_pane,
+)
+from fws_tools.tkinter.fws_template_generator.views.view.component import (
+    fws_view_component_template_generator_target_pane,
+)
+#endregion
+
+
+#region classes
+class FwsEventTemplateGenerator:
+    """
+    Summary:
+        FWS テンプレートジェネレータ メイン画面のイベントハンドラクラス。
+    Description:
+        Business 層と View 層を内部で生成・保持し、@on_event デコレータで全ユーザー操作を
+        受信して業務処理および UI 更新を実行します。
+    Example:
+        fws_event_template_generator_obj = FwsEventTemplateGenerator()
+        # -> <FwsEventTemplateGenerator object>
+    """
+
+    #region Constructor
+    def __init__(self) -> None:
+        """
+        Summary:
+            業務ロジックおよびメイン画面ビューを生成し、イベントハンドラを登録します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_event_template_generator_obj = FwsEventTemplateGenerator()
+            # -> <FwsEventTemplateGenerator object>
+        """
+        self._fws_business_template_generator_obj: (
+            fws_business_template_generator.FwsBusinessTemplateGenerator
+        ) = fws_business_template_generator.FwsBusinessTemplateGenerator()
+        """fws_business_template_generator.FwsBusinessTemplateGenerator - 業務ロジックインスタンス"""
+        self._fws_view_template_generator_obj: (
+            fws_view_template_generator.FwsViewTemplateGenerator
+        ) = fws_view_template_generator.FwsViewTemplateGenerator()
+        """fws_view_template_generator.FwsViewTemplateGenerator - メイン画面ビューインスタンス"""
+        self._session_data: dict[str, Any] = {}
+        """dict[str, Any] - セッション JSON の main セクション保持辞書"""
+
+        self._fws_view_template_generator_obj.set_event_handler(self)
+    #endregion
+
+    #region Public Methods
+    def start(self) -> None:
+        """
+        Summary:
+            セッションを復元し、対象状態を初期検査した上でイベントループを開始します。
+        Description:
+            セッション JSON から画面状態とルートディレクトリを復元し、
+            対象設定の初期検査を反映した後にメインループを開始します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_event_template_generator_obj.start()
+            # -> セッション復元および初期検査後にメインウィンドウが表示される
+        """
+        self._load_session()
+        self._inspect_and_update_target()
+        self._fws_view_template_generator_obj.mainloop()
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_template_generator.FwsViewTemplateGenerator.EVENT_WIN_MAIN_CLOSE
+    )
+    def win_main_close(self) -> None:
+        """
+        Summary:
+            セッション保存およびロガー解放を行った上でメイン画面を破棄して終了します。
+        Description:
+            通常ウィンドウサイズ・制御バー状態・ルートディレクトリ・正数のサッシュ位置を保存し、
+            保存失敗時はエラーログ出力とエラーダイアログ通知を完了させてから、
+            ロガー解放および destroy() を確実に実行します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            メインウィンドウの閉じるボタン押下 - 現在状態が保存され、ロガー解放後に画面が破棄されアプリが終了する。
+        """
+        try:
+            self._save_session()
+        except Exception as err:
+            error_message: str = f"セッション保存に失敗しました: {err}"
+            fws_const_template_generator.APP_LOGGER.output_error(error_message)
+            fws_gui_util_dialog.show_error(
+                fws_const_template_generator.WINDOW_TITLE,
+                error_message,
+                parent=self._fws_view_template_generator_obj,
+            )
+        finally:
+            try:
+                fws_const_template_generator.APP_LOGGER.close()
+            finally:
+                self._fws_view_template_generator_obj.destroy()
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_template_generator.FwsViewTemplateGenerator.EVENT_WIN_MAIN_REFRESH_KEY_PRESS
+    )
+    def win_main_refresh_key_press(self) -> None:
+        """
+        Summary:
+            Ctrl+Alt+F5 キー押下時に共通マスタ・テーマ・ツリー・対象状態を再読み込みします。
+        Description:
+            共通の最新化ヘルパー（_refresh_all）を実行します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            Ctrl+Alt+F5 キー押下 - 共通マスタ・フォント・テーマ・ディレクトリツリー・対象状態が再読み込みされる。
+        """
+        self._refresh_all()
+
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_directory_explorer.FwsDirectoryExplorer.EVENT_ENT_DIRECTORY_EXPLORER_ROOT_CHANGE
+    )
+    def ent_directory_explorer_root_change(
+        self,
+        root_dir: str,
+        is_valid: bool,
+    ) -> None:
+        """
+        Summary:
+            ルートディレクトリ変更確定時に無効パスの警告通知と対象状態再検査を行います。
+        Description:
+            FwsDirectoryExplorer 側でツリー更新（無効時は一覧空化）を完了した後に呼び出され、
+            無効なパスの場合のみ警告通知を行い、常に対象検査状態を最新化します。
+        Args:
+            root_dir: str - 確定または選択されたルートディレクトリパス文字列。
+            is_valid: bool - 実在するディレクトリの場合は True、不存在または空文字の場合は False。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ルートディレクトリ入力確定（Enter / フォーカスアウト）または参照選択 - 無効パスなら警告通知され、常に対象検査状態が更新される。
+        """
+        if not is_valid:
+            self._notify_warning(
+                fws_const_template_generator.MSG_WARN_ROOT_DIR_INVALID,
+                [root_dir],
+            )
+        self._inspect_and_update_target()
+
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_directory_viewer.FwsDirectoryViewer.EVENT_TRV_DIRECTORY_VIEWER_SELECT
+    )
+    def trv_directory_viewer_select(self, selected_path: str) -> None:
+        """
+        Summary:
+            ディレクトリツリー選択パスから対象種別・アプリ名を自動判定して反映します。
+        Description:
+            選択パスが fws_lib または {fws_apps,fws_tools}/{tkinter,console}/<app> 配下の場合のみ
+            対象設定欄を上書きし、対象状態を検査します。
+        Args:
+            selected_path: str - ツリーで選択されたファイルまたはディレクトリパス。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ツリーノード選択 - 対象配下のノード選択時に対象種別・アプリ名・状態欄が自動更新される。
+        """
+        fws_directory_explorer_obj: fws_gui_wgt_directory_explorer.FwsDirectoryExplorer = (
+            self._fws_view_template_generator_obj.fws_directory_explorer_obj
+        )
+        root_dir: str = (
+            fws_directory_explorer_obj.fws_directory_viewer_obj.get_root_dir()
+        )
+        selection: fws_types_template_generator.FwsTargetSelection = (
+            self._fws_business_template_generator_obj.detect_target_from_path(
+                root_dir,
+                selected_path,
+            )
+        )
+        if not selection["is_matched"]:
+            return
+        self._fws_view_template_generator_obj.fws_view_component_template_generator_target_pane_obj.set_target_inputs(
+            selection["target_type"],
+            selection["app_name"],
+        )
+        self._inspect_and_update_target()
+
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_directory_viewer.FwsDirectoryViewer.EVENT_TRV_DIRECTORY_VIEWER_FILE_DOUBLE_CLICK
+    )
+    def trv_directory_viewer_file_double_click(self, file_path: str) -> None:
+        """
+        Summary:
+            ツリー上のファイルダブルクリック時に OS 標準アプリケーションで開きます。
+        Description:
+            起動失敗時は警告ログ・ステータスバー警告で通知します。
+        Args:
+            file_path: str - ダブルクリックされたファイルパス。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ファイルノードをダブルクリック - 対象ファイルが OS 既定アプリケーションで開く。
+        """
+        try:
+            fws_process.open_by_os(file_path)
+        except Exception as err:
+            self._notify_warning(
+                fws_const_template_generator.MSG_WARN_OPEN_FAILED,
+                [f"{file_path} ({err})"],
+            )
+
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_directory_viewer.FwsDirectoryViewer.EVENT_MNU_DIRECTORY_VIEWER_OPEN_EXPLORER_CLICK
+    )
+    def mnu_directory_viewer_open_explorer_click(self, target_path: str) -> None:
+        """
+        Summary:
+            右クリックメニュー選択時に Windows エクスプローラで対象パスを開きます。
+        Description:
+            起動失敗時は警告ログ・ステータスバー警告で通知します。
+        Args:
+            target_path: str - 右クリックで選択されたファイルまたはディレクトリパス。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            右クリックメニュー「エクスプローラで開く」クリック - 対象パスがエクスプローラで表示される。
+        """
+        try:
+            fws_process.open_in_explorer(target_path)
+        except Exception as err:
+            self._notify_warning(
+                fws_const_template_generator.MSG_WARN_OPEN_FAILED,
+                [f"{target_path} ({err})"],
+            )
+
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_directory_viewer.FwsDirectoryViewer.EVENT_TRV_DIRECTORY_VIEWER_CREATE
+    )
+    def trv_directory_viewer_create(self, _created_path: str) -> None:
+        """
+        Summary:
+            ディレクトリツリー上でのファイル・フォルダ作成完了時に対象検査状態を同期します。
+        Description:
+            作成操作後に現在の対象設定を再検査し、右ペインの存在状態・ボタン活性状態を更新します。
+        Args:
+            _created_path: str - 作成されたファイルまたはフォルダのパス（最新状態は対象検査で取得）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ツリー上での新規ファイル・フォルダ作成確定 - 右ペインの対象検査状態が最新状態へ自動同期される。
+        """
+        self._inspect_and_update_target()
+
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_directory_viewer.FwsDirectoryViewer.EVENT_TRV_DIRECTORY_VIEWER_RENAME
+    )
+    def trv_directory_viewer_rename(self, _old_path: str, _new_path: str) -> None:
+        """
+        Summary:
+            ディレクトリツリー上での名前変更完了時に対象検査状態を同期します。
+        Description:
+            リネーム操作後に現在の対象設定を再検査し、右ペインの存在状態・ボタン活性状態を更新します。
+        Args:
+            _old_path: str - 変更前のファイルまたはフォルダのパス（最新状態は対象検査で取得）。
+            _new_path: str - 変更後のファイルまたはフォルダのパス（最新状態は対象検査で取得）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ツリー上でのファイル・フォルダ名変更確定 - 右ペインの対象検査状態が最新状態へ自動同期される。
+        """
+        self._inspect_and_update_target()
+
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_directory_viewer.FwsDirectoryViewer.EVENT_TRV_DIRECTORY_VIEWER_DELETE
+    )
+    def trv_directory_viewer_delete(self, _deleted_path: str) -> None:
+        """
+        Summary:
+            ディレクトリツリー上での削除完了時に対象検査状態を同期します。
+        Description:
+            削除操作後に現在の対象設定を再検査し、右ペインの存在状態・ボタン活性状態を更新します。
+        Args:
+            _deleted_path: str - 削除されたファイルまたはフォルダのパス（最新状態は対象検査で取得）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ツリー上でのファイル・フォルダ削除確定 - 右ペインの対象検査状態が最新状態へ自動同期される。
+        """
+        self._inspect_and_update_target()
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_template_generator_target_pane.FwsViewComponentTemplateGeneratorTargetPane.EVENT_RDO_TARGET_TYPE_SELECT
+    )
+    def rdo_target_type_select(self, _target_type: str) -> None:
+        """
+        Summary:
+            対象種別ラジオボタン変更時に対象状態を再検査して表示を更新します。
+        Description:
+            fws_lib 選択時のアプリ名欄非活性切替および状態・ボタン活性状態を更新します。
+        Args:
+            _target_type: str - 選択された対象種別識別子（最新状態はペインから取得）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            対象種別ラジオボタン選択 - アプリ名欄活性状態・存在状態・実行ボタン活性状態が更新される。
+        """
+        self._inspect_and_update_target()
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_template_generator_target_pane.FwsViewComponentTemplateGeneratorTargetPane.EVENT_ENT_APP_NAME_CHANGE
+    )
+    def ent_app_name_change(self, _app_name: str) -> None:
+        """
+        Summary:
+            アプリ名入力変更（デバウンス後）時に対象状態を再検査して表示を更新します。
+        Description:
+            バリデーションエラー文言、モードバッジ、存在状態、ボタン活性状態を即時更新します。
+        Args:
+            _app_name: str - 変更後のアプリ名文字列（最新状態はペインから取得）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            アプリ名入力欄へ文字入力 - デバウンス後に入力検証結果と対象状態表示が更新される。
+        """
+        self._inspect_and_update_target()
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_template_generator_target_pane.FwsViewComponentTemplateGeneratorTargetPane.EVENT_BTN_INIT_WORKSPACE_CLICK
+    )
+    def btn_init_workspace_click(self) -> None:
+        """
+        Summary:
+            対象アプリの初期ディレクトリおよび空バンドルファイルを非上書き作成します。
+        Description:
+            事前検査で有効な対象であることを確認した上で初期作成を実行し、
+            各作成結果・完了サマリーをログおよびステータスバーへ出力してツリーを更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            初期ディレクトリ作成ボタンクリック - 未存在の初期ディレクトリ・空ファイルが作成され、ログとツリーが更新される。
+        """
+        fws_directory_explorer_obj: fws_gui_wgt_directory_explorer.FwsDirectoryExplorer = (
+            self._fws_view_template_generator_obj.fws_directory_explorer_obj
+        )
+        fws_view_component_template_generator_target_pane_obj: (
+            fws_view_component_template_generator_target_pane.FwsViewComponentTemplateGeneratorTargetPane
+        ) = self._fws_view_template_generator_obj.fws_view_component_template_generator_target_pane_obj
+        root_dir: str = fws_directory_explorer_obj.get_root_dir()
+        target_type: str = fws_view_component_template_generator_target_pane_obj.get_target_type()
+        app_name: str = fws_view_component_template_generator_target_pane_obj.get_app_name()
+
+        inspection: fws_types_template_generator.FwsTargetInspection = (
+            self._fws_business_template_generator_obj.inspect_target(
+                root_dir,
+                target_type,
+                app_name,
+            )
+        )
+        fws_view_component_template_generator_target_pane_obj.set_inspection(inspection)
+        if not inspection["is_valid"]:
+            self._notify_warning(
+                fws_const_template_generator.MSG_WARN_APP_NAME_INVALID,
+                [inspection["validation_error"]],
+            )
+            return
+
+        try:
+            summary: fws_types_template_generator.FwsInitWorkspaceSummary = (
+                self._fws_business_template_generator_obj.init_app_workspace(
+                    root_dir,
+                    target_type,
+                    app_name,
+                )
+            )
+        except Exception as err:
+            self._notify_error(
+                fws_const_template_generator.MSG_ERR_INIT_FAILED,
+                [str(err)],
+            )
+            return
+
+        fws_view_component_template_generator_log_pane_obj: (
+            fws_view_component_template_generator_log_pane.FwsViewComponentTemplateGeneratorLogPane
+        ) = self._fws_view_template_generator_obj.fws_view_component_template_generator_log_pane_obj
+        for item in summary["items"]:
+            fws_view_component_template_generator_log_pane_obj.append_log(
+                f"[{item['status']}] {item['path']}",
+                level="INFO",
+            )
+
+        self._notify_info(
+            fws_const_template_generator.MSG_INFO_INIT_COMPLETED,
+            [summary["created_count"], summary["skipped_count"]],
+        )
+        fws_directory_explorer_obj.fws_directory_viewer_obj.refresh(
+            preserve_state=True
+        )
+        self._inspect_and_update_target()
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_template_generator_target_pane.FwsViewComponentTemplateGeneratorTargetPane.EVENT_BTN_SYNC_WORKSPACE_CLICK
+    )
+    def btn_sync_workspace_click(self) -> None:
+        """
+        Summary:
+            確認ダイアログ承認後に git_source 同期・展開を実行します。
+        Description:
+            前提条件（対象フォルダ・git_structure.txt・git_source/）充足を確認し、
+            対象パスとバックアップ先を提示した確認ダイアログで承認を得た場合のみ同期を実行します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            アプリファイル同期・展開ボタンクリック - 確認ダイアログで承認すると同期・展開が実行され、結果ログとツリーが更新される。
+        """
+        fws_directory_explorer_obj: fws_gui_wgt_directory_explorer.FwsDirectoryExplorer = (
+            self._fws_view_template_generator_obj.fws_directory_explorer_obj
+        )
+        fws_view_component_template_generator_target_pane_obj: (
+            fws_view_component_template_generator_target_pane.FwsViewComponentTemplateGeneratorTargetPane
+        ) = self._fws_view_template_generator_obj.fws_view_component_template_generator_target_pane_obj
+        root_dir: str = fws_directory_explorer_obj.get_root_dir()
+        target_type: str = fws_view_component_template_generator_target_pane_obj.get_target_type()
+        app_name: str = fws_view_component_template_generator_target_pane_obj.get_app_name()
+
+        inspection: fws_types_template_generator.FwsTargetInspection = (
+            self._fws_business_template_generator_obj.inspect_target(
+                root_dir,
+                target_type,
+                app_name,
+            )
+        )
+        fws_view_component_template_generator_target_pane_obj.set_inspection(inspection)
+        if not inspection["is_valid"]:
+            self._notify_warning(
+                fws_const_template_generator.MSG_WARN_APP_NAME_INVALID,
+                [inspection["validation_error"]],
+            )
+            return
+        if not inspection["can_sync"] or inspection["target_dir"] is None:
+            self._notify_warning(
+                fws_const_template_generator.MSG_WARN_SYNC_PREREQUISITE
+            )
+            return
+
+        confirm_message: str = fws_const_template_generator.get_message(
+            fws_const_template_generator.MSG_CONFIRM_SYNC,
+            [
+                str(inspection["target_dir"]),
+                str(fws_const_template_generator.FWS_APP_PATHS.dir_app_tmp),
+            ],
+        )
+        if not fws_gui_util_dialog.ask_yes_no(
+            fws_const_template_generator.WINDOW_TITLE,
+            confirm_message,
+            parent=self._fws_view_template_generator_obj,
+        ):
+            self._notify_warning(fws_const_template_generator.MSG_WARN_SYNC_CANCELED)
+            return
+
+        try:
+            summary: fws_types_template_generator.FwsSyncWorkspaceSummary = (
+                self._fws_business_template_generator_obj.sync_app_from_git_source(
+                    root_dir,
+                    target_type,
+                    app_name,
+                )
+            )
+        except Exception as err:
+            self._notify_error(
+                fws_const_template_generator.MSG_ERR_SYNC_FAILED,
+                [str(err)],
+            )
+            return
+
+        self._notify_info(
+            fws_const_template_generator.MSG_INFO_SYNC_COMPLETED,
+            [
+                summary["result"]["deleted_files"],
+                summary["result"]["deleted_dirs"],
+                summary["result"]["created"],
+                summary["result"]["updated"],
+                summary["result"]["skipped"],
+            ],
+        )
+        fws_directory_explorer_obj.fws_directory_viewer_obj.refresh(
+            preserve_state=True
+        )
+        self._inspect_and_update_target()
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_template_generator_log_pane.FwsViewComponentTemplateGeneratorLogPane.EVENT_BTN_CLEAR_LOG_CLICK
+    )
+    def btn_clear_log_click(self) -> None:
+        """
+        Summary:
+            実行ログ表示領域を全消去してステータスバーへ通知します。
+        Description:
+            ログペインのテキストを全消去し、クリア完了メッセージをステータスバーへ INFO 表示します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ログクリアボタンクリック - 実行ログが消去され、ステータスバーにクリア完了が表示される。
+        """
+        self._fws_view_template_generator_obj.fws_view_component_template_generator_log_pane_obj.clear_log()
+        message: str = fws_const_template_generator.get_message(
+            fws_const_template_generator.MSG_INFO_LOG_CLEARED
+        )
+        self._fws_view_template_generator_obj.fws_status_bar_obj.set_message(
+            message,
+            fws_gui_wgt_status_bar.FwsStatusLevelEnum.INFO,
+        )
+    #endregion
+
+    #region Private Methods
+    def _load_session(self) -> None:
+        """
+        Summary:
+            セッション JSON から画面サイズ・制御バー状態・分割比率・ルートディレクトリを復元します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._session_data = self._fws_business_template_generator_obj.load_session()
+        self._fws_view_template_generator_obj.set_window_size(
+            self._session_data.get(fws_const_template_generator.SESSION_KEY_WINDOW_WIDTH),
+            self._session_data.get(
+                fws_const_template_generator.SESSION_KEY_WINDOW_HEIGHT
+            ),
+        )
+        self._fws_view_template_generator_obj.fws_window_control_bar_obj.set_state(
+            dark_mode=self._session_data.get(
+                fws_const_template_generator.SESSION_KEY_DARK_MODE
+            ),
+            topmost=self._session_data.get(
+                fws_const_template_generator.SESSION_KEY_TOPMOST
+            ),
+            alpha=self._session_data.get(fws_const_template_generator.SESSION_KEY_ALPHA),
+            font_size=self._session_data.get(
+                fws_const_template_generator.SESSION_KEY_FONT_SIZE
+            ),
+        )
+        self._fws_view_template_generator_obj.fws_paned_window_main_obj.set_sash_positions(
+            self._session_data.get(
+                fws_const_template_generator.SESSION_KEY_MAIN_SASH_POSITIONS
+            )
+        )
+        self._fws_view_template_generator_obj.fws_paned_window_right_obj.set_sash_positions(
+            self._session_data.get(
+                fws_const_template_generator.SESSION_KEY_RIGHT_SASH_POSITIONS
+            )
+        )
+
+        saved_root: Any = self._session_data.get(
+            fws_const_template_generator.SESSION_KEY_ROOT_DIR
+        )
+        if (
+            isinstance(saved_root, str)
+            and saved_root
+            and Path(saved_root).is_dir()
+        ):
+            initial_root_dir: str = str(Path(saved_root).resolve())
+        else:
+            initial_root_dir = str(
+                fws_const_template_generator.FWS_APP_PATHS.dir_project
+            )
+        self._fws_view_template_generator_obj.fws_directory_explorer_obj.set_root_dir(
+            initial_root_dir
+        )
+
+    def _save_session(self) -> None:
+        """
+        Summary:
+            通常ウィンドウサイズ・制御バー状態・ルートディレクトリ・正数のサッシュ位置を保存します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        normal_size: tuple[int, int] | None = (
+            self._fws_view_template_generator_obj.get_normal_window_size()
+        )
+        if normal_size is not None:
+            (
+                self._session_data[
+                    fws_const_template_generator.SESSION_KEY_WINDOW_WIDTH
+                ],
+                self._session_data[
+                    fws_const_template_generator.SESSION_KEY_WINDOW_HEIGHT
+                ],
+            ) = normal_size
+
+        control_state: dict[str, Any] = (
+            self._fws_view_template_generator_obj.fws_window_control_bar_obj.get_state()
+        )
+        self._session_data[fws_const_template_generator.SESSION_KEY_TOPMOST] = (
+            control_state["topmost"]
+        )
+        self._session_data[fws_const_template_generator.SESSION_KEY_ALPHA] = (
+            control_state["alpha"]
+        )
+        self._session_data[fws_const_template_generator.SESSION_KEY_DARK_MODE] = (
+            control_state["dark_mode"]
+        )
+        self._session_data[fws_const_template_generator.SESSION_KEY_FONT_SIZE] = (
+            control_state["font_size"]
+        )
+        self._session_data[fws_const_template_generator.SESSION_KEY_ROOT_DIR] = (
+            self._fws_view_template_generator_obj.fws_directory_explorer_obj.get_root_dir()
+        )
+
+        # 未描画時の 0 や負値で前回有効なサッシュ位置を上書きしないよう正数のみ保存
+        main_sash_positions: list[int] = (
+            self._fws_view_template_generator_obj.fws_paned_window_main_obj.get_sash_positions()
+        )
+        if main_sash_positions and all(pos > 0 for pos in main_sash_positions):
+            self._session_data[
+                fws_const_template_generator.SESSION_KEY_MAIN_SASH_POSITIONS
+            ] = main_sash_positions
+
+        right_sash_positions: list[int] = (
+            self._fws_view_template_generator_obj.fws_paned_window_right_obj.get_sash_positions()
+        )
+        if right_sash_positions and all(pos > 0 for pos in right_sash_positions):
+            self._session_data[
+                fws_const_template_generator.SESSION_KEY_RIGHT_SASH_POSITIONS
+            ] = right_sash_positions
+
+        self._fws_business_template_generator_obj.save_session(self._session_data)
+
+    def _refresh_all(self) -> None:
+        """
+        Summary:
+            共通マスタ・フォント・テーマ・ディレクトリツリー・対象状態を一括再読み込みします。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        try:
+            fws_common_master.initialize(
+                fws_const_template_generator.FWS_APP_PATHS.path_master_common_db,
+                fws_const_template_generator.APP_TOOL_ID,
+            )
+            fws_const_template_generator.reload_master_values()
+            self._fws_view_template_generator_obj.refresh_font_and_theme()
+
+            fws_directory_explorer_obj: fws_gui_wgt_directory_explorer.FwsDirectoryExplorer = (
+                self._fws_view_template_generator_obj.fws_directory_explorer_obj
+            )
+            is_refreshed: bool = fws_directory_explorer_obj.refresh(preserve_state=True)
+            self._inspect_and_update_target()
+            if not is_refreshed:
+                self._notify_warning(
+                    fws_const_template_generator.MSG_WARN_ROOT_DIR_INVALID,
+                    [fws_directory_explorer_obj.get_root_dir()],
+                )
+                return
+            self._notify_info(fws_const_template_generator.MSG_INFO_REFRESHED)
+        except Exception as err:
+            self._notify_error(
+                fws_const_template_generator.MSG_ERR_REFRESH_FAILED,
+                [str(err)],
+            )
+
+    def _inspect_and_update_target(self) -> None:
+        """
+        Summary:
+            現在の入力値から対象状態を検査し、対象設定ペインの表示を更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        root_dir: str = (
+            self._fws_view_template_generator_obj.fws_directory_explorer_obj.get_root_dir()
+        )
+        fws_view_component_template_generator_target_pane_obj: (
+            fws_view_component_template_generator_target_pane.FwsViewComponentTemplateGeneratorTargetPane
+        ) = self._fws_view_template_generator_obj.fws_view_component_template_generator_target_pane_obj
+        inspection: fws_types_template_generator.FwsTargetInspection = (
+            self._fws_business_template_generator_obj.inspect_target(
+                root_dir,
+                fws_view_component_template_generator_target_pane_obj.get_target_type(),
+                fws_view_component_template_generator_target_pane_obj.get_app_name(),
+            )
+        )
+        fws_view_component_template_generator_target_pane_obj.set_inspection(inspection)
+
+    def _notify_info(
+        self,
+        message_id: str,
+        params: list[Any] | tuple[Any, ...] | None = None,
+    ) -> None:
+        """
+        Summary:
+            INFO レベルのメッセージをログファイル・ログペイン・ステータスバーへ出力します。
+        Args:
+            message_id: str - 共通マスタ上のメッセージID。
+            params: list[Any] | tuple[Any, ...] | None - 置換パラメータ列。既定値は None。
+        Returns:
+            None - 戻り値なし。
+        """
+        message: str = fws_const_template_generator.get_message(message_id, params)
+        fws_const_template_generator.APP_LOGGER.output_info(message)
+        self._fws_view_template_generator_obj.fws_view_component_template_generator_log_pane_obj.append_log(
+            message,
+            level="INFO",
+        )
+        self._fws_view_template_generator_obj.fws_status_bar_obj.set_message(
+            message,
+            fws_gui_wgt_status_bar.FwsStatusLevelEnum.INFO,
+        )
+
+    def _notify_warning(
+        self,
+        message_id: str,
+        params: list[Any] | tuple[Any, ...] | None = None,
+    ) -> None:
+        """
+        Summary:
+            WARNING レベルのメッセージをログファイル・ログペイン・ステータスバーへ出力します。
+        Args:
+            message_id: str - 共通マスタ上のメッセージID。
+            params: list[Any] | tuple[Any, ...] | None - 置換パラメータ列。既定値は None。
+        Returns:
+            None - 戻り値なし。
+        """
+        message: str = fws_const_template_generator.get_message(message_id, params)
+        fws_const_template_generator.APP_LOGGER.output_warning(message)
+        self._fws_view_template_generator_obj.fws_view_component_template_generator_log_pane_obj.append_log(
+            message,
+            level="WARNING",
+        )
+        self._fws_view_template_generator_obj.fws_status_bar_obj.set_message(
+            message,
+            fws_gui_wgt_status_bar.FwsStatusLevelEnum.WARNING,
+        )
+
+    def _notify_error(
+        self,
+        message_id: str,
+        params: list[Any] | tuple[Any, ...] | None = None,
+    ) -> None:
+        """
+        Summary:
+            ERROR レベルのメッセージをログ出力・ステータスバー更新・エラーダイアログ表示します。
+        Args:
+            message_id: str - 共通マスタ上のメッセージID。
+            params: list[Any] | tuple[Any, ...] | None - 置換パラメータ列。既定値は None。
+        Returns:
+            None - 戻り値なし。
+        """
+        message: str = fws_const_template_generator.get_message(message_id, params)
+        fws_const_template_generator.APP_LOGGER.output_error(message)
+        self._fws_view_template_generator_obj.fws_view_component_template_generator_log_pane_obj.append_log(
+            message,
+            level="ERROR",
+        )
+        self._fws_view_template_generator_obj.fws_status_bar_obj.set_message(
+            message,
+            fws_gui_wgt_status_bar.FwsStatusLevelEnum.ERROR,
+        )
+        fws_gui_util_dialog.show_error(
+            fws_const_template_generator.WINDOW_TITLE,
+            message,
+            parent=self._fws_view_template_generator_obj,
+        )
+    #endregion
+#endregion
+<<<FWS_FILE_END path="views/event/fws_event_template_generator.py" >>>
+<<<FWS_FILE_BEGIN path="views/view/component/fws_view_component_template_generator_log_pane.py" sha256="e45b2159e0ba0e3b26137593159faa639e19255709af1deb396fc99488770d41" eof_nl="1" >>>
+"""
+Summary:
+    FWS テンプレートジェネレータ右下ペイン（実行ログ）コンポーネントモジュール。
+Description:
+    読み取り専用のスクロール付きログ表示領域（FwsTextScrolled）とログクリアボタンを提供し、
+    タイムスタンプおよびログレベル付きの追記表示を行います。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+
+#region imports
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.general import fws_string
+from fws_lib.gui.widgets import fws_gui_wgt_text_scrolled
+from fws_lib.gui.widgets import fws_gui_wgt_window
+#endregion
+
+
+#region classes
+class FwsViewComponentTemplateGeneratorLogPane(ttk.Frame):
+    """
+    Summary:
+        実行ログ表示およびログクリア操作を提供する右下ペインコンポーネント。
+    Description:
+        読み取り専用の FwsTextScrolled を保持し、追記時の自動末尾スクロールおよび
+        ログクリアボタン押下イベントの @on_event 中継を行います。
+    Example:
+        fws_view_component_template_generator_log_pane_obj = (
+            FwsViewComponentTemplateGeneratorLogPane(parent_frame)
+        )
+        # -> <FwsViewComponentTemplateGeneratorLogPane object>
+    """
+
+    EVENT_BTN_CLEAR_LOG_CLICK: str = "btn_clear_log_click"
+    """str - ログクリアボタン押下時に送出するイベント名"""
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: tk.Misc,
+        style: str = "Border.TFrame",
+        padding: Any = 8,
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            実行ログペインを生成し、ログ表示領域・クリアボタン・イベントを初期化します。
+        Description:
+            既定スタイル・余白として Border.TFrame / 8 を適用し、
+            読み取り専用のスクロール付きテキスト領域とクリアボタンを構築します。
+        Args:
+            parent: tk.Misc - 配置先の親ウィジェット。
+            style: str - フレームスタイル名。既定値は "Border.TFrame"。
+            padding: Any - フレーム内側余白。既定値は 8。
+            **kwargs: Any - ttk.Frame へ透過的に渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_template_generator_log_pane_obj = (
+                FwsViewComponentTemplateGeneratorLogPane(parent_frame)
+            )
+            # -> <FwsViewComponentTemplateGeneratorLogPane object>
+        """
+        super().__init__(parent, style=style, padding=padding, **kwargs)
+        self.btn_clear_log: ttk.Button
+        """ttk.Button - 実行ログクリアボタン"""
+        self.fws_text_scrolled_obj: fws_gui_wgt_text_scrolled.FwsTextScrolled
+        """fws_gui_wgt_text_scrolled.FwsTextScrolled - 読み取り専用ログ表示ウィジェット"""
+
+        self._create_widgets()
+        self._bind_events()
+
+    def _create_widgets(self) -> None:
+        """
+        Summary:
+            ヘッダー行・クリアボタン・スクロール付きログ表示領域を生成・配置します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.columnconfigure(0, weight=1)
+        lbl_log_title: ttk.Label = ttk.Label(self, text="実行ログ")
+        lbl_log_title.grid(row=0, column=0, sticky=tk.W)
+
+        self.btn_clear_log = ttk.Button(self, text="ログクリア")
+        self.btn_clear_log.grid(row=0, column=1, sticky=tk.E)
+
+        self.rowconfigure(1, weight=1)
+        # 読み取り専用ログ表示のため、メモリ消費と誤操作を防ぐ目的で Undo 履歴を保持しない
+        self.fws_text_scrolled_obj = fws_gui_wgt_text_scrolled.FwsTextScrolled(
+            self,
+            undo=False,
+            wrap=tk.NONE,
+            state="disabled",
+        )
+        self.fws_text_scrolled_obj.grid(
+            row=1,
+            column=0,
+            columnspan=2,
+            sticky=tk.NSEW,
+            pady=(6, 0),
+        )
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            ログクリアボタン押下イベントを内部中継メソッドへ接続します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.btn_clear_log.configure(command=self._on_clear_log_click)
+    #endregion
+
+    #region Public Methods
+    def append_log(self, message: str, level: str = "INFO") -> None:
+        """
+        Summary:
+            実行ログ末尾にタイムスタンプおよびレベル付きで1行追記します。
+        Description:
+            読み取り専用状態を一時的に normal へ切り替えて追記・末尾スクロールし、
+            再度 disabled へ戻します。
+        Args:
+            message: str - 追記するログメッセージ本文。
+            level: str - 表示ログレベル文字列。既定値は "INFO"。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_template_generator_log_pane_obj.append_log("完了しました。", "INFO")
+            # -> None
+        """
+        timestamp: str = fws_string.get_datetime_to_format_string("%Y-%m-%d %H:%M:%S")
+        line: str = f"[{timestamp}] [{level}] {message}\n"
+        self.fws_text_scrolled_obj.configure(state="normal")
+        self.fws_text_scrolled_obj.insert(tk.END, line)
+        self.fws_text_scrolled_obj.see(tk.END)
+        self.fws_text_scrolled_obj.configure(state="disabled")
+
+    def clear_log(self) -> None:
+        """
+        Summary:
+            実行ログ領域に表示されている全テキストを消去します。
+        Description:
+            読み取り専用状態を一時的に normal へ切り替えて全削除し、再度 disabled へ戻します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_template_generator_log_pane_obj.clear_log()
+            # -> None
+        """
+        self.fws_text_scrolled_obj.configure(state="normal")
+        self.fws_text_scrolled_obj.delete("1.0", tk.END)
+        self.fws_text_scrolled_obj.configure(state="disabled")
+    #endregion
+
+    #region Private Methods
+    def _on_clear_log_click(self) -> None:
+        """
+        Summary:
+            ログクリアボタン押下をイベントハンドラへ中継します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_CLEAR_LOG_CLICK)
+    #endregion
+#endregion
+<<<FWS_FILE_END path="views/view/component/fws_view_component_template_generator_log_pane.py" >>>
+<<<FWS_FILE_BEGIN path="views/view/component/fws_view_component_template_generator_target_pane.py" sha256="a65cb691cccbb949adf41f6e137959140eb926e6177901078ffcc847ea541b93" eof_nl="1" >>>
+"""
+Summary:
+    FWS テンプレートジェネレータ右上ペイン（対象設定）コンポーネントモジュール。
+Description:
+    対象種別ラジオボタン、アプリ名入力欄（デバウンス通知付き）、
+    モードバッジ・検証エラー表示、必須ファイル存在状態表示、
+    および初期ディレクトリ作成・同期展開ボタンを提供します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+
+#region imports
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.utils import fws_gui_util_widget
+from fws_lib.gui.widgets import fws_gui_wgt_window
+
+from fws_tools.tkinter.fws_template_generator.constant import fws_const_template_generator
+from fws_tools.tkinter.fws_template_generator.constant import fws_types_template_generator
+#endregion
+
+
+#region classes
+class FwsViewComponentTemplateGeneratorTargetPane(ttk.Frame):
+    """
+    Summary:
+        対象種別・アプリ名の入力および存在状態・実行ボタンを提供する右上ペインコンポーネント。
+    Description:
+        対象設定の変更を @on_event ハンドラへ中継し、検査結果に応じたモードバッジ・
+        エラー文言・存在状態ラベル・ボタン活性状態を更新します。
+        独自配色を持つ tk.Label を含むため refresh_theme() を実装します。
+    Example:
+        fws_view_component_template_generator_target_pane_obj = (
+            FwsViewComponentTemplateGeneratorTargetPane(parent_frame)
+        )
+        # -> <FwsViewComponentTemplateGeneratorTargetPane object>
+    """
+
+    EVENT_RDO_TARGET_TYPE_SELECT: str = "rdo_target_type_select"
+    """str - 対象種別ラジオボタン選択時に送出するイベント名"""
+
+    EVENT_ENT_APP_NAME_CHANGE: str = "ent_app_name_change"
+    """str - アプリ名入力欄の値変更（デバウンス後）時に送出するイベント名"""
+
+    EVENT_BTN_INIT_WORKSPACE_CLICK: str = "btn_init_workspace_click"
+    """str - 初期ディレクトリ作成ボタン押下時に送出するイベント名"""
+
+    EVENT_BTN_SYNC_WORKSPACE_CLICK: str = "btn_sync_workspace_click"
+    """str - アプリファイル同期・展開ボタン押下時に送出するイベント名"""
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: tk.Misc,
+        style: str = "Border.TFrame",
+        padding: Any = 8,
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            対象設定ペインを生成し、入力UI・状態表示・イベント・初期テーマを初期化します。
+        Description:
+            既定スタイル・余白として Border.TFrame / 8 を適用し、
+            ウィジェット構築とイベント登録後に apply_widget_theme(self) で初期配色を反映します。
+        Args:
+            parent: tk.Misc - 配置先の親ウィジェット。
+            style: str - フレームスタイル名。既定値は "Border.TFrame"。
+            padding: Any - フレーム内側余白。既定値は 8。
+            **kwargs: Any - ttk.Frame へ透過的に渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_template_generator_target_pane_obj = (
+                FwsViewComponentTemplateGeneratorTargetPane(parent_frame)
+            )
+            # -> <FwsViewComponentTemplateGeneratorTargetPane object>
+        """
+        super().__init__(parent, style=style, padding=padding, **kwargs)
+        self._var_target_type: tk.StringVar = tk.StringVar(
+            master=self,
+            value=fws_const_template_generator.TARGET_TYPE_APPS_TKINTER,
+        )
+        """tk.StringVar - 対象種別ラジオボタンのバインド変数"""
+        self._var_app_name: tk.StringVar = tk.StringVar(master=self, value="")
+        """tk.StringVar - アプリ名入力欄のバインド変数"""
+        self._is_existing_target: bool = False
+        """bool - モードバッジ配色判定用の既存対象フラグ"""
+        self._lbl_mode_badge: tk.Label
+        """tk.Label - 既存対象／新規作成のモード表示バッジ"""
+        self.rdo_target_apps_tkinter: ttk.Radiobutton
+        """ttk.Radiobutton - 対象種別 apps/tkinter 選択ラジオボタン"""
+        self.rdo_target_apps_console: ttk.Radiobutton
+        """ttk.Radiobutton - 対象種別 apps/console 選択ラジオボタン"""
+        self.rdo_target_tools_tkinter: ttk.Radiobutton
+        """ttk.Radiobutton - 対象種別 tools/tkinter 選択ラジオボタン"""
+        self.rdo_target_tools_console: ttk.Radiobutton
+        """ttk.Radiobutton - 対象種別 tools/console 選択ラジオボタン"""
+        self.rdo_target_lib: ttk.Radiobutton
+        """ttk.Radiobutton - 対象種別 fws_lib 選択ラジオボタン"""
+        self.ent_app_name: ttk.Entry
+        """ttk.Entry - アプリ名入力エントリー"""
+        self._lbl_validation_error: tk.Label
+        """tk.Label - バリデーションエラー表示ラベル"""
+        self._lbl_exists_target_dir: ttk.Label
+        """ttk.Label - 対象フォルダ存在状態表示ラベル"""
+        self._lbl_exists_git_structure: ttk.Label
+        """ttk.Label - git_structure.txt 存在状態表示ラベル"""
+        self._lbl_exists_git_source_dir: ttk.Label
+        """ttk.Label - git_source/ 存在状態表示ラベル"""
+        self.btn_init_workspace: ttk.Button
+        """ttk.Button - 初期ディレクトリ作成ボタン"""
+        self.btn_sync_workspace: ttk.Button
+        """ttk.Button - アプリファイル同期・展開ボタン"""
+        self._fws_debouncer_obj: fws_gui_util_widget.FwsDebouncer
+        """fws_gui_util_widget.FwsDebouncer - アプリ名入力変更の遅延集約ヘルパー"""
+
+        self._create_widgets()
+        self._bind_events()
+        fws_gui_util_style.apply_widget_theme(self)
+
+    def _create_widgets(self) -> None:
+        """
+        Summary:
+            対象設定フォーム・状態表示フレーム・アクションボタンを生成・配置します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.columnconfigure(1, weight=1)
+
+        lbl_section_title: ttk.Label = ttk.Label(self, text="対象設定")
+        lbl_section_title.grid(row=0, column=0, sticky=tk.W, pady=(0, 6))
+
+        self._lbl_mode_badge = tk.Label(
+            self,
+            text="新規作成（未存在）",
+            padx=8,
+            pady=2,
+        )
+        self._lbl_mode_badge.grid(row=0, column=1, sticky=tk.E, pady=(0, 6))
+
+        lbl_target_type: ttk.Label = ttk.Label(self, text="対象種別")
+        lbl_target_type.grid(row=1, column=0, sticky=tk.W, padx=(0, 8), pady=(0, 6))
+
+        frm_radios: ttk.Frame = ttk.Frame(self)
+        frm_radios.grid(row=1, column=1, sticky=tk.W, pady=(0, 6))
+
+        # 対象種別5ボタンを2行グリッド配置（1行目: apps/tkinter, apps/console, fws_lib / 2行目: tools/tkinter, tools/console）
+        self.rdo_target_apps_tkinter = ttk.Radiobutton(
+            frm_radios,
+            text="apps/tkinter",
+            value=fws_const_template_generator.TARGET_TYPE_APPS_TKINTER,
+            variable=self._var_target_type,
+        )
+        self.rdo_target_apps_tkinter.grid(row=0, column=0, sticky=tk.W, padx=(0, 10), pady=(0, 2))
+
+        self.rdo_target_apps_console = ttk.Radiobutton(
+            frm_radios,
+            text="apps/console",
+            value=fws_const_template_generator.TARGET_TYPE_APPS_CONSOLE,
+            variable=self._var_target_type,
+        )
+        self.rdo_target_apps_console.grid(row=0, column=1, sticky=tk.W, padx=(0, 10), pady=(0, 2))
+
+        self.rdo_target_lib = ttk.Radiobutton(
+            frm_radios,
+            text="fws_lib",
+            value=fws_const_template_generator.TARGET_TYPE_LIB,
+            variable=self._var_target_type,
+        )
+        self.rdo_target_lib.grid(row=0, column=2, sticky=tk.W, pady=(0, 2))
+
+        self.rdo_target_tools_tkinter = ttk.Radiobutton(
+            frm_radios,
+            text="tools/tkinter",
+            value=fws_const_template_generator.TARGET_TYPE_TOOLS_TKINTER,
+            variable=self._var_target_type,
+        )
+        self.rdo_target_tools_tkinter.grid(row=1, column=0, sticky=tk.W, padx=(0, 10))
+
+        self.rdo_target_tools_console = ttk.Radiobutton(
+            frm_radios,
+            text="tools/console",
+            value=fws_const_template_generator.TARGET_TYPE_TOOLS_CONSOLE,
+            variable=self._var_target_type,
+        )
+        self.rdo_target_tools_console.grid(row=1, column=1, sticky=tk.W, padx=(0, 10))
+
+        lbl_app_name: ttk.Label = ttk.Label(self, text="アプリ名")
+        lbl_app_name.grid(row=2, column=0, sticky=tk.W, padx=(0, 8), pady=(0, 4))
+
+        self.ent_app_name = ttk.Entry(
+            self,
+            textvariable=self._var_app_name,
+            width=1,
+        )
+        self.ent_app_name.grid(row=2, column=1, sticky=tk.EW, pady=(0, 4))
+
+        self._lbl_validation_error = tk.Label(
+            self,
+            text="",
+            anchor=tk.W,
+            justify=tk.LEFT,
+        )
+        self._lbl_validation_error.grid(
+            row=3,
+            column=0,
+            columnspan=2,
+            sticky=tk.EW,
+            pady=(0, 6),
+        )
+
+        lbf_status: ttk.LabelFrame = ttk.LabelFrame(self, text="状態", padding=6)
+        lbf_status.grid(row=4, column=0, columnspan=2, sticky=tk.EW, pady=(0, 8))
+        lbf_status.columnconfigure(1, weight=1)
+
+        lbl_folder_title: ttk.Label = ttk.Label(lbf_status, text="対象フォルダ:")
+        lbl_folder_title.grid(row=0, column=0, sticky=tk.W, padx=(0, 8), pady=(0, 2))
+        self._lbl_exists_target_dir = ttk.Label(lbf_status, text="なし")
+        self._lbl_exists_target_dir.grid(row=0, column=1, sticky=tk.W, pady=(0, 2))
+
+        lbl_structure_title: ttk.Label = ttk.Label(
+            lbf_status,
+            text="git_structure.txt:",
+        )
+        lbl_structure_title.grid(row=1, column=0, sticky=tk.W, padx=(0, 8), pady=(0, 2))
+        self._lbl_exists_git_structure = ttk.Label(lbf_status, text="なし")
+        self._lbl_exists_git_structure.grid(row=1, column=1, sticky=tk.W, pady=(0, 2))
+
+        lbl_source_title: ttk.Label = ttk.Label(lbf_status, text="git_source/:")
+        lbl_source_title.grid(row=2, column=0, sticky=tk.W, padx=(0, 8))
+        self._lbl_exists_git_source_dir = ttk.Label(lbf_status, text="なし")
+        self._lbl_exists_git_source_dir.grid(row=2, column=1, sticky=tk.W)
+
+        frm_actions: ttk.Frame = ttk.Frame(self)
+        frm_actions.grid(row=5, column=0, columnspan=2, sticky=tk.W)
+
+        self.btn_init_workspace = ttk.Button(
+            frm_actions,
+            text="初期ディレクトリ作成",
+            state="disabled",
+        )
+        self.btn_init_workspace.pack(side=tk.LEFT, padx=(0, 8))
+
+        self.btn_sync_workspace = ttk.Button(
+            frm_actions,
+            text="アプリファイル同期・展開",
+            state="disabled",
+        )
+        self.btn_sync_workspace.pack(side=tk.LEFT)
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            ラジオボタン・アプリ名入力・アクションボタンの各イベントを接続します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.rdo_target_apps_tkinter.configure(command=self._on_target_type_select)
+        self.rdo_target_apps_console.configure(command=self._on_target_type_select)
+        self.rdo_target_tools_tkinter.configure(command=self._on_target_type_select)
+        self.rdo_target_tools_console.configure(command=self._on_target_type_select)
+        self.rdo_target_lib.configure(command=self._on_target_type_select)
+        self._fws_debouncer_obj = fws_gui_util_widget.bind_debounced_entry(
+            self.ent_app_name,
+            self._on_app_name_change,
+            delay_ms=150,
+        )
+        self.btn_init_workspace.configure(command=self._on_init_workspace_click)
+        self.btn_sync_workspace.configure(command=self._on_sync_workspace_click)
+    #endregion
+
+    #region Public Methods
+    #region Getter / Setter
+    def get_target_type(self) -> str:
+        """
+        Summary:
+            現在選択されている対象種別識別子を取得します。
+        Description:
+            対象種別ラジオボタンのバインド変数から現在の識別子を返却します。
+        Args:
+            なし
+        Returns:
+            str - "apps_tkinter" / "apps_console" / "tools_tkinter" / "tools_console" / "fws_lib" のいずれか。
+        Example:
+            target_type = fws_view_component_template_generator_target_pane_obj.get_target_type()
+            # -> 'apps_tkinter'
+        """
+        return self._var_target_type.get()
+
+    def get_app_name(self) -> str:
+        """
+        Summary:
+            アプリ名入力欄の現在文字列を取得します。
+        Description:
+            1行入力値のため前後空白をトリムして返却します。
+        Args:
+            なし
+        Returns:
+            str - アプリ名文字列。
+        Example:
+            app_name = fws_view_component_template_generator_target_pane_obj.get_app_name()
+            # -> 'fws_sample'
+        """
+        return self._var_app_name.get().strip()
+
+    def set_target_inputs(self, target_type: str, app_name: str) -> None:
+        """
+        Summary:
+            対象種別およびアプリ名入力欄の値をプログラム的に反映します。
+        Description:
+            保留中の入力デバウンスをキャンセルした上でラジオボタンとアプリ名を更新し、
+            fws_lib 選択時はアプリ名入力欄を非活性にします。
+        Args:
+            target_type: str - 設定する対象種別識別子。
+            app_name: str - 設定するアプリ名。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_template_generator_target_pane_obj.set_target_inputs(
+                "apps_tkinter",
+                "fws_sample",
+            )
+            # -> None
+        """
+        # プログラム反映直後に直前キー入力のデバウンス通知が遅延発火する競合を防ぐ
+        self._fws_debouncer_obj.cancel()
+        self._var_target_type.set(target_type)
+        self._var_app_name.set(app_name)
+        is_lib: bool = target_type == fws_const_template_generator.TARGET_TYPE_LIB
+        fws_gui_util_widget.set_state(self.ent_app_name, not is_lib)
+
+    def set_inspection(
+        self,
+        inspection: fws_types_template_generator.FwsTargetInspection,
+    ) -> None:
+        """
+        Summary:
+            対象状態検査結果をモードバッジ・エラー文言・状態欄・ボタン活性状態へ反映します。
+        Description:
+            アプリ名入力欄の活性状態、既存／新規バッジ、検証エラー文言、
+            3項目の存在状態ラベル、および各実行ボタンの活性状態を更新した上で配色を再反映します。
+        Args:
+            inspection: fws_types_template_generator.FwsTargetInspection - 検査結果辞書。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_template_generator_target_pane_obj.set_inspection(inspection)
+            # -> None
+        """
+        is_lib: bool = (
+            inspection["target_type"] == fws_const_template_generator.TARGET_TYPE_LIB
+        )
+        fws_gui_util_widget.set_state(self.ent_app_name, not is_lib)
+
+        self._is_existing_target = inspection["exists_target_dir"]
+        badge_text: str = (
+            "既存対象を選択中" if self._is_existing_target else "新規作成（未存在）"
+        )
+        self._lbl_mode_badge.configure(text=badge_text)
+        self._lbl_validation_error.configure(text=inspection["validation_error"])
+
+        self._lbl_exists_target_dir.configure(
+            text="あり" if inspection["exists_target_dir"] else "なし"
+        )
+        self._lbl_exists_git_structure.configure(
+            text="あり" if inspection["exists_git_structure"] else "なし"
+        )
+        self._lbl_exists_git_source_dir.configure(
+            text="あり" if inspection["exists_git_source_dir"] else "なし"
+        )
+
+        fws_gui_util_widget.set_state(self.btn_init_workspace, inspection["is_valid"])
+        fws_gui_util_widget.set_state(self.btn_sync_workspace, inspection["can_sync"])
+        self.refresh_theme()
+    #endregion
+
+    def refresh_theme(self) -> None:
+        """
+        Summary:
+            現在のカラーモードに応じて独自配色の tk.Label 2件の背景色・文字色を更新します。
+        Description:
+            fws_gui_util_style._apply_widget_theme_recursive() が tk.Label を自動配色しないため、
+            モードバッジと検証エラーラベルの background / foreground をパレットから明示更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_template_generator_target_pane_obj.refresh_theme()
+            # -> None
+        """
+        palette: dict[str, str] = (
+            fws_gui_util_style.DARK_PALETTE
+            if fws_gui_util_style.is_dark_mode()
+            else fws_gui_util_style.LIGHT_PALETTE
+        )
+        if self._is_existing_target:
+            badge_bg: str = palette["select_bg"]
+            badge_fg: str = palette["select_fg"]
+        else:
+            badge_bg = palette["button_bg"]
+            badge_fg = palette["fg"]
+        self._lbl_mode_badge.configure(background=badge_bg, foreground=badge_fg)
+        self._lbl_validation_error.configure(
+            background=palette["panel_bg"],
+            foreground=palette["error_fg"],
+        )
+    #endregion
+
+    #region Private Methods
+    def _on_target_type_select(self) -> None:
+        """
+        Summary:
+            対象種別ラジオボタン選択をイベントハンドラへ中継します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(
+            self,
+            self.EVENT_RDO_TARGET_TYPE_SELECT,
+            self.get_target_type(),
+        )
+
+    def _on_app_name_change(self, app_name: str) -> None:
+        """
+        Summary:
+            デバウンス後のアプリ名入力変更をイベントハンドラへ中継します。
+        Args:
+            app_name: str - 入力欄の現在文字列。
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(
+            self,
+            self.EVENT_ENT_APP_NAME_CHANGE,
+            app_name,
+        )
+
+    def _on_init_workspace_click(self) -> None:
+        """
+        Summary:
+            初期ディレクトリ作成ボタン押下をイベントハンドラへ中継します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_INIT_WORKSPACE_CLICK)
+
+    def _on_sync_workspace_click(self) -> None:
+        """
+        Summary:
+            アプリファイル同期・展開ボタン押下をイベントハンドラへ中継します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_SYNC_WORKSPACE_CLICK)
+    #endregion
+#endregion
+<<<FWS_FILE_END path="views/view/component/fws_view_component_template_generator_target_pane.py" >>>
+<<<FWS_FILE_BEGIN path="views/view/fws_view_template_generator.py" sha256="ea7c92319d1a47ddd87114965e5ca2293814146f28201a292c5037118371c4c7" eof_nl="1" >>>
+"""
+Summary:
+    FWS テンプレートジェネレータ メイン画面のビューモジュール。
+Description:
+    FwsTk を継承したメインウィンドウの骨格配置（制御バー・左右/上下分割ペイン・ステータスバー）、
+    共通フォントおよびテーマの初期化・再適用、および終了・リフレッシュ要求イベントの中継を行います。
+Attachment:
+    なし
+Version:
+    1.1.0.0
+"""
+
+#region imports
+import tkinter as tk
+from tkinter import font as tkfont
+from typing import Any
+
+from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.utils import fws_gui_util_window
+from fws_lib.gui.widgets import fws_gui_wgt_directory_explorer
+from fws_lib.gui.widgets import fws_gui_wgt_paned_window
+from fws_lib.gui.widgets import fws_gui_wgt_status_bar
+from fws_lib.gui.widgets import fws_gui_wgt_window
+from fws_lib.gui.widgets import fws_gui_wgt_window_control_bar
+
+from fws_tools.tkinter.fws_template_generator.constant import fws_const_template_generator
+from fws_tools.tkinter.fws_template_generator.views.view.component import (
+    fws_view_component_template_generator_log_pane,
+)
+from fws_tools.tkinter.fws_template_generator.views.view.component import (
+    fws_view_component_template_generator_target_pane,
+)
+#endregion
+
+
+#region classes
+class FwsViewTemplateGenerator(fws_gui_wgt_window.FwsTk):
+    """
+    Summary:
+        FWS テンプレートジェネレータ メインウィンドウクラス。
+    Description:
+        上部ウィンドウ制御バー、中央左右分割（左: エクスプローラ / 右: 上下分割で対象設定・実行ログ）、
+        下部ステータスバーの骨格を管理します。各ペインは公開属性経由で操作します。
+    Example:
+        fws_view_template_generator_obj = FwsViewTemplateGenerator()
+        # -> <FwsViewTemplateGenerator object>
+    """
+
+    EVENT_WIN_MAIN_CLOSE: str = "win_main_close"
+    """str - メインウィンドウ終了要求イベント名"""
+
+    EVENT_WIN_MAIN_REFRESH_KEY_PRESS: str = "win_main_refresh_key_press"
+    """str - Ctrl+Alt+F5 キーによるリフレッシュ要求イベント名"""
+
+    #region Constructor
+    def __init__(self) -> None:
+        """
+        Summary:
+            メインウィンドウの初期設定・骨格生成・イベント登録を完結させます。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_template_generator_obj = FwsViewTemplateGenerator()
+            # -> <FwsViewTemplateGenerator object>
+        """
+        super().__init__()
+        self.app_font: tkfont.Font
+        """tkfont.Font - アプリ共通名前付きフォント"""
+        self.fws_window_control_bar_obj: fws_gui_wgt_window_control_bar.FwsWindowControlBar
+        """fws_gui_wgt_window_control_bar.FwsWindowControlBar - ウィンドウ制御バー"""
+        self.fws_paned_window_main_obj: fws_gui_wgt_paned_window.FwsPanedWindow
+        """fws_gui_wgt_paned_window.FwsPanedWindow - 左右分割メインペイン"""
+        self.fws_paned_window_right_obj: fws_gui_wgt_paned_window.FwsPanedWindow
+        """fws_gui_wgt_paned_window.FwsPanedWindow - 右ペイン上下分割ペイン"""
+        self.fws_directory_explorer_obj: (
+            fws_gui_wgt_directory_explorer.FwsDirectoryExplorer
+        )
+        """fws_gui_wgt_directory_explorer.FwsDirectoryExplorer - エクスプローラ（左ペイン）ウィジェット"""
+        self.fws_view_component_template_generator_target_pane_obj: (
+            fws_view_component_template_generator_target_pane.FwsViewComponentTemplateGeneratorTargetPane
+        )
+        """fws_view_component_template_generator_target_pane.FwsViewComponentTemplateGeneratorTargetPane - 対象設定（右上ペイン）コンポーネント"""
+        self.fws_view_component_template_generator_log_pane_obj: (
+            fws_view_component_template_generator_log_pane.FwsViewComponentTemplateGeneratorLogPane
+        )
+        """fws_view_component_template_generator_log_pane.FwsViewComponentTemplateGeneratorLogPane - 実行ログ（右下ペイン）コンポーネント"""
+        self.fws_status_bar_obj: fws_gui_wgt_status_bar.FwsStatusBar
+        """fws_gui_wgt_status_bar.FwsStatusBar - 共通ステータスバー"""
+
+        self._init_screen()
+        self._create_widgets()
+        self._bind_events()
+
+    def _init_screen(self) -> None:
+        """
+        Summary:
+            ウィンドウの基本属性・フォント・初期テーマを設定します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.title(
+            f"{fws_const_template_generator.WINDOW_TITLE} "
+            f"v{fws_const_template_generator.APP_VERSION}"
+        )
+        self.set_window_size(
+            fws_const_template_generator.DEFAULT_WINDOW_WIDTH,
+            fws_const_template_generator.DEFAULT_WINDOW_HEIGHT,
+        )
+        fws_gui_util_window.set_min_size(
+            self,
+            fws_const_template_generator.MIN_WINDOW_WIDTH,
+            fws_const_template_generator.MIN_WINDOW_HEIGHT,
+        )
+        self.app_font = tkfont.Font(
+            self,
+            family=fws_const_template_generator.APP_FONT_NAME,
+            size=fws_const_template_generator.APP_FONT_SIZE,
+        )
+        fws_gui_util_style.apply_color_mode(self, is_dark=False, app_font=self.app_font)
+
+    def _create_widgets(self) -> None:
+        """
+        Summary:
+            制御バー・分割ペイン・各コンポーネント・ステータスバーを骨格配置します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.columnconfigure(0, weight=1)
+        self.fws_window_control_bar_obj = (
+            fws_gui_wgt_window_control_bar.FwsWindowControlBar(
+                self,
+                initial_font_size=fws_const_template_generator.APP_FONT_SIZE,
+                font_family=fws_const_template_generator.APP_FONT_NAME,
+            )
+        )
+        self.fws_window_control_bar_obj.grid(row=0, column=0, sticky=tk.EW)
+
+        self.rowconfigure(1, weight=1)
+        self.fws_paned_window_main_obj = fws_gui_wgt_paned_window.FwsPanedWindow(
+            self,
+            orient=tk.HORIZONTAL,
+        )
+        self.fws_paned_window_main_obj.grid(
+            row=1,
+            column=0,
+            sticky=tk.NSEW,
+            padx=6,
+            pady=6,
+        )
+
+        self.fws_directory_explorer_obj = (
+            fws_gui_wgt_directory_explorer.FwsDirectoryExplorer(
+                self.fws_paned_window_main_obj,
+                title_text="ルートディレクトリ",
+                dialog_title="ルートディレクトリ選択",
+                excluded_dirnames=fws_const_template_generator.EXCLUDED_TREE_DIRNAMES,
+                enable_row_stripe=True,
+                enable_file_operations=True,
+                style="Border.TFrame",
+                padding=8,
+            )
+        )
+        self.fws_paned_window_main_obj.add(
+            self.fws_directory_explorer_obj,
+            weight=2,
+        )
+
+        self.fws_paned_window_right_obj = fws_gui_wgt_paned_window.FwsPanedWindow(
+            self.fws_paned_window_main_obj,
+            orient=tk.VERTICAL,
+        )
+        self.fws_paned_window_main_obj.add(self.fws_paned_window_right_obj, weight=3)
+
+        self.fws_view_component_template_generator_target_pane_obj = (
+            fws_view_component_template_generator_target_pane.FwsViewComponentTemplateGeneratorTargetPane(
+                self.fws_paned_window_right_obj
+            )
+        )
+        self.fws_paned_window_right_obj.add(
+            self.fws_view_component_template_generator_target_pane_obj,
+            weight=1,
+        )
+
+        self.fws_view_component_template_generator_log_pane_obj = (
+            fws_view_component_template_generator_log_pane.FwsViewComponentTemplateGeneratorLogPane(
+                self.fws_paned_window_right_obj
+            )
+        )
+        self.fws_paned_window_right_obj.add(
+            self.fws_view_component_template_generator_log_pane_obj,
+            weight=1,
+        )
+
+        # 初回描画時に共通マスタの既定分割比率を反映（セッション復元がある場合は後から上書きされる）
+        self.fws_paned_window_main_obj.set_sash_positions(
+            (fws_const_template_generator.DEFAULT_MAIN_SASH_RATIO,)
+        )
+        self.fws_paned_window_right_obj.set_sash_positions(
+            (fws_const_template_generator.DEFAULT_RIGHT_SASH_RATIO,)
+        )
+
+        self.fws_status_bar_obj = fws_gui_wgt_status_bar.FwsStatusBar(
+            self,
+            initial_text=fws_const_template_generator.get_message(
+                fws_const_template_generator.MSG_INFO_READY
+            ),
+        )
+        self.fws_status_bar_obj.grid(row=2, column=0, sticky=tk.EW)
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            ウィンドウ終了要求および Ctrl+Alt+F5 リフレッシュキーを内部中継メソッドへ接続します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.protocol("WM_DELETE_WINDOW", self._on_main_close)
+        # 独自ショートカットは Control+Alt 併用（F5 単体はツリー更新用）
+        self.bind("<Control-Alt-F5>", self._on_refresh_key_press)
+    #endregion
+
+    #region Public Methods
+    def refresh_font_and_theme(self) -> None:
+        """
+        Summary:
+            現在の文字サイズとカラーモードを維持したままフォント設定とテーマを全ウィジェットへ再適用します。
+        Description:
+            制御バーが保持している現在フォントサイズを取得し、名前付きフォント（app_font）および
+            Tk 標準名前付きフォント群へ反映した上で、現在選択中のカラーモードで再配色します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_template_generator_obj.refresh_font_and_theme()
+            # -> None
+        """
+        current_size: int = self.fws_window_control_bar_obj.get_font_size()
+        self.app_font.configure(
+            family=fws_const_template_generator.APP_FONT_NAME,
+            size=current_size,
+        )
+        fws_gui_util_style.apply_font_size(
+            self,
+            current_size,
+            font_family=fws_const_template_generator.APP_FONT_NAME,
+        )
+        fws_gui_util_style.apply_color_mode(
+            self,
+            is_dark=self.fws_window_control_bar_obj.get_dark_mode(),
+            app_font=self.app_font,
+        )
+    #endregion
+
+    #region Private Methods
+    def _on_main_close(self) -> None:
+        """
+        Summary:
+            ウィンドウ閉じる操作をイベントハンドラへ中継します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.emit_event(self.EVENT_WIN_MAIN_CLOSE)
+
+    def _on_refresh_key_press(self, _event: Any = None) -> str:
+        """
+        Summary:
+            Ctrl+Alt+F5 キー押下によるリフレッシュ要求をイベントハンドラへ中継します。
+        Args:
+            _event: Any - Tkinter イベントオブジェクト（未使用）。
+        Returns:
+            str - イベント伝播抑止用の "break"。
+        """
+        self.emit_event(self.EVENT_WIN_MAIN_REFRESH_KEY_PRESS)
+        return "break"
+    #endregion
+#endregion
+<<<FWS_FILE_END path="views/view/fws_view_template_generator.py" >>>

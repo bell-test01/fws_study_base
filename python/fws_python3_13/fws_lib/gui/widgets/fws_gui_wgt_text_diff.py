@@ -9,7 +9,7 @@ Description:
 Attachment:
     なし
 Version:
-    5.9.0.0
+    1.0.0.0
 """
 
 #region imports
@@ -73,18 +73,22 @@ class FwsTextDiff(ttk.Frame):
         parent: tk.Misc,
         left_title: str = "比較元",
         right_title: str = "比較先",
+        style: str = "Border.TFrame",
+        padding: Any = 1,
         **kwargs: Any,
     ) -> None:
         """
         Summary:
             テキスト差分ウィジェットを生成し、レイアウト構築・イベント登録・テーマ適用を行います。
         Description:
-            未指定時は Border.TFrame および padding=1 を既定スタイルとして適用し、
+            Border.TFrame および padding=1 を既定スタイルとして適用し、
             内部ウィジェットと再入防止フラグを初期化します。
         Args:
             parent: tk.Misc - 配置先の親ウィジェット。
             left_title: str - 左ペイン（比較元）の見出し文字列。既定値は "比較元"。
             right_title: str - 右ペイン（比較先）の見出し文字列。既定値は "比較先"。
+            style: str - フレームスタイル名。既定値は "Border.TFrame"。
+            padding: Any - フレーム内側余白。既定値は 1。
             **kwargs: Any - ttk.Frame へ透過的に渡す追加オプション。
         Returns:
             None - 戻り値なし。
@@ -92,8 +96,6 @@ class FwsTextDiff(ttk.Frame):
             fws_text_diff_obj = FwsTextDiff(root, left_title="現在の入力", right_title="DB保存内容")
             # -> <FwsTextDiff object>
         """
-        style: str = kwargs.pop("style", "Border.TFrame")
-        padding: Any = kwargs.pop("padding", 1)
         super().__init__(parent, style=style, padding=padding, **kwargs)
 
         self._paned_diff: ttk.PanedWindow

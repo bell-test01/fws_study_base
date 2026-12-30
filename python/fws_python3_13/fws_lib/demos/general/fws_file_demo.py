@@ -3,12 +3,12 @@ Summary:
     fws_file 単体動作確認デモモジュール。
 Description:
     ワークスペースの実ファイルには一切触れず、tempfile.TemporaryDirectory 配下の
-    隔離サンドボックス内でのみ作成・読込・コピー・タイムスタンプ付きコピー・移動・
+    隔離サンドボックス内でのみ作成・読込・アトミック書き込み・コピー・タイムスタンプ付きコピー・移動・
     ファイル名無害化・重複回避パス生成・バイトサイズ整形・ディレクトリ探索を安全に確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    5.6.0.0
+    1.0.0.0
 """
 
 from collections.abc import Callable
@@ -98,6 +98,44 @@ def _on_write_read_click(
     log_callback(
         "fws_file",
         f"write/read_text_all 完了: {target_path.name} ({len(read_back)} 文字)",
+    )
+
+
+def _on_atomic_write_click(
+    sandbox_root: Path,
+    ent_filename: ttk.Entry,
+    txt_preview: tk.Text,
+    lst_entries: tk.Listbox,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        open_atomic_write を用いて隔離サンドボックス内へアトミック書き込みを行います。
+    Description:
+        未作成サブディレクトリ atomic_check 配下へテキストを書き込み、
+        読み戻し文字数とサンドボックス一覧を更新して .tmp が残らないことを確認します。
+    Args:
+        sandbox_root: Path - 隔離一時ディレクトリのルートパス。
+        ent_filename: ttk.Entry - 操作対象ファイル名入力欄。
+        txt_preview: tk.Text - テキスト編集・プレビュー欄。
+        lst_entries: tk.Listbox - エントリ一覧表示用リストボックス。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    raw_name: str = fws_file.get_file_name(
+        fws_file.string_to_path(ent_filename.get() or "atomic_note.txt")
+    )
+    target_path: Path = sandbox_root / "atomic_check" / (raw_name or "atomic_note.txt")
+    body: str = txt_preview.get("1.0", "end-1c")
+    with fws_file.open_atomic_write(target_path) as tmp_file:
+        tmp_file.write(body)
+    read_back: str = fws_file.read_text_all(target_path)
+    _refresh_sandbox_tree(sandbox_root, lst_entries)
+    rel_path_str: str = target_path.relative_to(sandbox_root).as_posix()
+    log_callback(
+        "fws_file",
+        f"open_atomic_write() 完了: {rel_path_str} ({len(read_back)} 文字)",
     )
 
 
@@ -503,6 +541,20 @@ def build_demo(
         text="サイズ整形 (format_file_size)",
         command=partial(_on_format_file_size_click, txt_preview, log_callback),
     )
-    btn_format_size.pack(side=tk.LEFT)
+    btn_format_size.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_atomic_write: ttk.Button = ttk.Button(
+        frm_toolbar_ext,
+        text="アトミック書込 (open_atomic_write)",
+        command=partial(
+            _on_atomic_write_click,
+            sandbox_root,
+            ent_filename,
+            txt_preview,
+            lst_entries,
+            log_callback,
+        ),
+    )
+    btn_atomic_write.pack(side=tk.LEFT)
 
     _refresh_sandbox_tree(sandbox_root, lst_entries)

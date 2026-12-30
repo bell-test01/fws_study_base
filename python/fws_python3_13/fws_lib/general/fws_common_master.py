@@ -4,11 +4,12 @@ Summary:
 Description:
     fws_master_common.db から起動当日の有効期間に該当する共通（T0000）および
     自アプリ（tool_id）のメッセージ・固定値マスタを読み取り専用でロードし、
-    メッセージ解決APIおよび固定値取得APIを提供します。
+    共通マスタスキーマ初期化・各アプリ init_db.sql 実行を含む一括初期化API、
+    メッセージ解決API、および固定値取得APIを提供します。
 Attachment:
     なし
 Version:
-    5.6.0.0
+    1.0.0.0
 """
 #region imports
 from datetime import date
@@ -18,6 +19,7 @@ from pathlib import Path
 import re
 from typing import Any
 
+from fws_lib.constant import fws_const_lib
 from fws_lib.general import fws_file
 from fws_lib.general import fws_sqlite
 from fws_lib.general import fws_string
@@ -27,6 +29,11 @@ from fws_lib.general import fws_string
 #region constants
 COMMON_TOOL_ID: str = "T0000"
 """str - 全アプリ共通マスタ用のツールID"""
+
+_PATH_INIT_SCHEMA_SQL: Path = (
+    Path(__file__).resolve().parent / "sql" / "init_master_common.sql"
+)
+"""Path - 共通マスタDBスキーマ初期化SQLファイルパス"""
 
 _PLACEHOLDER_PATTERN: re.Pattern[str] = re.compile(r"\{(\d+)\}")
 """re.Pattern[str] - メッセージ内の数値プレースホルダー（{0}, {1} 等）検出パターン"""
@@ -67,6 +74,61 @@ _CODE_VALUE_GROUPS: dict[str, dict[Any, str]] = {}
 
 
 #region public functions
+def setup_and_initialize(
+    master_common_db_path: Path,
+    init_db_sql_path: Path,
+    tool_id: str,
+    app_db_path: Path | None = None,
+    attach_db_paths: dict[str, str | Path] | None = None,
+) -> None:
+    """
+    Summary:
+        共通マスタDBのスキーマ作成、各アプリDB初期化SQLの実行、およびキャッシュ読込を一括実行します。
+    Description:
+        ① 共通マスタDBの親ディレクトリを作成し、init_master_common.sql を実行して3テーブルを構築します。
+        ② app_db_path（未指定時は ":memory:"）に接続し、fws_master_common および任意の追加DBを
+           ATTACH した状態で init_db_sql_path を実行します。
+        ③ initialize() を呼び出して指定 tool_id の有効レコードを内部キャッシュへロードします。
+    Args:
+        master_common_db_path: Path - 共通マスタDBファイルのパス。
+        init_db_sql_path: Path - 各アプリ共通のDB初期化SQLファイルのパス（fws_master_common.* への INSERT OR IGNORE 想定）。
+        tool_id: str - 読み込み対象のアプリケーションツールID（例: "T0005"）。
+        app_db_path: Path | None - 自アプリDBファイルのパス。未指定（None）の場合は ":memory:" をメインDBとして使用。
+        attach_db_paths: dict[str, str | Path] | None - 追加でATTACHするDBのエイリアス名とパスの辞書。
+    Returns:
+        None - 戻り値なし。
+    Raises:
+        FileNotFoundError: スキーマ初期化SQLまたはアプリDB初期化SQLファイルが存在しない場合。
+        ValueError: master_code_value の value_type または値の型変換が不正な場合。
+    Example:
+        fws_common_master.setup_and_initialize(
+            Path("db/fws_master_common.db"),
+            Path("data/init_db.sql"),
+            "T0005",
+            app_db_path=Path("db/fws_sample_app.db"),
+        )
+        # -> None (DB初期化・初期データ投入・キャッシュ読込を一括実行)
+    """
+    # ① 共通マスタDB未存在時は自動作成＋3テーブル構築、既存時は冪等保持
+    fws_file.create_dir(master_common_db_path.parent)
+    init_schema_sql: str = fws_file.read_text_all(_PATH_INIT_SCHEMA_SQL)
+    with fws_sqlite.FwsSqlite(master_common_db_path) as fws_sqlite_obj:
+        fws_sqlite_obj.execute_script(init_schema_sql)
+
+    # ② 自アプリDB（未指定時は :memory:）へ fws_master_common 等を ATTACH して init_db.sql を実行
+    main_db_path: str | Path = app_db_path if app_db_path is not None else ":memory:"
+    merged_attach_db_paths: dict[str, str | Path] = (
+        dict(attach_db_paths) if attach_db_paths is not None else {}
+    )
+    merged_attach_db_paths[fws_const_lib.DB_NAME_MASTER_COMMON] = master_common_db_path
+    init_db_sql: str = fws_file.read_text_all(init_db_sql_path)
+    with fws_sqlite.FwsSqlite(main_db_path, merged_attach_db_paths) as fws_sqlite_obj:
+        fws_sqlite_obj.execute_script(init_db_sql)
+
+    # ③ 指定 tool_id の有効レコードを内部キャッシュへロード
+    initialize(master_common_db_path, tool_id)
+
+
 def initialize(master_common_db_path: Path, tool_id: str) -> None:
     """
     Summary:

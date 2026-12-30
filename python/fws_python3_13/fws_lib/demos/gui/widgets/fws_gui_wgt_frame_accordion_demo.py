@@ -3,19 +3,93 @@ Summary:
     fws_gui_wgt_frame_accordion 単体動作確認デモモジュール。
 Description:
     FwsFrameAccordion のヘッダークリック開閉、expand / collapse / set_title 操作、
-    および <<AccordionToggled>> 仮想イベントを確認するデモUIを構築します。
+    および @on_event による EVENT_FRM_ACCORDION_CHANGE イベント通知を確認するデモUIを構築します。
 Attachment:
-    fws_apps/tkinter/fws_dev_preview/docs_fws_dev_preview/implementation_plan.md
+    fws_tools/tkinter/fws_dev_preview/docs_fws_dev_preview/implementation_plan.md
 Version:
-    2.3.0.0
+    1.0.0.0
 """
-
+#region imports
 from collections.abc import Callable
 from functools import partial
 import tkinter as tk
 from tkinter import ttk
 
 from fws_lib.gui.widgets import fws_gui_wgt_frame_accordion
+from fws_lib.gui.widgets import fws_gui_wgt_window
+#endregion
+
+
+#region classes
+class FwsDemoFrameAccordionEventHandler:
+    """
+    Summary:
+        FwsFrameAccordion の開閉状態変化イベントを受信してログ記録するハンドラクラス。
+    Description:
+        @on_event で EVENT_FRM_ACCORDION_CHANGE を購読し、
+        タイトルと展開状態をイベントログへ出力します。
+    Example:
+        fws_demo_frame_accordion_event_handler_obj = FwsDemoFrameAccordionEventHandler(
+            fws_frame_accordion_obj, log_callback
+        )
+        # -> <FwsDemoFrameAccordionEventHandler object>
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        fws_frame_accordion_obj: fws_gui_wgt_frame_accordion.FwsFrameAccordion,
+        log_callback: Callable[[str, str], None],
+    ) -> None:
+        """
+        Summary:
+            対象アコーディオンとログコールバックを保持して初期化します。
+        Args:
+            fws_frame_accordion_obj: fws_gui_wgt_frame_accordion.FwsFrameAccordion - 対象アコーディオンウィジェット。
+            log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_demo_frame_accordion_event_handler_obj = FwsDemoFrameAccordionEventHandler(
+                fws_frame_accordion_obj, log_callback
+            )
+            # -> <FwsDemoFrameAccordionEventHandler object>
+        """
+        self._fws_frame_accordion_obj: fws_gui_wgt_frame_accordion.FwsFrameAccordion = (
+            fws_frame_accordion_obj
+        )
+        """fws_gui_wgt_frame_accordion.FwsFrameAccordion - 対象アコーディオンウィジェット"""
+        self._log_callback: Callable[[str, str], None] = log_callback
+        """Callable[[str, str], None] - イベントログ追記コールバック"""
+    #endregion
+
+    #region Public Methods
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_frame_accordion.FwsFrameAccordion.EVENT_FRM_ACCORDION_CHANGE
+    )
+    def frm_accordion_change(self, is_expanded: bool) -> None:
+        """
+        Summary:
+            アコーディオン開閉イベントを受信して状態をログへ記録します。
+        Description:
+            受信した展開フラグとアコーディオンの現在タイトルをイベントログへ追記します。
+        Args:
+            is_expanded: bool - 変更後の展開状態フラグ（True: 展開, False: 折りたたみ）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            アコーディオン開閉操作 - タイトルと開閉状態がイベントログへ出力される。
+        """
+        state_label: str = "展開" if is_expanded else "折りたたみ"
+        self._log_callback(
+            fws_gui_wgt_frame_accordion.FwsFrameAccordion.EVENT_FRM_ACCORDION_CHANGE,
+            f"{self._fws_frame_accordion_obj.get_title()} -> {state_label}",
+        )
+    #endregion
+#endregion
+
+
+#region Private Functions
 
 
 def _on_expand_click(
@@ -73,30 +147,10 @@ def _on_rename_click(
     log_callback("FwsFrameAccordion", f"set_title(): {new_title}")
 
 
-def _on_accordion_toggled(
-    fws_frame_accordion_obj: fws_gui_wgt_frame_accordion.FwsFrameAccordion,
-    log_callback: Callable[[str, str], None],
-    _event: tk.Event | None = None,
-) -> None:
-    """
-    Summary:
-        <<AccordionToggled>> 仮想イベントを受信して開閉状態を記録します。
-    Description:
-        現在の展開状態とタイトルを取得してイベントログへ追記します。
-    Args:
-        fws_frame_accordion_obj: fws_gui_wgt_frame_accordion.FwsFrameAccordion - 対象アコーディオンウィジェット。
-        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
-        _event: tk.Event | None - Tkinter 仮想イベントオブジェクト（省略可）。
-    Returns:
-        None - 戻り値なし。
-    """
-    state_label: str = "展開" if fws_frame_accordion_obj.is_expanded else "折りたたみ"
-    log_callback(
-        "<<AccordionToggled>>",
-        f"{fws_frame_accordion_obj.get_title()} -> {state_label}",
-    )
+#endregion
 
 
+#region Public Functions
 def build_demo(
     parent: ttk.Frame,
     log_callback: Callable[[str, str], None],
@@ -106,12 +160,15 @@ def build_demo(
         FwsFrameAccordion の単体動作確認ステージを構築します。
     Description:
         アコーディオンウィジェット本体および expand / collapse / set_title 操作ボタンを配置し、
-        <<AccordionToggled>> イベントを購読するデモUIを構築します。
+        EVENT_FRM_ACCORDION_CHANGE ハンドラを登録するデモUIを構築します。
     Args:
         parent: ttk.Frame - デモウィジェット配置先の親フレーム。
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
+    Example:
+        build_demo(frm_stage, log_callback)
+        # -> None (デモUIを指定フレーム内へ構築)
     """
     parent.columnconfigure(0, weight=1)
     parent.rowconfigure(0, weight=1)
@@ -137,7 +194,7 @@ def build_demo(
         fws_frame_accordion_obj.container,
         text=(
             "FwsFrameAccordion 単体のボディ領域です。"
-            "ヘッダークリックまたは上部のボタンで開閉および <<AccordionToggled>> イベントを確認できます。"
+            "ヘッダークリックまたは上部のボタンで開閉および @on_event 通知を確認できます。"
         ),
         wraplength=640,
         justify=tk.LEFT,
@@ -169,7 +226,13 @@ def build_demo(
     )
     btn_rename.pack(side=tk.LEFT)
 
-    fws_frame_accordion_obj.bind(
-        "<<AccordionToggled>>",
-        partial(_on_accordion_toggled, fws_frame_accordion_obj, log_callback),
+    fws_demo_frame_accordion_event_handler_obj: FwsDemoFrameAccordionEventHandler = (
+        FwsDemoFrameAccordionEventHandler(fws_frame_accordion_obj, log_callback)
     )
+    top_window: tk.Misc = parent.winfo_toplevel()
+    if isinstance(
+        top_window,
+        (fws_gui_wgt_window.FwsTk, fws_gui_wgt_window.FwsToplevel),
+    ):
+        top_window.set_event_handler(fws_demo_frame_accordion_event_handler_obj)
+#endregion

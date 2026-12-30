@@ -3,14 +3,16 @@ Summary:
     fws_gui_util_window 単体動作確認デモモジュール。
 Description:
     ボタン押下で開く専用の検証用 Toplevel ウィンドウに対してのみ、
-    setup_child_window（-topmost / -alpha 継承確認含む） / center_window /
-    set_window_topmost / set_window_alpha / set_min_size / bring_to_front /
-    bind_escape_to_close / get_normal_window_size / maximize_window を実行し、
+    setup_child_window（-topmost / -alpha 継承確認含む） /
+    inherit_parent_window_attributes / center_window_on_parent / restore_geometry /
+    center_window / set_window_topmost / set_window_alpha / set_min_size /
+    bring_to_front / bind_escape_to_close / get_normal_window_size / maximize_window /
+    set_window_size を実行し、
     メインウィンドウを汚さずにウィンドウ操作を確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    5.6.0.0
+    1.0.0.0
 """
 
 #region imports
@@ -60,7 +62,7 @@ def build_demo(
     lbl_guide.grid(row=0, column=0, pady=(0, 8), sticky=tk.W)
 
     lbl_status: ttk.Label = ttk.Label(frm_root, text="テストウィンドウ状態: 未起動")
-    lbl_status.grid(row=5, column=0, pady=(8, 0), sticky=tk.W)
+    lbl_status.grid(row=6, column=0, pady=(8, 0), sticky=tk.W)
 
     window_state: dict[str, Any] = {"win_test": None}
     var_topmost: tk.BooleanVar = tk.BooleanVar(value=False)
@@ -178,7 +180,42 @@ def build_demo(
         text="負座標クランプ確認 (center_window)",
         command=partial(_on_center_clamp_click, window_state, log_callback),
     )
-    btn_center_clamp.pack(side=tk.LEFT)
+    btn_center_clamp.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_restore_geom: ttk.Button = ttk.Button(
+        frm_row4,
+        text="サイズのみ復元 460x280 (restore_geometry)",
+        command=partial(_on_restore_geometry_click, window_state, log_callback),
+    )
+    btn_restore_geom.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_set_window_size: ttk.Button = ttk.Button(
+        frm_row4,
+        text="サイズ適用 460x280 (set_window_size)",
+        command=partial(_on_set_window_size_click, window_state, log_callback),
+    )
+    btn_set_window_size.pack(side=tk.LEFT)
+
+    frm_row5: ttk.Frame = ttk.Frame(frm_root)
+    frm_row5.grid(row=5, column=0, pady=(6, 0), sticky=tk.W)
+
+    btn_inherit_attrs: ttk.Button = ttk.Button(
+        frm_row5,
+        text="親属性継承 (inherit_parent_window_attributes)",
+        command=partial(
+            _on_inherit_attrs_click, frm_root, window_state, log_callback
+        ),
+    )
+    btn_inherit_attrs.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_center_on_parent: ttk.Button = ttk.Button(
+        frm_row5,
+        text="親中央配置 (center_window_on_parent)",
+        command=partial(
+            _on_center_on_parent_click, frm_root, window_state, log_callback
+        ),
+    )
+    btn_center_on_parent.pack(side=tk.LEFT)
 #endregion
 
 
@@ -634,4 +671,112 @@ def _on_restore_normal_click(
         return
     win_test.state("normal")
     log_callback("fws_gui_util_window", 'win_test.state("normal") 実行')
+
+
+def _on_restore_geometry_click(
+    window_state: dict[str, Any],
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        restore_geometry() でテスト用 Toplevel のサイズ（WxH）のみを復元します。
+    Description:
+        座標情報付きのジオメトリ文字列を渡し、位置を保持したままサイズのみ 460x280 に更新します。
+    Args:
+        window_state: dict[str, Any] - テストウィンドウ参照を保持する状態辞書。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    win_test: tk.Toplevel | None = _get_active_test_window(window_state, log_callback)
+    if win_test is None:
+        return
+    fws_gui_util_window.restore_geometry(win_test, "460x280+999+999")
+    log_callback(
+        "fws_gui_util_window",
+        'restore_geometry(win_test, "460x280+999+999") 実行（サイズのみ適用）',
+    )
+
+
+def _on_inherit_attrs_click(
+    parent_frame: ttk.Frame,
+    window_state: dict[str, Any],
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        inherit_parent_window_attributes() で親トップレベルの属性をテスト用 Toplevel へ継承します。
+    Description:
+        親ウィンドウの最前面・透過度属性を継承し、適用後の属性値をログへ出力します。
+    Args:
+        parent_frame: ttk.Frame - デモルートフレーム。
+        window_state: dict[str, Any] - テストウィンドウ参照を保持する状態辞書。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    win_test: tk.Toplevel | None = _get_active_test_window(window_state, log_callback)
+    if win_test is None:
+        return
+    top_parent: tk.Misc = fws_gui_util_window.inherit_parent_window_attributes(
+        win_test, parent_frame
+    )
+    log_callback(
+        "fws_gui_util_window",
+        f"inherit_parent_window_attributes() 完了: parent={top_parent.winfo_class()}, "
+        f"topmost={bool(win_test.attributes('-topmost'))}, "
+        f"alpha={float(win_test.attributes('-alpha')):.2f}",
+    )
+
+
+def _on_center_on_parent_click(
+    parent_frame: ttk.Frame,
+    window_state: dict[str, Any],
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        center_window_on_parent() でテスト用 Toplevel を実測サイズのまま親中央へ再配置します。
+    Description:
+        width / height 省略呼び出しにより現在の実測サイズを保持したまま親ウィンドウ中央へ移動します。
+    Args:
+        parent_frame: ttk.Frame - デモルートフレーム。
+        window_state: dict[str, Any] - テストウィンドウ参照を保持する状態辞書。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    win_test: tk.Toplevel | None = _get_active_test_window(window_state, log_callback)
+    if win_test is None:
+        return
+    fws_gui_util_window.center_window_on_parent(win_test, parent_frame)
+    log_callback(
+        "fws_gui_util_window",
+        "center_window_on_parent(win_test, parent_frame) 実行（実測サイズで中央配置）",
+    )
+
+
+def _on_set_window_size_click(
+    window_state: dict[str, Any],
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        set_window_size() でテスト用 Toplevel のサイズ（WxH）のみを適用します。
+    Description:
+        幅・高さを検証して 460x280 に更新し、イベントログへ出力します。
+    Args:
+        window_state: dict[str, Any] - テストウィンドウ参照を保持する状態辞書。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    win_test: tk.Toplevel | None = _get_active_test_window(window_state, log_callback)
+    if win_test is None:
+        return
+    fws_gui_util_window.set_window_size(win_test, 460, 280)
+    log_callback(
+        "fws_gui_util_window",
+        "set_window_size(win_test, 460, 280) 実行",
+    )
 #endregion

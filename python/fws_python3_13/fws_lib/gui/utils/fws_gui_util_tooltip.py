@@ -8,7 +8,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.6.0.0
+    1.0.0.0
 """
 #region imports
 import tkinter as tk

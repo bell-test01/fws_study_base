@@ -1,1660 +1,2362 @@
 """
 Summary:
-    メイン画面イベント処理モジュール。
+    チャットテンプレートアプリ メイン画面のイベント制御モジュール。
 Description:
-    fws_chat_template アプリケーションのメイン画面UIイベント受付、最前面固定・透過度制御、
-    時系列タスクカードの追加・削除管理、Viewウィジェット操作、およびウィンドウ終了時のセッション保存を行います。
+    3層構成（Event -> Business -> DAO）でチケット業務ロジック・Description解析比較ロジック・
+    時系列タスク業務ロジックおよびメイン画面ビューを統括し、セッション復元・保存、
+    Ctrl+Alt+F5／ボタンによるマスタ再読込、フォントサイズ更新、チケット検索・単一PK優先ロック・保存・削除、
+    Description取込・差分比較・機器反映、外部リンク・ファイル起動、および時系列タスク管理を制御します。
 ScreenName:
-    メイン画面
+    チャットテンプレートメイン画面
 Attachment:
-    docs_fws_chat_template/implementation_plan.md
+    なし
 Version:
-    0.69.1.0
+    1.1.0.0
 """
+
 #region imports
-import tkinter as tk
-from pathlib                                                    import Path
-from typing                                                     import Any
-from fws_lib.gui.utils                                          import (
-    fws_gui_util_dialog,
-    fws_gui_util_style,
-    fws_gui_util_window,
+from datetime import datetime
+import functools
+from pathlib import Path
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.general import fws_common_master
+from fws_lib.general import fws_json
+from fws_lib.general import fws_process
+from fws_lib.gui.utils import fws_gui_util_dialog
+from fws_lib.gui.widgets import fws_gui_wgt_folder_file_list
+from fws_lib.gui.widgets import fws_gui_wgt_hyperlink
+from fws_lib.gui.widgets import fws_gui_wgt_status_bar
+from fws_lib.gui.widgets import fws_gui_wgt_treeview_hierarchy_editable
+from fws_lib.gui.widgets import fws_gui_wgt_window
+
+from fws_apps.tkinter.fws_chat_template.businesses.business import (
+    fws_business_chat_template_description_import,
 )
-from fws_apps.tkinter.fws_chat_template.constant                import fws_const_chat_template
-from fws_apps.tkinter.fws_chat_template.views.event             import fws_event_chat_template_work_folder_select
-from fws_apps.tkinter.fws_chat_template.views.logic             import fws_logic_chat_template
-from fws_apps.tkinter.fws_chat_template.views.view              import fws_view_chat_template
-from fws_apps.tkinter.fws_chat_template.views.view.component    import fws_view_component_chat_template_timeline_block
+from fws_apps.tkinter.fws_chat_template.businesses.business import (
+    fws_business_chat_template_ticket,
+)
+from fws_apps.tkinter.fws_chat_template.businesses.business import (
+    fws_business_chat_template_timeline,
+)
+from fws_apps.tkinter.fws_chat_template.constant import fws_const_chat_template
+from fws_apps.tkinter.fws_chat_template.constant import fws_types_chat_template
+from fws_apps.tkinter.fws_chat_template.views.event import (
+    fws_event_chat_template_description_import,
+)
+from fws_apps.tkinter.fws_chat_template.views.event import (
+    fws_event_chat_template_folder_select,
+)
+from fws_apps.tkinter.fws_chat_template.views.view import fws_view_chat_template
+from fws_apps.tkinter.fws_chat_template.views.view.component import (
+    fws_view_component_chat_template_description_pane,
+)
+from fws_apps.tkinter.fws_chat_template.views.view.component import (
+    fws_view_component_chat_template_device_pane,
+)
+from fws_apps.tkinter.fws_chat_template.views.view.component import (
+    fws_view_component_chat_template_engineer_pane,
+)
+from fws_apps.tkinter.fws_chat_template.views.view.component import (
+    fws_view_component_chat_template_settings_pane,
+)
+from fws_apps.tkinter.fws_chat_template.views.view.component import (
+    fws_view_component_chat_template_ticket_header,
+)
+from fws_apps.tkinter.fws_chat_template.views.view.component import (
+    fws_view_component_chat_template_timeline_list,
+)
+from fws_apps.tkinter.fws_chat_template.views.view.component import (
+    fws_view_component_chat_template_timeline_workspace,
+)
+from fws_apps.tkinter.fws_chat_template.views.view.component.timeline_card import (
+    fws_view_timeline_card_chat_template_base,
+)
+from fws_apps.tkinter.fws_chat_template.views.view.component.timeline_card import (
+    fws_view_timeline_card_chat_template_onsite_prep,
+)
 #endregion
 
-#region class
+
+#region classes
 class FwsEventChatTemplate:
     """
     Summary:
-        メイン画面イベントクラス。
+        チャットテンプレートアプリ メイン画面のイベント制御クラス。
     Description:
-        メイン画面のEvent層を提供し、Viewの保持、最前面固定・透過度制御イベントのバインド、
-        時系列タスクカードの追加・削除イベント制御、および画面終了時のセッション保存処理を行います。
+        Business 3種とメイン画面 View を内部で生成・保持し、@on_event デコレータで
+        全画面・全コンポーネントのイベントを受信して業務処理および UI 更新を実行します。
+    Example:
+        fws_event_chat_template_obj = FwsEventChatTemplate()
+        # -> <FwsEventChatTemplate object>
     """
 
     #region Constructor
     def __init__(self) -> None:
         """
         Summary:
-            コンストラクタ。
-        Description:
-            メイン画面ViewおよびLogicを初期化し、イベントのバインドおよび起動時初期表示設定を行います。
+            業務ロジック3種とメイン画面ビューを生成し、イベントハンドラを登録します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_event_chat_template_obj = FwsEventChatTemplate()
+            # -> <FwsEventChatTemplate object>
         """
-        self._fws_view_chat_template_obj: fws_view_chat_template.FwsViewChatTemplate = fws_view_chat_template.FwsViewChatTemplate()
-        """fws_view_chat_template.FwsViewChatTemplate - メイン画面ビューインスタンス"""
-        self._fws_view_chat_template_obj.build_ui()
+        self._fws_business_chat_template_ticket_obj: (
+            fws_business_chat_template_ticket.FwsBusinessChatTemplateTicket
+        ) = fws_business_chat_template_ticket.FwsBusinessChatTemplateTicket()
+        """FwsBusinessChatTemplateTicket - チケット・マスタ・フォルダ連携業務ロジック"""
+        self._fws_business_chat_template_description_import_obj: (
+            fws_business_chat_template_description_import.FwsBusinessChatTemplateDescriptionImport
+        ) = fws_business_chat_template_description_import.FwsBusinessChatTemplateDescriptionImport()
+        """FwsBusinessChatTemplateDescriptionImport - Description解析・差分比較業務ロジック"""
+        self._fws_business_chat_template_timeline_obj: (
+            fws_business_chat_template_timeline.FwsBusinessChatTemplateTimeline
+        ) = fws_business_chat_template_timeline.FwsBusinessChatTemplateTimeline()
+        """FwsBusinessChatTemplateTimeline - 時系列タスク業務ロジック"""
+        self._fws_view_chat_template_obj: fws_view_chat_template.FwsViewChatTemplate = (
+            fws_view_chat_template.FwsViewChatTemplate()
+        )
+        """FwsViewChatTemplate - メイン画面ビューインスタンス"""
 
-
-        self._fws_logic_chat_template_obj: fws_logic_chat_template.FwsLogicChatTemplate = fws_logic_chat_template.FwsLogicChatTemplate()
-        """fws_logic_chat_template.FwsLogicChatTemplate - メイン画面ロジックインスタンス"""
-
-        self._candidate_priorities: list[str] = []
-        """list[str] - 優先度の候補リスト"""
-
-        self._candidate_ticket_numbers: list[str] = []
-        """list[str] - チケット番号の候補リスト"""
-
-        self._candidate_prefectures: list[str] = []
-        """list[str] - 県域の候補リスト"""
-
-        self._candidate_building_names: list[str] = []
-        """list[str] - ビル名の候補リスト"""
-
+        self._session_data: dict[str, Any] = {}
+        """dict[str, Any] - セッションJSONの main セクション保持辞書"""
         self._is_key_locked: bool = False
-        """bool - チケットキー確定・ロック状態フラグ"""
-
+        """bool - チケット番号ロック状態フラグ"""
+        self._db_ticket_record: fws_types_chat_template.FwsTicketFullData | None = None
+        """FwsTicketFullData | None - 比較・編集基準のDB保存済みチケット完全データ"""
+        self._current_parsed_data: fws_types_chat_template.FwsDescriptionImportData | None = None
+        """FwsDescriptionImportData | None - 現在のDescription解析構造データ"""
+        self._current_tasks: list[fws_types_chat_template.FwsTimelineTaskRecord] = []
+        """list[FwsTimelineTaskRecord] - 表示中チケットの時系列タスク一覧"""
         self._work_folder_candidates: list[str] = []
-        """list[str] - 現在のチケット番号に一致する作業フォルダ候補リスト"""
+        """list[str] - 現在の作業フォルダ候補パスリスト"""
+        self._manual_folder_candidates: list[str] = []
+        """list[str] - 選択中機器の手順書フォルダ候補パスリスト"""
+        self._r_spare_records: list[fws_types_chat_template.FwsRSpareMasterRecord] = []
+        """list[FwsRSpareMasterRecord] - R指定予備品マスタキャッシュ"""
 
-        # 機種マスタデータをDBから取得してテーブルコンポーネントへ設定
-        model_names: list[str] = self._fws_logic_chat_template_obj.get_device_model_names()
-        self._fws_view_chat_template_obj.tbl_target_device.set_model_candidates(model_names)
-        self._fws_view_chat_template_obj.tbl_onsite_spare.set_model_candidates(model_names)
+        self._candidate_urgencies: list[str] = []
+        """list[str] - 緊急度コンボボックス候補キャッシュ"""
+        self._candidate_ticket_numbers: list[str] = []
+        """list[str] - チケット番号コンボボックス候補キャッシュ"""
+        self._candidate_prefectures: list[str] = []
+        """list[str] - 県域コンボボックス候補キャッシュ"""
+        self._candidate_building_names: list[str] = []
+        """list[str] - ビル名コンボボックス候補キャッシュ"""
 
-        # 交換パーツマスタデータをDBから取得してテーブルコンポーネントへ設定
-        part_names: list[str] = self._fws_logic_chat_template_obj.get_part_names()
-        self._fws_view_chat_template_obj.tbl_target_device.set_part_candidates(part_names)
-
-        # R指定予備品マスタデータをDBから取得してテーブルコンポーネントへ設定
-        r_spare_records: list[dict[str, str]] = self._fws_logic_chat_template_obj.get_r_spare_master_records()
-        self._fws_view_chat_template_obj.tbl_target_device.set_r_spare_records(r_spare_records)
-        self._fws_view_chat_template_obj.tbl_onsite_spare.set_r_spare_records(r_spare_records)
-
-        
-        self._bind_events()
-        self._load_initial_display()
-
-    def _bind_events(self) -> None:
-        """
-        Summary:
-            画面イベントのバインドを行います。
-        Description:
-            最前面固定チェックボックス切り替え、透過度スライダー変更、機器情報操作、
-            チケット情報確定・曖昧検索、時系列作業分類選択、メニュー項目ダブルクリック、およびウィンドウ終了イベントを設定します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        # 最前面固定・透過度制御イベント
-        self._fws_view_chat_template_obj.chk_topmost.configure(command=self.chk_topmost_click)
-        self._fws_view_chat_template_obj.scl_alpha.configure(command=self.scl_alpha_change)
-
-        # 作業対象機器登録グリッドイベント
-        self._fws_view_chat_template_obj.tbl_target_device.set_callbacks(
-            device_docs_provider=self._get_device_docs,
-            on_folder_click=self.txt_device_folder_click,
-        )
-
-        # オンサイト報告予備品管理イベント
-        self._fws_view_chat_template_obj.tbl_onsite_spare.set_callbacks(
-            ticket_rm_provider=self._get_specified_spares_records,
-        )
-
-        # チケット基本情報・Descriptionイベント
-        # cmb_priority
-        self._fws_view_chat_template_obj.cmb_priority.bind("<<ComboboxSelected>>", self.cmb_priority_confirm)
-        self._fws_view_chat_template_obj.cmb_priority.bind("<Return>", self.cmb_priority_confirm)
-        self._fws_view_chat_template_obj.cmb_priority.bind("<FocusOut>", self.cmb_priority_confirm)
-        self._fws_view_chat_template_obj.cmb_priority.bind("<KeyRelease>", self.cmb_priority_key_release)
-
-        # cmb_ticket_number
-        self._fws_view_chat_template_obj.cmb_ticket_number.bind("<<ComboboxSelected>>", self.cmb_ticket_number_confirm)
-        self._fws_view_chat_template_obj.cmb_ticket_number.bind("<Return>", self.cmb_ticket_number_confirm)
-        self._fws_view_chat_template_obj.cmb_ticket_number.bind("<FocusOut>", self.cmb_ticket_number_confirm)
-        self._fws_view_chat_template_obj.cmb_ticket_number.bind("<KeyRelease>", self.cmb_ticket_number_key_release)
-
-        # cmb_prefecture
-        self._fws_view_chat_template_obj.cmb_prefecture.bind("<<ComboboxSelected>>", self.cmb_prefecture_confirm)
-        self._fws_view_chat_template_obj.cmb_prefecture.bind("<Return>", self.cmb_prefecture_confirm)
-        self._fws_view_chat_template_obj.cmb_prefecture.bind("<FocusOut>", self.cmb_prefecture_confirm)
-        self._fws_view_chat_template_obj.cmb_prefecture.bind("<KeyRelease>", self.cmb_prefecture_key_release)
-
-        # cmb_building_name
-        self._fws_view_chat_template_obj.cmb_building_name.bind("<<ComboboxSelected>>", self.cmb_building_name_confirm)
-        self._fws_view_chat_template_obj.cmb_building_name.bind("<Return>", self.cmb_building_name_confirm)
-        self._fws_view_chat_template_obj.cmb_building_name.bind("<FocusOut>", self.cmb_building_name_confirm)
-        self._fws_view_chat_template_obj.cmb_building_name.bind("<KeyRelease>", self.cmb_building_name_key_release)
-
-        self._fws_view_chat_template_obj.btn_delete.configure(command=self.btn_delete_click)
-        self._fws_view_chat_template_obj.btn_unlock.configure(command=self.btn_unlock_click)
-        self._fws_view_chat_template_obj.btn_save.configure(command=self.btn_save_click)
-        self._fws_view_chat_template_obj.txt_work_folder.set_callbacks(on_click=self.txt_work_folder_click)
-
-        # Descriptionブロックイベント
-        self._fws_view_chat_template_obj.blk_desc.set_callbacks(
-            on_compare=self.btn_desc_compare_click,
-        )
-
-        # 設定タブイベント
-        self._fws_view_chat_template_obj.ent_winmerge_path.bind("<FocusOut>", self.ent_winmerge_path_focus_out)
-        self._fws_view_chat_template_obj.ent_font_size.bind("<FocusOut>", self.ent_font_size_focus_out)
-        self._fws_view_chat_template_obj.ent_font_size.bind("<Return>", self.ent_font_size_key_press)
-        self._fws_view_chat_template_obj.chk_dark_mode.configure(command=self.chk_dark_mode_click)
-
-        # 時系列メニュー操作イベント
-        self._fws_view_chat_template_obj.cmb_work_category.bind("<<ComboboxSelected>>", self.cmb_work_category_select)
-        self._fws_view_chat_template_obj.lst_timeline_menu.bind("<Double-Button-1>", self.lst_timeline_menu_double_click)
-
-        # 時系列ブロックイベント
-        self._fws_view_chat_template_obj.blk_timeline.set_callbacks(
-            on_delete=self._on_card_deleted,
-            on_state_change=self._on_card_state_change,
-            on_memo_change=self._on_memo_changed,
-            on_complete_change=self._on_card_complete_changed,
-            on_reorder=self._on_cards_reordered,
-            device_provider=self._get_device_records,
-            onsite_spare_provider=self._fws_view_chat_template_obj.tbl_onsite_spare.get_data,
-            onsite_engineer_provider=self._fws_view_chat_template_obj.tbl_onsite_engineer.get_data,
-            on_folder_click=self.txt_device_folder_click,
-            on_file_double_click=self.trv_checksheet_files_double_click,
-            building_name_provider=self._get_building_name,
-            ticket_keys_provider=self._get_ticket_keys,
-            checksheet_path_resolver=self._fws_logic_chat_template_obj.resolve_checksheet_folder_path,
-            device_note_images_provider=self._fws_logic_chat_template_obj.get_device_note_images,
-        )
-
-        # 画面終了イベント
-        self._fws_view_chat_template_obj.protocol("WM_DELETE_WINDOW", self.win_main_close)
-
-    def _load_initial_display(self) -> None:
-        """
-        Summary:
-            起動時の初期表示設定を行います。
-        Description:
-            作業分類コンボボックスに分類一覧を設定し、初期値 "ALL" を選択して初期メニュー一覧を投入します。
-            チケット基本情報の全候補リストおよび過去保守員履歴候補リストを初期化します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        # 作業分類一覧の設定
-        categories: list[str] = self._fws_logic_chat_template_obj.get_work_categories()
-        self._fws_view_chat_template_obj.cmb_work_category["values"] = categories
-        self._fws_view_chat_template_obj.cmb_work_category.set("ALL")
-        self.cmb_work_category_select()
-
-        # チケット候補一覧の初期化
-        self._update_all_candidates()
-
-        # 過去オンサイト報告保守員履歴候補の初期化
-        self._refresh_onsite_engineer_history()
-
-        # WinMergeパスの初期表示設定
-        self._fws_view_chat_template_obj.ent_winmerge_path.delete(0, tk.END)
-        self._fws_view_chat_template_obj.ent_winmerge_path.insert(0, fws_const_chat_template.load_winmerge_path())
-
-        # フォントサイズの初期表示設定
-        current_font_size: int = fws_const_chat_template.load_font_size()
-        self._fws_view_chat_template_obj.ent_font_size.delete(0, tk.END)
-        self._fws_view_chat_template_obj.ent_font_size.insert(0, str(current_font_size))
-
-        # ダークモードの初期表示設定および適用
-        is_dark: bool = fws_const_chat_template.load_dark_mode()
-        self._fws_view_chat_template_obj.var_dark_mode.set(is_dark)
-        fws_gui_util_style.apply_color_mode(
-            self._fws_view_chat_template_obj,
-            is_dark,
-            app_font=self._fws_view_chat_template_obj.app_font,
-        )
-        self._fws_view_chat_template_obj.tbl_target_device.refresh_theme(sync_layout=False)
-        self._fws_view_chat_template_obj.tbl_onsite_spare.refresh_theme(sync_layout=False)
-        self._fws_view_chat_template_obj.tbl_onsite_engineer.refresh_theme(sync_layout=False)
-        self._fws_view_chat_template_obj.blk_timeline.refresh_theme(sync_layout=False)
-
-        self._set_status_msg(fws_const_chat_template.get_message(fws_const_chat_template.MSG_INFO_READY))
+        self._fws_view_chat_template_obj.set_event_handler(self)
     #endregion
 
-    #region PublicMethod
+    #region Public Methods
     def start(self) -> None:
         """
         Summary:
-            メイン画面のイベントループを開始します。
-        Description:
-            Tkinterのメインループを実行し、GUI画面を表示してイベント待機状態に入ります。
+            セッション復元とマスタ・候補・設定画面の初期読込を行い、イベントループを開始します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
+        Example:
+            fws_event_chat_template_obj.start()
+            # -> セッション復元・初期データ読込後にメイン画面を表示
         """
+        self._load_session()
+        self._load_masters_and_candidates()
         self._fws_view_chat_template_obj.mainloop()
 
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def chk_topmost_click(self) -> None:
-        """
-        Summary:
-            最前面固定チェックボックス押下時のイベント処理を行います。
-        Description:
-            最前面固定フラグ（var_topmost）の値を取得し、ウィンドウの最前面表示属性を切り替えます。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            最前面固定チェックボックスクリック - チェック状態に応じてウィンドウが最前面に固定または解除される。
-        """
-        is_topmost: bool = self._fws_view_chat_template_obj.var_topmost.get()
-        fws_gui_util_window.set_window_topmost(self._fws_view_chat_template_obj, is_topmost)
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def scl_alpha_change(self, event: Any = None) -> None:
-        """
-        Summary:
-            透過度スライダー変更時のイベント処理を行います。
-        Description:
-            スライダーの現在値（0.2〜1.0）を取得し、ウィンドウの透過度属性を設定します。
-        Args:
-            event: Any - スライダー値変更イベントオブジェクト（省略時はNone）。
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            透過度スライダードラッグ操作 - スライダー値に応じてウィンドウ全体の透明度が動的に変化する。
-        """
-        alpha_val: float = float(self._fws_view_chat_template_obj.scl_alpha.get())
-        fws_gui_util_window.set_window_alpha(self._fws_view_chat_template_obj, alpha_val)
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def cmb_work_category_select(self, event: Any = None) -> None:
-        """
-        Summary:
-            作業分類コンボボックス選択時のイベント処理を行います。
-        Description:
-            選択された作業分類に対応するタスクメニュー項目を取得し、メニューリストボックスへ反映します。
-        Args:
-            event: Any - コンボボックス選択イベントオブジェクト（省略時はNone）。
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            作業分類コンボボックス選択 - 選択された分類のタスク一覧がメニューリストボックスに表示される。
-        """
-        category_name: str = self._fws_view_chat_template_obj.cmb_work_category.get()
-        task_items: list[dict[str, str]] = self._fws_logic_chat_template_obj.get_task_menu_items(category_name)
-        self._fws_view_chat_template_obj.menu_task_items = task_items
-
-        self._fws_view_chat_template_obj.lst_timeline_menu.delete(0, tk.END)
-        for item in task_items:
-            self._fws_view_chat_template_obj.lst_timeline_menu.insert(tk.END, item["task_name"])
-
-        if task_items:
-            self._fws_view_chat_template_obj.lst_timeline_menu.selection_set(0)
-            self._fws_view_chat_template_obj.lst_timeline_menu.activate(0)
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def lst_timeline_menu_double_click(self, event: Any = None) -> None:
-        """
-        Summary:
-            時系列メニューリストボックスダブルクリック時のイベント処理を行います。
-        Description:
-            チケット番号・県域・ビル名の特定状態およびキーロック状態を検証し、未特定・未ロックの場合は
-            エラーメッセージを表示してタスクカードの追加をブロックします。
-            特定・ロック済みの場合はLogic層経由で新規タスクを即時DB登録（オートセーブ）し、
-            時系列ブロックコンポーネント（blk_timeline）に新しいタスクカードを追加します。
-        Args:
-            event: Any - ダブルクリックイベントオブジェクト（省略時はNone）。
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            メニュー項目ダブルクリック - チケット確定・ロック状態であれば該当タスクがDB即時登録され時系列エリアに追加される。
-        """
-        ticket_number, prefecture, building_name = self._get_ticket_keys()
-
-        # 右ペインはオートセーブ前提のため、キー3項目確定かつ保存ロック済みでない限り追加をブロックする
-        if not (ticket_number and prefecture and building_name):
-            self._set_status_msg(
-                fws_const_chat_template.get_message(
-                    fws_const_chat_template.MSG_WARN_REQUIRED_NOT_IDENTIFIED,
-                    [fws_const_chat_template.MSG_PARAM_TICKET_KEYS],
-                )
-            )
-            return
-
-        if not self._is_key_locked:
-            self._set_status_msg(
-                fws_const_chat_template.get_message(
-                    fws_const_chat_template.MSG_WARN_NOT_LOCKED_SAVE_FIRST,
-                    [
-                        fws_const_chat_template.MSG_PARAM_TICKET,
-                        fws_const_chat_template.MSG_PARAM_SAVE,
-                    ],
-                )
-            )
-            return
-
-        selected_indices: tuple[int, ...] = self._fws_view_chat_template_obj.lst_timeline_menu.curselection()
-        if not selected_indices:
-            return
-
-        idx: int = int(selected_indices[0])
-        task_info: dict[str, str] = self._fws_view_chat_template_obj.menu_task_items[idx]
-        task_template_id: str = task_info.get("task_template_id", "")
-        category_name: str = task_info.get("category_name", "")
-        task_name: str = task_info.get("task_name", "")
-
-        selected_card: fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard | None = (
-            self._fws_view_chat_template_obj.blk_timeline.selected_card
-        )
-        ordered_item_numbers: list[int] = (
-            self._fws_view_chat_template_obj.blk_timeline.get_ordered_item_numbers()
-        )
-
-        insert_after_item_number: int | None = (
-            selected_card.item_number if selected_card is not None else None
-        )
-        task_data: dict[str, Any] = self._fws_logic_chat_template_obj.add_timeline_task(
-            ticket_number=ticket_number,
-            prefecture=prefecture,
-            building_name=building_name,
-            category_name=category_name,
-            task_name=task_name,
-            task_template_id=task_template_id,
-            ordered_item_numbers=ordered_item_numbers,
-            insert_after_item_number=insert_after_item_number,
-        )
-
-        self._fws_view_chat_template_obj.blk_timeline.add_card(
-            task_time=task_data["task_time"],
-            category_name=task_data["category_name"],
-            task_name=task_data["task_name"],
-            task_template_id=task_data["task_template_id"],
-            item_number=task_data["item_number"],
-            state_data=task_data["state_data"],
-            memo=task_data["memo"],
-            insert_after_card=selected_card,
-        )
-        self._set_status_msg(
-            fws_const_chat_template.get_message(
-                fws_const_chat_template.MSG_INFO_ACTION_TARGET_DONE,
-                [
-                    fws_const_chat_template.MSG_PARAM_TASK,
-                    task_name,
-                    fws_const_chat_template.MSG_PARAM_ADD_TO_TIMELINE,
-                ],
-            )
-        )
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def cmb_priority_key_release(self, event: Any = None) -> None:
-        """
-        Summary:
-            優先度コンボボックスのキー入力時の曖昧一致絞り込みを行います。
-        Description:
-            優先度の入力文字列に基づき、優先度候補リストから曖昧一致（部分一致・大文字小文字無視）で
-            絞り込んだリストをコンボボックスの選択肢（values）へ動的に反映します。
-        Args:
-            event: Any - キーイベントオブジェクト（省略時はNone）。
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            優先度入力 - 入力文字に応じて優先度の選択肢が曖昧一致で動的に絞り込まれる。
-        """
-        view = self._fws_view_chat_template_obj
-        view.cmb_priority["values"] = self._filter_candidates(
-            view.cmb_priority.get(),
-            self._candidate_priorities,
-        )
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def cmb_ticket_number_key_release(self, event: Any = None) -> None:
-        """
-        Summary:
-            チケット番号コンボボックスのキー入力時の曖昧一致絞り込みを行います。
-        Description:
-            チケット番号の入力文字列に基づき、チケット番号候補リストから曖昧一致（部分一致・大文字小文字無視）で
-            絞り込んだリストをコンボボックスの選択肢（values）へ動的に反映します。
-        Args:
-            event: Any - キーイベントオブジェクト（省略時はNone）。
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            チケット番号入力 - 入力文字に応じてチケット番号の選択肢が曖昧一致で動的に絞り込まれる。
-        """
-        view = self._fws_view_chat_template_obj
-        view.cmb_ticket_number["values"] = self._filter_candidates(
-            view.cmb_ticket_number.get(),
-            self._candidate_ticket_numbers,
-        )
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def cmb_prefecture_key_release(self, event: Any = None) -> None:
-        """
-        Summary:
-            県域コンボボックスのキー入力時の曖昧一致絞り込みを行います。
-        Description:
-            県域の入力文字列に基づき、県域候補リストから曖昧一致（部分一致・大文字小文字無視）で
-            絞り込んだリストをコンボボックスの選択肢（values）へ動的に反映します。
-        Args:
-            event: Any - キーイベントオブジェクト（省略時はNone）。
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            県域入力 - 入力文字に応じて県域の選択肢が曖昧一致で動的に絞り込まれる。
-        """
-        view = self._fws_view_chat_template_obj
-        view.cmb_prefecture["values"] = self._filter_candidates(
-            view.cmb_prefecture.get(),
-            self._candidate_prefectures,
-        )
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def cmb_building_name_key_release(self, event: Any = None) -> None:
-        """
-        Summary:
-            ビル名コンボボックスのキー入力時の曖昧一致絞り込みを行います。
-        Description:
-            ビル名の入力文字列に基づき、ビル名候補リストから曖昧一致（部分一致・大文字小文字無視）で
-            絞り込んだリストをコンボボックスの選択肢（values）へ動的に反映します。
-        Args:
-            event: Any - キーイベントオブジェクト（省略時はNone）。
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            ビル名入力 - 入力文字に応じてビル名の選択肢が曖昧一致で動的に絞り込まれる。
-        """
-        view = self._fws_view_chat_template_obj
-        view.cmb_building_name["values"] = self._filter_candidates(
-            view.cmb_building_name.get(),
-            self._candidate_building_names,
-        )
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def cmb_priority_confirm(self, event: Any = None) -> None:
-        """
-        Summary:
-            優先度コンボボックス確定時（選択、Enter、FocusOut）のイベント処理を行います。
-        Description:
-            優先度およびチケットキー3項目の入力値に基づき候補を絞り込み、他項目の候補を更新します。
-            候補が1件の場合は自動設定し、キー3項目が揃っていればチケット情報を読み込みます。
-        Args:
-            event: Any - イベントオブジェクト（省略時はNone）。
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            優先度確定（Enter押下、ロストフォーカス、候補選択） - チケット番号・県域・ビル名が絞り込まれ、一意に定まればチケット情報が読み込まれる。
-        """
-        self._confirm_ticket_keys()
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def cmb_ticket_number_confirm(self, event: Any = None) -> None:
-        """
-        Summary:
-            チケット番号コンボボックス確定時（選択、Enter、FocusOut）のイベント処理を行います。
-        Description:
-            チケット番号、県域、ビル名の入力値に基づき候補を絞り込み、他項目の候補を更新します。
-            候補が1件の場合は自動設定し、3項目が揃っていればチケット情報を読み込みます。
-        Args:
-            event: Any - イベントオブジェクト（省略時はNone）。
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            チケット番号確定（Enter押下、ロストフォーカス、候補選択） - 県域・ビル名が絞り込まれ、一意に定まればチケット情報が読み込まれる。
-        """
-        self._confirm_ticket_keys()
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def cmb_prefecture_confirm(self, event: Any = None) -> None:
-        """
-        Summary:
-            県域コンボボックス確定時（選択、Enter、FocusOut）のイベント処理を行います。
-        Description:
-            県域、チケット番号、ビル名の入力値に基づき候補を絞り込み、他項目の候補を更新します。
-            候補が1件の場合は自動設定し、3項目が揃っていればチケット情報を読み込みます。
-        Args:
-            event: Any - イベントオブジェクト（省略時はNone）。
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            県域確定（Enter押下、ロストフォーカス、候補選択） - チケット番号・ビル名が絞り込まれ、一意に定まればチケット情報が読み込まれる。
-        """
-        self._confirm_ticket_keys()
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def cmb_building_name_confirm(self, event: Any = None) -> None:
-        """
-        Summary:
-            ビル名コンボボックス確定時（選択、Enter、FocusOut）のイベント処理を行います。
-        Description:
-            ビル名、チケット番号、県域の入力値に基づき候補を絞り込み、他項目の候補を更新します。
-            候補が1件の場合は自動設定し、3項目が揃っていればチケット情報を読み込みます。
-        Args:
-            event: Any - イベントオブジェクト（省略時はNone）。
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            ビル名確定（Enter押下、ロストフォーカス、候補選択） - チケット番号・県域が絞り込まれ、一意に定まればチケット情報が読み込まれる。
-        """
-        self._confirm_ticket_keys()
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def btn_delete_click(self) -> None:
-        """
-        Summary:
-            チケット削除ボタン押下時のイベント処理を行います。
-        Description:
-            チケット番号、県域、ビル名を取得し、確認ダイアログで「はい」が選択された場合に
-            Logic層経由でチケット基本情報および全関連テーブル（Description、機器明細、交換予定パーツ、
-            指定予備品、オンサイト報告予備品、オンサイト報告連絡先・所属・保守員、時系列タスク）を論理削除します。
-            削除後はロック解除および画面クリア、過去オンサイト報告所属・保守員履歴候補の更新、ステータスバー更新を行います。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            削除ボタンクリック - 確認ダイアログが表示され、承認するとチケットが論理削除されて画面が初期状態に戻る。
-        """
-        ticket_number, prefecture, building_name = self._get_ticket_keys()
-
-        if not (ticket_number and prefecture and building_name):
-            self._set_status_msg(
-                fws_const_chat_template.get_message(
-                    fws_const_chat_template.MSG_WARN_REQUIRED,
-                    [fws_const_chat_template.MSG_PARAM_TICKET_KEYS],
-                )
-            )
-            return
-
-        if not fws_gui_util_dialog.ask_yes_no(
-            fws_const_chat_template.get_message(fws_const_chat_template.MSG_PARAM_CONFIRM_DELETE_TITLE),
-            fws_const_chat_template.get_message(
-                fws_const_chat_template.MSG_WARN_CONFIRM_DELETE_TICKET,
-                [
-                    fws_const_chat_template.MSG_PARAM_TICKET,
-                    ticket_number,
-                    fws_const_chat_template.MSG_PARAM_DELETE,
-                    prefecture,
-                    building_name,
-                ],
-            ),
-            parent=self._fws_view_chat_template_obj,
-        ):
-            return
-
-        self._fws_logic_chat_template_obj.delete_ticket(
-            ticket_number=ticket_number,
-            prefecture=prefecture,
-            building_name=building_name,
-        )
-        self.btn_unlock_click()
-        self._refresh_onsite_engineer_history()
-        self._set_status_msg(
-            fws_const_chat_template.get_message(
-                fws_const_chat_template.MSG_INFO_ACTION_TARGET_DONE,
-                [
-                    fws_const_chat_template.MSG_PARAM_TICKET,
-                    ticket_number,
-                    fws_const_chat_template.MSG_PARAM_DELETE,
-                ],
-            )
-        )
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def btn_unlock_click(self) -> None:
-        """
-        Summary:
-            ロック解除ボタン押下時のイベント処理を行います。
-        Description:
-            キー入力コンボボックスのロックを解除して活性化し、
-            チケット番号・県域・ビル名、Description、機器情報（交換予定パーツ・指定予備品含む）、
-            オンサイト報告予備品、オンサイト報告保守員、時系列タスクの全要素を初期状態へクリアします。
-            全チケット基本情報の候補リストを再取得して初期化します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            ロック解除ボタンクリック - キー入力のロックが解除され、全入力要素がクリアされる。
-        """
-        self._change_key_lock_state(is_lock=False)
-        self._fws_view_chat_template_obj.cmb_priority.set("")
-        self._fws_view_chat_template_obj.cmb_ticket_number.set("")
-        self._fws_view_chat_template_obj.cmb_prefecture.set("")
-        self._fws_view_chat_template_obj.cmb_building_name.set("")
-        self._update_ticket_links("", "")
-        self._update_all_candidates()
-        self._fws_view_chat_template_obj.blk_desc.clear_text()
-        self._fws_view_chat_template_obj.tbl_target_device.clear_rows()
-        self._fws_view_chat_template_obj.tbl_onsite_spare.clear_rows()
-        self._fws_view_chat_template_obj.tbl_onsite_engineer.clear_all()
-        self._fws_view_chat_template_obj.blk_timeline.clear_cards()
-        self._set_status_msg(
-            fws_const_chat_template.get_message(fws_const_chat_template.MSG_INFO_UNLOCKED_AND_CLEARED)
-        )
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def btn_save_click(self) -> None:
-        """
-        Summary:
-            左ペイン統一保存ボタン押下時のイベント処理を行います。
-        Description:
-            チケットキー3項目（チケット番号・県域・ビル名）の必須入力チェックを行った上で、
-            左ペイン全4セクションの入力値を収集し、Logic層経由でデータベースへ一括保存します。
-            保存後はキー入力のロック、チケット候補リストの更新、過去オンサイト報告所属・保守員履歴の更新、
-            およびステータスバーの更新を行います。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            保存ボタンクリック - チケット基本情報および左ペイン全セクションが一括保存され、キー入力がロックされる。
-        """
-        ticket_number, prefecture, building_name = self._get_ticket_keys()
-
-        if not (ticket_number and prefecture and building_name):
-            self._set_status_msg(
-                fws_const_chat_template.get_message(
-                    fws_const_chat_template.MSG_WARN_REQUIRED,
-                    [fws_const_chat_template.MSG_PARAM_TICKET_KEYS],
-                )
-            )
-            return
-
-        description: str = self._fws_view_chat_template_obj.blk_desc.get_text()
-        devices_data: list[dict[str, Any]] = self._fws_view_chat_template_obj.tbl_target_device.get_data()
-        onsite_spares_data: list[dict[str, str]] = self._fws_view_chat_template_obj.tbl_onsite_spare.get_data()
-        onsite_data: dict[str, Any] = self._fws_view_chat_template_obj.tbl_onsite_engineer.get_data()
-
-        self._fws_logic_chat_template_obj.save_ticket_left_pane(
-            ticket_number=ticket_number,
-            prefecture=prefecture,
-            building_name=building_name,
-            description=description,
-            devices_data=devices_data,
-            onsite_spares_data=onsite_spares_data,
-            onsite_data=onsite_data,
-            priority=self._get_priority(),
-        )
-        self._change_key_lock_state(is_lock=True)
-        self._update_ticket_links(ticket_number, prefecture)
-        self._update_all_candidates()
-        self._refresh_onsite_engineer_history()
-        self._fws_view_chat_template_obj.blk_timeline.refresh_dynamic_parts()
-        self._set_status_msg(
-            fws_const_chat_template.get_message(
-                fws_const_chat_template.MSG_INFO_ACTION_TARGET_DONE,
-                [
-                    fws_const_chat_template.MSG_PARAM_TICKET,
-                    ticket_number,
-                    fws_const_chat_template.MSG_PARAM_SAVE,
-                ],
-            )
-        )
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def btn_desc_compare_click(self) -> None:
-        """
-        Summary:
-            Description比較ボタン押下時のイベント処理を行います。
-        Description:
-            入力必須項目を検証後、Logic層経由で最新有効レコードと現在入力中のDescriptionの差分比較（WinMerge起動）を要求します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            Description比較ボタンクリック - WinMergeが起動し、差分比較画面が表示される。
-        """
-        ticket_number, prefecture, building_name = self._get_ticket_keys()
-
-        # 必須入力チェック（チケット番号、県域、ビル名）
-        if not (ticket_number and prefecture and building_name):
-            self._set_status_msg(
-                fws_const_chat_template.get_message(
-                    fws_const_chat_template.MSG_WARN_REQUIRED,
-                    [fws_const_chat_template.MSG_PARAM_TICKET_KEYS],
-                )
-            )
-            return
-
-        # キー確定・ロック状態チェック
-        if not self._is_key_locked:
-            self._set_status_msg(
-                fws_const_chat_template.get_message(
-                    fws_const_chat_template.MSG_WARN_NOT_LOCKED,
-                    [fws_const_chat_template.MSG_PARAM_TICKET],
-                )
-            )
-            return
-
-        current_description: str = self._fws_view_chat_template_obj.blk_desc.get_text()
-
-        self._fws_logic_chat_template_obj.compare_description(
-            ticket_number=ticket_number,
-            prefecture=prefecture,
-            building_name=building_name,
-            current_description=current_description,
-        )
-        self._set_status_msg(
-            fws_const_chat_template.get_message(
-                fws_const_chat_template.MSG_INFO_LAUNCHED,
-                [fws_const_chat_template.MSG_PARAM_WINMERGE],
-            )
-        )
-
+    @fws_gui_wgt_window.on_event(
+        fws_view_chat_template.FwsViewChatTemplate.EVENT_WIN_MAIN_CLOSE
+    )
     def win_main_close(self) -> None:
         """
         Summary:
-            メインウィンドウ終了処理を行います。
-        Description:
-            通常状態時のウィンドウサイズおよび設定値をセッションファイルへ保存した上で、
-            メインウィンドウを破棄してアプリケーションを安全に終了します。
+            セッション保存およびロガー解放を行った上でメイン画面を破棄して終了します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         UserAction:
-            ウィンドウ右上の閉じるボタン押下 - ウィンドウサイズ保存後にアプリ終了。
+            メインウィンドウの閉じるボタン押下 - ウィンドウサイズと設定を保存してアプリを終了する。
         """
         try:
             self._save_session()
+        except Exception as err:
+            error_message: str = f"セッション保存に失敗しました: {err}"
+            fws_const_chat_template.APP_LOGGER.output_error(error_message)
+            fws_gui_util_dialog.show_error(
+                fws_const_chat_template.WINDOW_TITLE,
+                error_message,
+                parent=self._fws_view_chat_template_obj,
+            )
         finally:
-            self._fws_view_chat_template_obj.destroy()
+            try:
+                fws_const_chat_template.APP_LOGGER.close()
+            finally:
+                self._fws_view_chat_template_obj.destroy()
 
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def ent_winmerge_path_focus_out(self, event: Any = None) -> None:
+    @fws_gui_wgt_window.on_event(
+        fws_view_chat_template.FwsViewChatTemplate.EVENT_WIN_MAIN_REFRESH_KEY_PRESS
+    )
+    def win_main_refresh_key_press(self) -> None:
         """
         Summary:
-            WinMergeパス入力欄のフォーカスアウトイベント処理を行います。
-        Description:
-            入力されたパス文字列を session.json に即時保存します。
-        Args:
-            event: Any - Tkinterイベントオブジェクト（省略時はNone）。
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            WinMergeパス入力欄からのフォーカス離脱 - 設定値が即座に session.json へ保存される。
-        """
-        new_path: str = self._fws_view_chat_template_obj.ent_winmerge_path.get().strip()
-        fws_const_chat_template.save_winmerge_path(new_path)
-        self._set_status_msg(fws_const_chat_template.get_message(fws_const_chat_template.MSG_INFO_READY))
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def ent_font_size_focus_out(self, event: Any = None) -> None:
-        """
-        Summary:
-            フォントサイズ入力欄のフォーカスアウトイベント処理を行います。
-        Description:
-            入力されたフォントサイズを検証し、有効値であれば session.json への保存および画面フォントへの即時反映を行います。
-        Args:
-            event: Any - Tkinterイベントオブジェクト（省略時はNone）。
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            フォントサイズ入力欄からのフォーカス離脱 - 設定値が検証・保存され、画面フォントに即時反映される。
-        """
-        self._apply_and_save_font_size()
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def ent_font_size_key_press(self, event: Any = None) -> None:
-        """
-        Summary:
-            フォントサイズ入力欄のReturnキー押下イベント処理を行います。
-        Description:
-            入力されたフォントサイズを検証し、有効値であれば session.json への保存および画面フォントへの即時反映を行います。
-        Args:
-            event: Any - Tkinterイベントオブジェクト（省略時はNone）。
-        Returns:
-            None - 戻り値なし。
-        UserAction:
-            フォントサイズ入力欄でのReturnキー押下 - 設定値が検証・保存され、画面フォントに即時反映される。
-        """
-        self._apply_and_save_font_size()
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def chk_dark_mode_click(self) -> None:
-        """
-        Summary:
-            ダークモードチェックボックス押下時のイベント処理を行います。
-        Description:
-            チェック状態（var_dark_mode）を取得し、画面全体のカラーモードを即時切り替えて
-            session.json へ保存し、ステータスバーを更新します。
+            Ctrl+Alt+F5 キー押下時に共通マスタ・フォント・テーマ・候補・選択中カードを再読込します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         UserAction:
-            ダークモードチェックボックスクリック - ダークモード/ライトモードが即時切り替わり、設定が保存される。
+            Ctrl+Alt+F5 キー押下 - 共通マスタ・フォント・テーマ・マスタ候補・選択中カード動的要素が再読込される。
         """
-        is_dark: bool = self._fws_view_chat_template_obj.var_dark_mode.get()
-        fws_gui_util_style.apply_color_mode(
-            self._fws_view_chat_template_obj,
-            is_dark,
-            app_font=self._fws_view_chat_template_obj.app_font,
-        )
-        self._fws_view_chat_template_obj.tbl_target_device.refresh_theme(sync_layout=False)
-        self._fws_view_chat_template_obj.tbl_onsite_spare.refresh_theme(sync_layout=False)
-        self._fws_view_chat_template_obj.tbl_onsite_engineer.refresh_theme(sync_layout=False)
-        self._fws_view_chat_template_obj.blk_timeline.refresh_theme(sync_layout=False)
-        fws_const_chat_template.save_dark_mode(is_dark)
-        mode_param: str = (
-            fws_const_chat_template.MSG_PARAM_DARK_MODE
-            if is_dark
-            else fws_const_chat_template.MSG_PARAM_LIGHT_MODE
-        )
-        self._set_status_msg(
-            fws_const_chat_template.get_message(
-                fws_const_chat_template.MSG_INFO_COLOR_MODE_SWITCHED,
-                [
-                    fws_const_chat_template.MSG_PARAM_COLOR_MODE,
-                    mode_param,
-                ],
-            )
-        )
+        self._refresh_master_and_view()
 
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def txt_work_folder_click(self, target_path: str) -> None:
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_settings_pane.FwsViewComponentChatTemplateSettingsPane.EVENT_BTN_REFRESH_MASTER_CLICK
+    )
+    def btn_refresh_master_click(self) -> None:
         """
         Summary:
-            作業フォルダハイパーリンククリック時のイベント処理を行います。
-        Description:
-            作業フォルダ候補が1件のみの場合は直接エクスプローラーで開きます。
-            複数件存在する場合は候補選択ダイアログを表示し、選択されたフォルダをエクスプローラーで開きます。
+            マスタ・設定再読込ボタン押下時に共通マスタ・テーマ・候補を再読込します。
         Args:
-            target_path: str - リンクに設定されたパス文字列。
+            なし
         Returns:
             None - 戻り値なし。
         UserAction:
-            作業フォルダリンククリック（短押し） - 単一候補時は直接、複数候補時は選択ダイアログで指定したフォルダがエクスプローラーで開く。
+            マスタ・設定を再読込ボタンクリック - 共通マスタと画面全体が最新化される。
         """
-        folder_paths: list[str] = (
-            [target_path]
-            if len(self._work_folder_candidates) == 1
-            else list(self._work_folder_candidates)
+        self._refresh_master_and_view()
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_settings_pane.FwsViewComponentChatTemplateSettingsPane.EVENT_BTN_APPLY_FONT_CLICK
+    )
+    def btn_apply_font_click(self) -> None:
+        """
+        Summary:
+            フォントサイズ適用ボタン押下時の入力検証およびフォント再適用を行います。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            適用ボタンクリック - 許容範囲内の整数であれば全画面フォントが更新されセッションへ保持される。
+        """
+        raw_text: str = (
+            self._fws_view_chat_template_obj.fws_settings_pane_obj.get_font_size_text()
+        )
+        parsed_size: int | None = self._parse_valid_font_size(raw_text)
+        if parsed_size is None:
+            warning_message: str = fws_const_chat_template.get_message(
+                fws_const_chat_template.MSG_ERR_INVALID_FONT_SIZE,
+                [
+                    str(fws_const_chat_template.MIN_FONT_SIZE),
+                    str(fws_const_chat_template.MAX_FONT_SIZE),
+                ],
+            )
+            self._notify_warning_text(warning_message)
+            fws_gui_util_dialog.show_warning(
+                fws_const_chat_template.WINDOW_TITLE,
+                warning_message,
+                parent=self._fws_view_chat_template_obj,
+            )
+            return
+
+        self._fws_view_chat_template_obj.fws_window_control_bar_obj.set_font_size(parsed_size)
+        self._fws_view_chat_template_obj.refresh_font_and_theme(font_size=parsed_size)
+        self._session_data[fws_const_chat_template.SESSION_KEY_FONT_SIZE] = parsed_size
+        self._notify_info(fws_const_chat_template.MSG_INFO_UPDATED, ["フォントサイズ"])
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader.EVENT_CMB_TICKET_FIELD_KEY_RELEASE
+    )
+    def cmb_ticket_field_key_release(self, field_key: str) -> None:
+        """
+        Summary:
+            基本情報コンボのキー離上時に入力文字列で候補を部分一致絞り込みします。
+        Args:
+            field_key: str - 対象フィールドキー（urgency / ticket_number / prefecture / building_name）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            基本情報コンボ入力 - キャッシュ済み候補リストが部分一致で絞り込まれる。
+        """
+        header_obj: (
+            fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader
+        ) = self._fws_view_chat_template_obj.fws_ticket_header_obj
+        field_map: dict[str, tuple[ttk.Combobox, list[str]]] = {
+            "urgency": (header_obj.cmb_urgency, self._candidate_urgencies),
+            "ticket_number": (header_obj.cmb_ticket_number, self._candidate_ticket_numbers),
+            "prefecture": (header_obj.cmb_prefecture, self._candidate_prefectures),
+            "building_name": (header_obj.cmb_building_name, self._candidate_building_names),
+        }
+        entry: tuple[ttk.Combobox, list[str]] | None = field_map.get(field_key)
+        if entry is None:
+            return
+        combobox, source_values = entry
+        query: str = combobox.get().strip().lower()
+        filtered: list[str] = [val for val in source_values if query in val.lower()]
+        header_obj.set_combobox_values(field_key, filtered)
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader.EVENT_CMB_TICKET_FIELD_CONFIRM
+    )
+    def cmb_ticket_field_confirm(self, field_key: str) -> None:
+        """
+        Summary:
+            基本情報コンボ確定時のロック中差分更新・単一PK優先読込・相互絞り込みを実行します。
+        Args:
+            field_key: str - 確定されたフィールドキー。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            基本情報コンボ選択／Enter／フォーカス離脱 - PK確定時は優先読込＆ロック、非PK時は候補のみ絞り込む。
+        """
+        header_obj: (
+            fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader
+        ) = self._fws_view_chat_template_obj.fws_ticket_header_obj
+        basic: dict[str, str] = header_obj.get_basic_data()
+
+        if self._is_key_locked:
+            # ロック中は再検索せず、基本3項目の実変化時のみ差分比較と作業フォルダリンクを更新する（同値FocusOut時は抑止）
+            if self._db_ticket_record is not None and self._current_parsed_data is not None:
+                is_changed: bool = (
+                    basic["urgency"] != self._current_parsed_data["urgency"]
+                    or basic["prefecture"] != self._current_parsed_data["prefecture"]
+                    or basic["building_name"] != self._current_parsed_data["building_name"]
+                )
+                if is_changed:
+                    self._current_parsed_data["ticket_number"] = basic["ticket_number"]
+                    self._current_parsed_data["urgency"] = basic["urgency"]
+                    self._current_parsed_data["prefecture"] = basic["prefecture"]
+                    self._current_parsed_data["building_name"] = basic["building_name"]
+                    self._compare_and_render_with_db(
+                        self._db_ticket_record,
+                        self._current_parsed_data,
+                        prefix="入力変更を反映しました。",
+                        auto_expand_desc_diff=False,
+                    )
+                    self._refresh_ticket_links(basic["ticket_number"], basic["prefecture"])
+            return
+
+        # 単一PK（ticket_number）確定時のみ他項目状態に関わらず DB 照会して優先読込する
+        if field_key == "ticket_number" and basic["ticket_number"]:
+            loaded_record: fws_types_chat_template.FwsTicketFullData | None = (
+                self._fws_business_chat_template_ticket_obj.load_ticket_full(
+                    basic["ticket_number"]
+                )
+            )
+            if loaded_record is not None:
+                self._apply_loaded_ticket_record(loaded_record)
+                return
+
+        if not (
+            basic["urgency"]
+            or basic["ticket_number"]
+            or basic["prefecture"]
+            or basic["building_name"]
+        ):
+            self._update_ticket_candidates()
+            return
+
+        candidates: fws_types_chat_template.FwsTicketCandidates = (
+            self._fws_business_chat_template_ticket_obj.get_ticket_candidates(
+                ticket_number=basic["ticket_number"],
+                urgency=basic["urgency"],
+                prefecture=basic["prefecture"],
+                building_name=basic["building_name"],
+            )
+        )
+        if not (
+            candidates["urgencies"]
+            or candidates["ticket_numbers"]
+            or candidates["prefectures"]
+            or candidates["building_names"]
+        ):
+            self._notify_warning(fws_const_chat_template.MSG_WARN_NO_MATCHING_TICKET)
+            return
+
+        self._apply_ticket_candidates_to_header(candidates)
+        self._notify_info(fws_const_chat_template.MSG_INFO_CANDIDATES_FILTERED)
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader.EVENT_BTN_SAVE_CLICK
+    )
+    def btn_save_click(self) -> None:
+        """
+        Summary:
+            ヘッダー・Description・機器3階層・オンサイト予備品・保守員を集約して DB へ保存します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            保存ボタンクリック - 入力データが保存され、チケット番号がロック状態へ遷移する。
+        """
+        header_obj: (
+            fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader
+        ) = self._fws_view_chat_template_obj.fws_ticket_header_obj
+        desc_pane_obj: (
+            fws_view_component_chat_template_description_pane.FwsViewComponentChatTemplateDescriptionPane
+        ) = self._fws_view_chat_template_obj.fws_description_pane_obj
+        device_pane_obj: (
+            fws_view_component_chat_template_device_pane.FwsViewComponentChatTemplateDevicePane
+        ) = self._fws_view_chat_template_obj.fws_device_pane_obj
+        engineer_pane_obj: (
+            fws_view_component_chat_template_engineer_pane.FwsViewComponentChatTemplateEngineerPane
+        ) = self._fws_view_chat_template_obj.fws_engineer_pane_obj
+
+        basic: dict[str, str] = header_obj.get_basic_data()
+        payload: fws_types_chat_template.FwsTicketFullData = {
+            "ticket_number": basic["ticket_number"],
+            "urgency": basic["urgency"],
+            "prefecture": basic["prefecture"],
+            "building_name": basic["building_name"],
+            "description": desc_pane_obj.get_description_text(),
+            "created_at": "",
+            "updated_at": "",
+            "devices": device_pane_obj.get_devices_data(),
+            "onsite_spares": device_pane_obj.get_onsite_spares_data(),
+            "onsite_engineer": engineer_pane_obj.get_data(),
+        }
+
+        try:
+            saved_full: fws_types_chat_template.FwsTicketFullData = (
+                self._fws_business_chat_template_ticket_obj.save_ticket_full(payload)
+            )
+        except ValueError as err:
+            self._notify_warning_text(str(err))
+            return
+        except Exception as err:
+            self._notify_error_text(f"保存に失敗しました: {err}")
+            return
+
+        self._db_ticket_record = saved_full
+        header_obj.set_basic_data(
+            saved_full["ticket_number"],
+            saved_full["urgency"],
+            saved_full["prefecture"],
+            saved_full["building_name"],
+        )
+        device_pane_obj.set_devices_data(saved_full["devices"])
+        device_pane_obj.set_onsite_spares_data(saved_full["onsite_spares"])
+        engineer_pane_obj.set_data(saved_full["onsite_engineer"])
+
+        self._update_ticket_candidates()
+        self._refresh_engineer_history_candidates()
+        self._set_key_lock_state(True)
+
+        db_parsed_data: fws_types_chat_template.FwsDescriptionImportData = (
+            self._fws_business_chat_template_description_import_obj.build_db_parsed_data(
+                self._to_ticket_record(saved_full)
+            )
+        )
+        self._current_parsed_data = db_parsed_data
+        desc_pane_obj.set_diff_mode(None)
+        header_obj.set_basic_field_highlights(set())
+        desc_pane_obj.wgt_parsed_tree.set_normal_data(db_parsed_data)
+
+        self._refresh_ticket_links(saved_full["ticket_number"], saved_full["prefecture"])
+        self._load_timeline_tasks(saved_full["ticket_number"], preserve_selection=True)
+        self._notify_timeline_dynamic_parts()
+        self._notify_info(
+            fws_const_chat_template.MSG_INFO_ACTION_TARGET_DONE,
+            [
+                fws_const_chat_template.get_message(fws_const_chat_template.MSG_PARAM_TICKET),
+                saved_full["ticket_number"],
+                fws_const_chat_template.get_message(fws_const_chat_template.MSG_PARAM_SAVE),
+            ],
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader.EVENT_BTN_DELETE_CLICK
+    )
+    def btn_delete_click(self) -> None:
+        """
+        Summary:
+            確認ダイアログ承認後に現在チケットの全12テーブルを論理削除し画面をリセットします。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            削除ボタンクリック - 確認後に該当チケットが論理削除され、全画面がクリアされる。
+        """
+        header_obj: (
+            fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader
+        ) = self._fws_view_chat_template_obj.fws_ticket_header_obj
+        basic: dict[str, str] = header_obj.get_basic_data()
+        ticket_number: str = basic["ticket_number"]
+        if not self._is_key_locked or self._db_ticket_record is None or not ticket_number:
+            self._notify_warning(
+                fws_const_chat_template.MSG_WARN_NOT_LOCKED,
+                [fws_const_chat_template.get_message(fws_const_chat_template.MSG_PARAM_TICKET)],
+            )
+            return
+
+        confirm_message: str = fws_const_chat_template.get_message(
+            fws_const_chat_template.MSG_WARN_CONFIRM_DELETE_TICKET,
+            [
+                fws_const_chat_template.get_message(fws_const_chat_template.MSG_PARAM_TICKET),
+                ticket_number,
+                fws_const_chat_template.get_message(fws_const_chat_template.MSG_PARAM_DELETE),
+                basic["prefecture"],
+                basic["building_name"],
+            ],
+        )
+        confirm_title: str = fws_const_chat_template.get_message(
+            fws_const_chat_template.MSG_PARAM_CONFIRM_DELETE_TITLE
+        )
+        if not fws_gui_util_dialog.ask_yes_no(
+            confirm_title,
+            confirm_message,
+            parent=self._fws_view_chat_template_obj,
+        ):
+            return
+
+        try:
+            self._fws_business_chat_template_ticket_obj.delete_ticket(ticket_number)
+        except Exception as err:
+            self._notify_error_text(f"削除に失敗しました: {err}")
+            return
+
+        self._reset_all_ticket_state_and_ui()
+        self._notify_info(
+            fws_const_chat_template.MSG_INFO_ACTION_TARGET_DONE,
+            [
+                fws_const_chat_template.get_message(fws_const_chat_template.MSG_PARAM_TICKET),
+                ticket_number,
+                fws_const_chat_template.get_message(fws_const_chat_template.MSG_PARAM_DELETE),
+            ],
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader.EVENT_BTN_UNLOCK_CLICK
+    )
+    def btn_unlock_click(self) -> None:
+        """
+        Summary:
+            ロックを解除して全入力・解析・機器・保守員・時系列・内部状態を初期化します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ロック解除ボタンクリック - ロック解除とともに全画面がクリアされ、全候補が再読込される。
+        """
+        self._reset_all_ticket_state_and_ui()
+        self._notify_info(fws_const_chat_template.MSG_INFO_UNLOCKED_AND_CLEARED)
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader.EVENT_BTN_DESCRIPTION_IMPORT_CLICK
+    )
+    def btn_description_import_click(self) -> None:
+        """
+        Summary:
+            Description取込モーダル子画面を起動します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            Description取込ボタンクリック - 取込子画面が親画面中央へモーダル表示される。
+        """
+        fws_event_chat_template_description_import_obj: (
+            fws_event_chat_template_description_import.FwsEventChatTemplateDescriptionImport
+        ) = fws_event_chat_template_description_import.FwsEventChatTemplateDescriptionImport(
+            self._fws_view_chat_template_obj,
+            self._apply_imported_description,
+        )
+        fws_event_chat_template_description_import_obj.open_dialog()
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_description_pane.FwsViewComponentChatTemplateDescriptionPane.EVENT_BTN_TOGGLE_DESC_DIFF_CLICK
+    )
+    def btn_toggle_desc_diff_click(self) -> None:
+        """
+        Summary:
+            Description欄の編集表示と差分表示を相互に切り替えます。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            編集へ切替 / 差分へ切替ボタンクリック - 編集欄と差分比較欄が切り替わる。
+        """
+        self._fws_view_chat_template_obj.fws_description_pane_obj.toggle_diff_view()
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_description_pane.FwsViewComponentChatTemplateDescriptionPane.EVENT_BTN_ANALYZE_COMPARE_CLICK
+    )
+    def btn_analyze_compare_click(self) -> None:
+        """
+        Summary:
+            現在入力中のDescriptionを再解析し、DB保存値との比較・通常表示を切り替えます。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            解析・比較ボタンクリック - Descriptionが再解析され、登録済みなら差分比較が表示される。
+        """
+        header_obj: (
+            fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader
+        ) = self._fws_view_chat_template_obj.fws_ticket_header_obj
+        desc_pane_obj: (
+            fws_view_component_chat_template_description_pane.FwsViewComponentChatTemplateDescriptionPane
+        ) = self._fws_view_chat_template_obj.fws_description_pane_obj
+        basic: dict[str, str] = header_obj.get_basic_data()
+
+        try:
+            parsed_data: fws_types_chat_template.FwsDescriptionImportData = (
+                self._fws_business_chat_template_description_import_obj.parse_description(
+                    desc_pane_obj.get_description_text()
+                )
+            )
+        except ValueError as err:
+            self._notify_warning_text(str(err))
+            return
+
+        # 抽出できた県域・ビル名は上部へ同期し、未抽出時は画面現在値を解析結果側へ引き継ぐ
+        if parsed_data["prefecture"]:
+            header_obj.set_prefecture(parsed_data["prefecture"])
+        else:
+            parsed_data["prefecture"] = basic["prefecture"]
+
+        if parsed_data["building_name"]:
+            header_obj.set_building_name(parsed_data["building_name"])
+        else:
+            parsed_data["building_name"] = basic["building_name"]
+
+        # ロック中は主キーを保護し、未ロックかつ画面空時のみ抽出値を同期する
+        if self._is_key_locked or basic["ticket_number"]:
+            parsed_data["ticket_number"] = basic["ticket_number"]
+        elif parsed_data["ticket_number"]:
+            header_obj.set_ticket_number(parsed_data["ticket_number"])
+
+        if basic["urgency"]:
+            parsed_data["urgency"] = basic["urgency"]
+        elif parsed_data["urgency"]:
+            header_obj.set_urgency(parsed_data["urgency"])
+
+        self._current_parsed_data = parsed_data
+        target_ticket_number: str = parsed_data["ticket_number"].strip()
+        existing_record: fws_types_chat_template.FwsTicketFullData | None = (
+            self._fws_business_chat_template_ticket_obj.load_ticket_full(target_ticket_number)
+            if target_ticket_number
+            else None
+        )
+        if existing_record is None:
+            self._db_ticket_record = None
+            desc_pane_obj.set_diff_mode(None)
+            header_obj.set_basic_field_highlights(set())
+            desc_pane_obj.wgt_parsed_tree.set_normal_data(parsed_data)
+            self._notify_info_text(
+                f"解析しました。（DB未登録 / 機器: {len(parsed_data['devices'])}台 / "
+                f"親工程: {len(parsed_data['steps'])}件）"
+            )
+            return
+
+        self._db_ticket_record = existing_record
+        self._compare_and_render_with_db(
+            existing_record,
+            parsed_data,
+            prefix="解析・比較しました。",
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_description_pane.FwsViewComponentChatTemplateDescriptionPane.EVENT_BTN_APPLY_PARSED_DEVICES_CLICK
+    )
+    def btn_apply_parsed_devices_click(self) -> None:
+        """
+        Summary:
+            解析済み機器情報を左ペイン「機器・予備品」タブへ反映します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            機器・予備品へ反映ボタンクリック - 既存機器有無の確認後に機器・予備品タブへ反映される。
+        """
+        if self._current_parsed_data is None or not self._current_parsed_data["devices"]:
+            self._notify_warning_text(
+                "反映対象の解析済み機器情報がありません。先にDescription取込または解析・比較を実行してください。"
+            )
+            return
+
+        converted_devices: list[fws_types_chat_template.FwsTicketDeviceData] = (
+            self._fws_business_chat_template_description_import_obj.convert_parsed_devices_to_ticket_devices(
+                self._current_parsed_data["devices"]
+            )
+        )
+        device_pane_obj: (
+            fws_view_component_chat_template_device_pane.FwsViewComponentChatTemplateDevicePane
+        ) = self._fws_view_chat_template_obj.fws_device_pane_obj
+        existing_devices: list[fws_types_chat_template.FwsTicketDeviceData] = (
+            device_pane_obj.get_devices_data()
+        )
+
+        if existing_devices:
+            # 実在APIの ask_yes_no ＋ ask_ok_cancel の2段階で 上書き / 末尾追記 / 中断 を選択させる
+            should_overwrite: bool = fws_gui_util_dialog.ask_yes_no(
+                fws_const_chat_template.WINDOW_TITLE,
+                "既に作業対象機器が登録されています。\n解析結果で上書きしますか？\n"
+                "（「いいえ」を選択すると末尾追記または中断を選べます）",
+                parent=self._fws_view_chat_template_obj,
+            )
+            if should_overwrite:
+                target_devices = converted_devices
+            else:
+                should_append: bool = fws_gui_util_dialog.ask_ok_cancel(
+                    fws_const_chat_template.WINDOW_TITLE,
+                    "既存の作業対象機器を保持したまま、末尾へ追記しますか？\n"
+                    "（キャンセルで反映を中断します）",
+                    parent=self._fws_view_chat_template_obj,
+                )
+                if not should_append:
+                    return
+                target_devices = existing_devices + converted_devices
+        else:
+            target_devices = converted_devices
+
+        device_pane_obj.set_devices_data(target_devices)
+        self._fws_view_chat_template_obj.nbk_left.select(device_pane_obj)
+        self._notify_timeline_dynamic_parts()
+        self._notify_info(fws_const_chat_template.MSG_INFO_UPDATED, ["作業対象機器"])
+
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_hyperlink.FwsHyperlink.EVENT_TXT_HYPERLINK_CLICK,
+        scope=fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader.SCOPE_TICKET_URL,
+    )
+    def lnk_ticket_url_click(self, url: str) -> None:
+        """
+        Summary:
+            チケットURLリンククリック時に既定ブラウザで対象URLを開きます。
+        Args:
+            url: str - クリックされたURL文字列。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            チケットURLクリック - 既定ブラウザでチケットURLが開かれる。
+        """
+        if url:
+            fws_process.open_url(url)
+
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_hyperlink.FwsHyperlink.EVENT_TXT_HYPERLINK_CLICK,
+        scope=fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader.SCOPE_WORK_FOLDER,
+    )
+    def lnk_work_folder_click(self, url: str) -> None:
+        """
+        Summary:
+            作業フォルダリンククリック時に候補選択またはエクスプローラー起動を行います。
+        Args:
+            url: str - リンクに設定されているパス文字列。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            作業フォルダクリック - 複数候補時は選択ダイアログ表示後、単一候補時は直接エクスプローラーが開く。
+        """
+        candidates: list[str] = (
+            self._work_folder_candidates
+            if self._work_folder_candidates
+            else ([url] if url else [])
         )
         self._open_folder_candidates(
-            folder_paths,
+            candidates,
             "作業フォルダの選択",
-            "該当する作業フォルダが複数見つかりました。\nエクスプローラーで開くフォルダを選択してください。",
+            "開く作業フォルダを選択してください。",
         )
 
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def txt_device_folder_click(self, folder_paths: list[str], title: str, message: str) -> None:
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_hyperlink.FwsHyperlink.EVENT_TXT_HYPERLINK_CLICK,
+        scope=fws_view_component_chat_template_device_pane.FwsViewComponentChatTemplateDevicePane.SCOPE_DEVICE_MANUAL,
+    )
+    def lnk_device_manual_click(self, url: str) -> None:
         """
         Summary:
-            機器行の手順書および時系列チェックシートのフォルダハイパーリンククリック時のイベント処理を行います。
-        Description:
-            対象フォルダ候補が1件のみの場合は直接エクスプローラーで開き、
-            複数件存在する場合は指定タイトル・メッセージで候補選択ダイアログを表示して選択されたフォルダを開きます。
+            手順書フォルダリンククリック時に候補選択またはエクスプローラー起動を行います。
         Args:
-            folder_paths: list[str] - 対象フォルダ候補パスのリスト。
-            title: str - 複数候補選択ダイアログのタイトル。
-            message: str - 複数候補選択ダイアログの案内メッセージ。
+            url: str - リンクに設定されているパス文字列。
         Returns:
             None - 戻り値なし。
         UserAction:
-            手順書またはチェックシートのフォルダリンククリック（短押し） - 単一候補時は直接、複数候補時は選択ダイアログで指定したフォルダがエクスプローラーで開く。
+            手順書フォルダクリック - 複数候補時は選択ダイアログ表示後、単一候補時は直接エクスプローラーが開く。
         """
-        self._open_folder_candidates(folder_paths, title, message)
+        candidates: list[str] = (
+            self._manual_folder_candidates
+            if self._manual_folder_candidates
+            else ([url] if url else [])
+        )
+        self._open_folder_candidates(
+            candidates,
+            "手順書フォルダの選択",
+            "開く手順書フォルダを選択してください。",
+        )
 
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def trv_checksheet_files_double_click(self, file_path: str) -> None:
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_device_pane.FwsViewComponentChatTemplateDevicePane.EVENT_TRV_DEVICE_SELECT
+    )
+    def trv_device_select(self, model_name: str) -> None:
         """
         Summary:
-            チェックシートファイル一覧の行ダブルクリック時のイベント処理を行います。
-        Description:
-            Logic層経由で対象ファイルを一時フォルダへタイムスタンプ付きでコピーし、OS関連付けアプリで起動します。
-            ファイル不在や起動失敗時はログ出力・ステータスバー更新および警告ダイアログ表示を行います。
+            作業対象機器選択変更時に手順書フォルダを検索してリンク表示を更新します。
         Args:
-            file_path: str - ダブルクリックされたチェックシートファイルの実パス。
+            model_name: str - 選択機器の機種名。
         Returns:
             None - 戻り値なし。
         UserAction:
-            チェックシートファイル一覧の行ダブルクリック - 一時コピーされたチェックシートファイルがOS関連付けアプリで起動しステータスバーが更新される。
+            機器ツリー行選択／機種名編集 - 対応する手順書フォルダリンクが更新される。
+        """
+        docs: list[str] = self._fws_business_chat_template_ticket_obj.get_device_docs(
+            model_name
+        )
+        self._manual_folder_candidates = docs
+        self._fws_view_chat_template_obj.fws_device_pane_obj.set_manual_folder_link(
+            docs[0] if docs else ""
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_folder_file_list.FwsFolderFileList.EVENT_LST_FOLDER_FILE_DOUBLE_CLICK,
+        scope=fws_view_timeline_card_chat_template_onsite_prep.FwsViewTimelineCardChatTemplateOnsitePrep.SCOPE_CHECKSHEET_FILES,
+    )
+    def lst_checksheet_file_double_click(self, file_path: str) -> None:
+        """
+        Summary:
+            LEDチェックシート一覧ダブルクリック時に一時コピーを作成して OS 起動します。
+        Args:
+            file_path: str - ダブルクリックされたファイルパス。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            チェックシートファイルダブルクリック - 一時フォルダへコピーされて OS 既定アプリで開かれる。
         """
         try:
-            launched_path: str = self._fws_logic_chat_template_obj.open_checksheet_file(file_path)
-        except (FileNotFoundError, OSError) as exc:
-            self._handle_launch_warning(str(exc))
-            return
-
-        launched_name: str = Path(launched_path).name
-        self._set_status_msg(
-            fws_const_chat_template.get_message(
-                fws_const_chat_template.MSG_INFO_LAUNCHED,
-                [launched_name],
-            )
-        )
-    #endregion
-
-    #region PrivateMethod
-
-    def _filter_candidates(self, keyword: str, candidates: list[str]) -> list[str]:
-        """
-        Summary:
-            入力文字列に基づき候補リストを大文字小文字無視の部分一致で絞り込みます。
-        Description:
-            大文字小文字を無視して部分一致（曖昧一致）する候補文字列のみを抽出してリストで返却します。
-            keyword が空文字の場合は言語仕様（"" in item）に基づき全件がそのまま返却されます。
-        Args:
-            keyword: str - 検索キーワード文字列。
-            candidates: list[str] - 候補文字列リスト。
-        Returns:
-            list[str] - 絞り込まれた候補文字列リスト。
-        """
-        norm_key: str = keyword.strip().lower()
-        return [item for item in candidates if norm_key in item.lower()]
-
-    def _update_all_candidates(self) -> None:
-        """
-        Summary:
-            全候補リストを取得し、各コンボボックスの選択肢および内部候補リストを初期化します。
-        Description:
-            Logic層から全件のチケット番号・県域・ビル名の候補を取得し、内部変数およびViewの各コンボボックスの values を更新します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        candidates: dict[str, list[str]] = self._fws_logic_chat_template_obj.get_ticket_candidates()
-        self._candidate_priorities = candidates.get("priorities", [])
-        self._candidate_ticket_numbers = candidates.get("ticket_numbers", [])
-        self._candidate_prefectures = candidates.get("prefectures", [])
-        self._candidate_building_names = candidates.get("building_names", [])
-
-        self._fws_view_chat_template_obj.cmb_priority["values"] = self._candidate_priorities
-        self._fws_view_chat_template_obj.cmb_ticket_number["values"] = self._candidate_ticket_numbers
-        self._fws_view_chat_template_obj.cmb_prefecture["values"] = self._candidate_prefectures
-        self._fws_view_chat_template_obj.cmb_building_name["values"] = self._candidate_building_names
-
-    def _confirm_ticket_keys(self) -> None:
-        """
-        Summary:
-            チケット入力キー（チケット番号・県域・ビル名）および優先度の確定同期処理を行います。
-        Description:
-            キーロック中（_is_key_locked が True）の場合は再絞り込み・再読み込みを行わず早期終了します。
-            現在の入力値に基づきLogic層から候補一覧を取得し、4項目のコンボボックス候補リストおよび内部候補リストを更新します（ヒット0件時は既存候補を維持）。
-            候補が1件のみの未入力項目は自動設定し、キー3項目すべてが揃った場合は該当チケット情報の読み込みを試行します。
-            キー3項目が揃っていない段階では、現在の入力内容を保持したままステータスバーのみ更新します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        # 確定・ロック後の FocusOut 連続発火等による再絞り込み・再読込を防ぐ再入／状態ガード
-        if self._is_key_locked:
-            return
-
-        ticket_number, prefecture, building_name = self._get_ticket_keys()
-        priority: str = self._get_priority()
-        initial_ticket_number: str = ticket_number
-        initial_prefecture: str = prefecture
-        self._update_ticket_links(initial_ticket_number, initial_prefecture)
-
-        # 全入力欄が空に戻された場合は候補一覧を全件へリセットする
-        if not (ticket_number or prefecture or building_name or priority):
-            self._update_all_candidates()
-            return
-
-        candidates: dict[str, list[str]] = self._fws_logic_chat_template_obj.get_ticket_candidates(
-            ticket_number=ticket_number,
-            prefecture=prefecture,
-            building_name=building_name,
-            priority=priority,
-        )
-
-        ticket_numbers: list[str] = candidates.get("ticket_numbers", [])
-        prefectures: list[str] = candidates.get("prefectures", [])
-        building_names: list[str] = candidates.get("building_names", [])
-        priorities: list[str] = candidates.get("priorities", [])
-
-        # 検索結果が1件も取得できなかった場合（中途半端な入力や該当なし）は、
-        # コンボボックスの候補一覧（values）を空リセットせず、既存の候補一覧をそのまま維持して早期リターンする
-        if not (ticket_numbers or prefectures or building_names or priorities):
-            self._set_status_msg(
-                fws_const_chat_template.get_message(fws_const_chat_template.MSG_WARN_NO_MATCHING_TICKET)
-            )
-            return
-
-        self._candidate_priorities = priorities
-        self._fws_view_chat_template_obj.cmb_priority["values"] = priorities
-        if not priority and len(priorities) == 1:
-            self._fws_view_chat_template_obj.cmb_priority.set(priorities[0])
-
-        self._candidate_ticket_numbers = ticket_numbers
-        self._fws_view_chat_template_obj.cmb_ticket_number["values"] = ticket_numbers
-        if not ticket_number and len(ticket_numbers) == 1:
-            self._fws_view_chat_template_obj.cmb_ticket_number.set(ticket_numbers[0])
-
-        self._candidate_prefectures = prefectures
-        self._fws_view_chat_template_obj.cmb_prefecture["values"] = prefectures
-        if not prefecture and len(prefectures) == 1:
-            self._fws_view_chat_template_obj.cmb_prefecture.set(prefectures[0])
-
-        self._candidate_building_names = building_names
-        self._fws_view_chat_template_obj.cmb_building_name["values"] = building_names
-        if not building_name and len(building_names) == 1:
-            self._fws_view_chat_template_obj.cmb_building_name.set(building_names[0])
-
-        # 候補1件による自動補完後の最新キー値でリンクを再更新し、3キー揃った時点でチケット読込へ遷移する
-        ticket_number, prefecture, building_name = self._get_ticket_keys()
-        if (ticket_number, prefecture) != (initial_ticket_number, initial_prefecture):
-            self._update_ticket_links(ticket_number, prefecture)
-
-        if ticket_number and prefecture and building_name:
-            self._load_ticket_data(ticket_number, prefecture, building_name)
-        else:
-            self._set_status_msg(
-                fws_const_chat_template.get_message(fws_const_chat_template.MSG_INFO_CANDIDATES_FILTERED)
-            )
-
-    def _update_ticket_links(self, ticket_number: str, prefecture: str = "") -> None:
-        """
-        Summary:
-            チケットURLおよび作業フォルダハイパーリンクの表示状態と候補を更新します。
-        Description:
-            チケット番号が非空の場合は URL テンプレートの埋め込みリンクおよび作業フォルダ探索結果を設定します。
-            作業フォルダが0件の場合は空文字で非表示・非活性とし、1件の場合は対象パスを表示します。
-            2件以上ヒットした場合は先頭パスと他件数を表示します。
-        Args:
-            ticket_number: str - チケット管理番号。
-            prefecture: str - 都道府県（未指定時は空文字）。
-        Returns:
-            None - 戻り値なし。
-        """
-        url: str = (
-            fws_const_chat_template.TICKET_URL_TEMPLATE.format(ticket_number=ticket_number)
-            if ticket_number
-            else ""
-        )
-        self._fws_view_chat_template_obj.txt_ticket_url.set_link(url)
-
-        self._work_folder_candidates = (
-            self._fws_logic_chat_template_obj.search_work_folders(ticket_number, prefecture=prefecture)
-            if ticket_number
-            else []
-        )
-        if not self._work_folder_candidates:
-            self._fws_view_chat_template_obj.txt_work_folder.set_link("")
-        elif len(self._work_folder_candidates) == 1:
-            self._fws_view_chat_template_obj.txt_work_folder.set_link(self._work_folder_candidates[0])
-        else:
-            self._fws_view_chat_template_obj.txt_work_folder.set_link(
-                self._work_folder_candidates[0],
-                text=f"{self._work_folder_candidates[0]} (他 {len(self._work_folder_candidates) - 1} 件)",
-            )
-
-    def _change_key_lock_state(self, is_lock: bool) -> None:
-        """
-        Summary:
-            キー入力3項目の表示ウィジェットおよび制御ボタンの活性/非活性状態を切り替えます。
-        Description:
-            チケットキー3項目をコンボボックス入力と読み取り専用エントリー（選択・コピー可）で切り替えます。
-            is_lock が True の場合は読み取り専用エントリー表示へ切り替え、削除・ロック解除ボタンを normal に設定します。
-            is_lock が False の場合はコンボボックス入力表示へ切り替え、削除・ロック解除ボタンを disabled に設定します。
-            内部フラグ _is_key_locked も同期更新します。
-        Args:
-            is_lock: bool - ロック状態（True: ロック/読み取り専用エントリー表示、False: アンロック/コンボボックス入力表示）。
-        Returns:
-            None - 戻り値なし。
-        """
-        self._is_key_locked = is_lock
-        btn_state: str = "normal" if is_lock else "disabled"
-        self._fws_view_chat_template_obj.set_key_lock_display(is_lock)
-        self._fws_view_chat_template_obj.btn_delete["state"] = btn_state
-        self._fws_view_chat_template_obj.btn_unlock["state"] = btn_state
-
-    def _load_ticket_data(self, ticket_number: str, prefecture: str, building_name: str) -> None:
-        """
-        Summary:
-            指定された複合キーのチケット情報、機器明細（交換予定パーツ・指定予備品含む）、オンサイト報告予備品、オンサイト報告保守員および時系列タスクを読み込み画面に反映します。
-        Description:
-            まずチケット基本情報を取得し、未登録の場合は現在の入力内容を保持したままステータスバーのみ更新して終了します。
-            既存チケットが存在する場合は関連する全情報を取得して画面へ反映し、入力キーをロックします。
-        Args:
-            ticket_number: str - チケット管理番号。
-            prefecture: str - 都道府県。
-            building_name: str - 物件名。
-        Returns:
-            None - 戻り値なし。
-        """
-        ticket_data: dict[str, Any] | None = self._fws_logic_chat_template_obj.get_ticket(
-            ticket_number,
-            prefecture,
-            building_name,
-        )
-        if not ticket_data:
-            self._set_status_msg(
-                fws_const_chat_template.get_message(
-                    fws_const_chat_template.MSG_WARN_TARGET_NOT_EXISTS,
-                    [
-                        fws_const_chat_template.MSG_PARAM_TICKET,
-                        ticket_number,
-                    ],
+            copied_path: str = (
+                self._fws_business_chat_template_ticket_obj.open_checksheet_file(
+                    file_path
                 )
             )
+        except FileNotFoundError as err:
+            self._notify_warning_text(str(err))
+            return
+        except Exception as err:
+            self._notify_error_text(f"チェックシート起動に失敗しました: {err}")
             return
 
-        revision: int = int(ticket_data["revision"])
-        devices: list[dict[str, Any]] = self._fws_logic_chat_template_obj.get_ticket_devices(
-            ticket_number,
-            prefecture,
-            building_name,
-            revision,
-        )
-        onsite_spares: list[dict[str, str]] = self._fws_logic_chat_template_obj.get_ticket_onsite_spares(
-            ticket_number,
-            prefecture,
-            building_name,
-            revision,
-        )
-        onsite_info: dict[str, Any] = self._fws_logic_chat_template_obj.get_ticket_onsite_info(
-            ticket_number,
-            prefecture,
-            building_name,
-            revision,
-        )
-        timeline_data: list[dict[str, Any]] = self._fws_logic_chat_template_obj.get_ticket_timeline(
-            ticket_number=ticket_number,
-            prefecture=prefecture,
-            building_name=building_name,
+        self._notify_info(
+            fws_const_chat_template.MSG_INFO_LAUNCHED,
+            [Path(copied_path).name],
         )
 
-        self._fws_view_chat_template_obj.cmb_priority.set(ticket_data["priority"])
-        self._fws_view_chat_template_obj.blk_desc.set_text(ticket_data["description"])
-        self._fws_view_chat_template_obj.tbl_target_device.set_data(devices)
-        self._fws_view_chat_template_obj.tbl_onsite_spare.set_data(onsite_spares)
-        self._fws_view_chat_template_obj.tbl_onsite_engineer.set_data(onsite_info)
-        self._fws_view_chat_template_obj.blk_timeline.set_cards_data(timeline_data)
-        # 全ウィジェットへの展開完了後にキーをロック状態へ移行し、読込中の不整合操作を防ぐ
-        self._change_key_lock_state(is_lock=True)
-        self._set_status_msg(
-            fws_const_chat_template.get_message(
-                fws_const_chat_template.MSG_INFO_TARGET_LOADED,
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_treeview_hierarchy_editable.FwsTreeviewHierarchyEditable.EVENT_TRV_HIERARCHY_CELL_CHANGE,
+        scope=fws_view_component_chat_template_device_pane.FwsViewComponentChatTemplateDevicePane.SCOPE_TARGET_DEVICES,
+    )
+    def trv_target_devices_cell_change(self, info: dict[str, str]) -> None:
+        """
+        Summary:
+            作業対象機器3階層ツリーのセル編集確定時に自動補完と通知を行います。
+        Args:
+            info: dict[str, str] - FwsTreeviewHierarchyEditable 編集結果辞書。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            作業対象機器ツリーのセル編集確定 - R指定予備品補完・手順書更新・カード連動が行われる。
+        """
+        self._fws_view_chat_template_obj.fws_device_pane_obj.handle_target_cell_change(
+            info
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_treeview_hierarchy_editable.FwsTreeviewHierarchyEditable.EVENT_TRV_HIERARCHY_CELL_CHANGE,
+        scope=fws_view_component_chat_template_device_pane.FwsViewComponentChatTemplateDevicePane.SCOPE_ONSITE_SPARES,
+    )
+    def trv_onsite_spares_cell_change(self, info: dict[str, str]) -> None:
+        """
+        Summary:
+            オンサイト予備品ツリーのセル編集確定時に自動補完と通知を行います。
+        Args:
+            info: dict[str, str] - FwsTreeviewHierarchyEditable 編集結果辞書。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            オンサイト予備品ツリーのセル編集確定 - 背番号補完およびカード連動が行われる。
+        """
+        self._fws_view_chat_template_obj.fws_device_pane_obj.handle_onsite_spare_cell_change(
+            info
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_treeview_hierarchy_editable.FwsTreeviewHierarchyEditable.EVENT_TRV_HIERARCHY_CELL_CHANGE,
+        scope=fws_view_component_chat_template_engineer_pane.FwsViewComponentChatTemplateEngineerPane.SCOPE_ENGINEER_PHONES,
+    )
+    def trv_engineer_phones_cell_change(self, _info: dict[str, str]) -> None:
+        """
+        Summary:
+            連絡先電話番号ツリーのセル編集確定時に表示中カードへ変更を通知します。
+        Args:
+            _info: dict[str, str] - 編集結果辞書（未使用）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            電話番号ツリーのセル編集確定 - 表示中タスクカードの動的要素が同期される。
+        """
+        self._notify_timeline_dynamic_parts()
+
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_treeview_hierarchy_editable.FwsTreeviewHierarchyEditable.EVENT_TRV_HIERARCHY_CELL_CHANGE,
+        scope=fws_view_component_chat_template_engineer_pane.FwsViewComponentChatTemplateEngineerPane.SCOPE_ENGINEER_AFFILIATIONS,
+    )
+    def trv_engineer_affiliations_cell_change(self, _info: dict[str, str]) -> None:
+        """
+        Summary:
+            所属・保守員ツリーのセル編集確定時に表示中カードへ変更を通知します。
+        Args:
+            _info: dict[str, str] - 編集結果辞書（未使用）。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            所属・保守員ツリーのセル編集確定 - 表示中タスクカードの動的要素が同期される。
+        """
+        self._notify_timeline_dynamic_parts()
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_device_pane.FwsViewComponentChatTemplateDevicePane.EVENT_DEVICE_DATA_CHANGE
+    )
+    def device_data_change(self) -> None:
+        """
+        Summary:
+            機器・予備品データ変更時に表示中タスクカードの動的要素を再同期します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            機器・パーツ・予備品の追加／削除／編集 - 表示中タスクカードの動的要素が最新化される。
+        """
+        self._notify_timeline_dynamic_parts()
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_engineer_pane.FwsViewComponentChatTemplateEngineerPane.EVENT_ENGINEER_DATA_CHANGE
+    )
+    def engineer_data_change(self) -> None:
+        """
+        Summary:
+            保守員データ変更時に表示中タスクカードの動的要素を再同期します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            保守員情報の変更 - 表示中タスクカードの動的要素が最新化される。
+        """
+        self._notify_timeline_dynamic_parts()
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_timeline_list.FwsViewComponentChatTemplateTimelineList.EVENT_CMB_TIMELINE_CATEGORY_SELECT
+    )
+    def cmb_timeline_category_select(self, category_name: str) -> None:
+        """
+        Summary:
+            時系列の作業分類選択変更時に追加対象タスクコンボの候補を更新します。
+        Args:
+            category_name: str - 選択された作業分類名。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            時系列分類コンボ選択 - 選択分類に属するタスクテンプレート候補が表示される。
+        """
+        templates: list[fws_types_chat_template.FwsTaskTemplateRecord] = (
+            self._fws_business_chat_template_ticket_obj.get_task_templates_by_category(
+                category_name
+            )
+        )
+        self._fws_view_chat_template_obj.fws_timeline_list_obj.set_task_templates(
+            [
+                {
+                    "task_template_id": tmpl["task_template_id"],
+                    "category_name": tmpl["category_name"],
+                    "task_name": tmpl["task_name"],
+                }
+                for tmpl in templates
+            ]
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_timeline_list.FwsViewComponentChatTemplateTimelineList.EVENT_BTN_TIMELINE_ADD_CLICK
+    )
+    def btn_timeline_add_click(self) -> None:
+        """
+        Summary:
+            現在時刻で選択テンプレートのタスクを時系列へ追加し自動選択します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            時系列「＋追加」ボタンクリック - タスクが登録・一覧表示・自動選択される。
+        """
+        ticket_number: str = (
+            self._fws_view_chat_template_obj.fws_ticket_header_obj.get_ticket_number()
+        )
+        if not self._is_key_locked or not ticket_number:
+            self._notify_warning(
+                fws_const_chat_template.MSG_WARN_NOT_LOCKED_SAVE_FIRST,
                 [
-                    fws_const_chat_template.MSG_PARAM_TICKET,
-                    ticket_number,
+                    fws_const_chat_template.get_message(fws_const_chat_template.MSG_PARAM_TICKET),
+                    fws_const_chat_template.get_message(fws_const_chat_template.MSG_PARAM_SAVE),
                 ],
             )
+            return
+
+        timeline_list_obj: (
+            fws_view_component_chat_template_timeline_list.FwsViewComponentChatTemplateTimelineList
+        ) = self._fws_view_chat_template_obj.fws_timeline_list_obj
+        selected_tmpl: dict[str, str] | None = timeline_list_obj.get_selected_template()
+        if selected_tmpl is None:
+            return
+
+        task_time: str = datetime.now().strftime("%H:%M")
+        created_task: fws_types_chat_template.FwsTimelineTaskRecord = (
+            self._fws_business_chat_template_timeline_obj.add_task(
+                ticket_number=ticket_number,
+                task_template_id=selected_tmpl["task_template_id"],
+                category_name=selected_tmpl["category_name"],
+                task_name=selected_tmpl["task_name"],
+                task_time=task_time,
+            )
+        )
+        self._load_timeline_tasks(
+            ticket_number,
+            select_item_number=created_task["item_number"],
+        )
+        self._fws_view_chat_template_obj.fws_timeline_workspace_obj.show_task(
+            created_task,
+            self._build_card_context(created_task["item_number"]),
+        )
+        self._notify_info(
+            fws_const_chat_template.MSG_INFO_ACTION_TARGET_DONE,
+            [
+                fws_const_chat_template.get_message(fws_const_chat_template.MSG_PARAM_TASK),
+                created_task["task_name"],
+                fws_const_chat_template.get_message(
+                    fws_const_chat_template.MSG_PARAM_ADD_TO_TIMELINE
+                ),
+            ],
         )
 
-    def _refresh_onsite_engineer_history(self) -> None:
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_timeline_list.FwsViewComponentChatTemplateTimelineList.EVENT_TRV_TIMELINE_SELECT
+    )
+    def trv_timeline_select(self, item_number: int | None) -> None:
         """
         Summary:
-            過去オンサイト報告所属・保守員履歴一覧を再取得してテーブルコンポーネントへ反映します。
-        Description:
-            Logic層から最新の過去所属・保守員履歴を取得し、tbl_onsite_engineer.set_history_data へ供給します。
+            時系列一覧の行選択に応じてワークスペース表示を切り替えます。
+        Args:
+            item_number: int | None - 選択されたタスク連番。未選択時は None。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            時系列一覧の行選択 - 対応するタスクカードとメモがワークスペースへ表示される。
+        """
+        workspace_obj: (
+            fws_view_component_chat_template_timeline_workspace.FwsViewComponentChatTemplateTimelineWorkspace
+        ) = self._fws_view_chat_template_obj.fws_timeline_workspace_obj
+        if item_number is None:
+            workspace_obj.clear()
+            return
+        task: fws_types_chat_template.FwsTimelineTaskRecord | None = (
+            self._find_current_task(item_number)
+        )
+        if task is None:
+            workspace_obj.clear()
+            return
+        if workspace_obj.get_current_item_number() == item_number:
+            return
+        workspace_obj.show_task(task, self._build_card_context(item_number))
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_timeline_list.FwsViewComponentChatTemplateTimelineList.EVENT_TRV_TIMELINE_REORDER
+    )
+    def trv_timeline_reorder(self, ordered_item_numbers: list[int]) -> None:
+        """
+        Summary:
+            D&D 並べ替え確定時に DB の表示順と内部キャッシュを同期します。
+        Args:
+            ordered_item_numbers: list[int] - 並べ替え後の item_number リスト。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            時系列タスクのドラッグ並べ替え - DB 表示順が更新され、ステータスバーへ通知される。
+        """
+        ticket_number: str = (
+            self._fws_view_chat_template_obj.fws_ticket_header_obj.get_ticket_number()
+        )
+        if not self._is_key_locked or not ticket_number:
+            return
+
+        self._fws_business_chat_template_timeline_obj.reorder_tasks(
+            ticket_number,
+            ordered_item_numbers,
+        )
+        task_map: dict[int, fws_types_chat_template.FwsTimelineTaskRecord] = {
+            task["item_number"]: task for task in self._current_tasks
+        }
+        reordered: list[fws_types_chat_template.FwsTimelineTaskRecord] = []
+        for idx, item_no in enumerate(ordered_item_numbers):
+            task: fws_types_chat_template.FwsTimelineTaskRecord | None = task_map.get(item_no)
+            if task is not None:
+                task["display_order"] = idx
+                reordered.append(task)
+        self._current_tasks = reordered
+        self._notify_info(
+            fws_const_chat_template.MSG_INFO_UPDATED,
+            [
+                fws_const_chat_template.get_message(
+                    fws_const_chat_template.MSG_PARAM_TIMELINE_CARD_ORDER
+                )
+            ],
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_timeline_list.FwsViewComponentChatTemplateTimelineList.EVENT_BTN_TIMELINE_DELETE_CLICK
+    )
+    def btn_timeline_delete_click(self) -> None:
+        """
+        Summary:
+            選択中の時系列タスクを確認ダイアログ後に論理削除します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
+        UserAction:
+            時系列「削除」ボタンクリック - 確認後に該当タスクが論理削除されワークスペースがクリアされる。
         """
-        history_data: dict[str, Any] = self._fws_logic_chat_template_obj.get_onsite_history()
-        self._fws_view_chat_template_obj.tbl_onsite_engineer.set_history_data(history_data)
+        timeline_list_obj: (
+            fws_view_component_chat_template_timeline_list.FwsViewComponentChatTemplateTimelineList
+        ) = self._fws_view_chat_template_obj.fws_timeline_list_obj
+        item_number: int | None = timeline_list_obj.get_selected_item_number()
+        ticket_number: str = (
+            self._fws_view_chat_template_obj.fws_ticket_header_obj.get_ticket_number()
+        )
+        if item_number is None or not self._is_key_locked or not ticket_number:
+            return
 
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def _on_card_deleted(
-        self,
-        card: fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard,
-    ) -> None:
+        target_task: fws_types_chat_template.FwsTimelineTaskRecord | None = (
+            self._find_current_task(item_number)
+        )
+        task_name: str = target_task["task_name"] if target_task is not None else str(item_number)
+        confirm_title: str = fws_const_chat_template.get_message(
+            fws_const_chat_template.MSG_PARAM_CONFIRM_DELETE_TITLE
+        )
+        if not fws_gui_util_dialog.ask_yes_no(
+            confirm_title,
+            f"タスク [{task_name}] を削除しますか？",
+            parent=self._fws_view_chat_template_obj,
+        ):
+            return
+
+        self._fws_business_chat_template_timeline_obj.delete_task(
+            ticket_number,
+            item_number,
+        )
+        self._load_timeline_tasks(ticket_number)
+        self._fws_view_chat_template_obj.fws_timeline_workspace_obj.clear()
+        self._notify_info(
+            fws_const_chat_template.MSG_INFO_ACTION_TARGET_DONE,
+            [
+                fws_const_chat_template.get_message(fws_const_chat_template.MSG_PARAM_TASK),
+                task_name,
+                fws_const_chat_template.get_message(fws_const_chat_template.MSG_PARAM_DELETE),
+            ],
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_timeline_workspace.FwsViewComponentChatTemplateTimelineWorkspace.EVENT_ENT_TIMELINE_TIME_CHANGE
+    )
+    def ent_timeline_time_change(self, item_number: int, task_time: str) -> None:
         """
         Summary:
-            時系列タスクカード削除時のイベント処理を行います。
-        Description:
-            Logic層経由で該当タスクをDBから即時論理削除します。
+            選択中タスクの時刻変更を永続化し、時系列一覧表示を更新します。
         Args:
-            card: fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard - 削除対象カード。
+            item_number: int - 対象タスク連番。
+            task_time: str - 更新後の時刻文字列。
         Returns:
             None - 戻り値なし。
+        UserAction:
+            ワークスペース時刻確定 - DB と一覧行の時刻表示が更新される。
         """
-        ticket_number, prefecture, building_name = self._get_ticket_keys()
-        if ticket_number and prefecture and building_name:
-            self._fws_logic_chat_template_obj.delete_timeline_task(
-                ticket_number=ticket_number,
-                prefecture=prefecture,
-                building_name=building_name,
-                item_number=card.item_number,
-            )
-            self._set_status_msg(
-                fws_const_chat_template.get_message(
-                    fws_const_chat_template.MSG_INFO_ACTION_TARGET_DONE,
-                    [
-                        fws_const_chat_template.MSG_PARAM_TASK,
-                        card.task_name,
-                        fws_const_chat_template.MSG_PARAM_DELETE,
-                    ],
-                )
-            )
+        ticket_number: str = (
+            self._fws_view_chat_template_obj.fws_ticket_header_obj.get_ticket_number()
+        )
+        if not self._is_key_locked or not ticket_number:
+            return
 
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def _on_card_state_change(
-        self,
-        card: fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard,
-        state_data: dict[str, Any],
-    ) -> None:
+        self._fws_business_chat_template_timeline_obj.update_task_time(
+            ticket_number,
+            item_number,
+            task_time,
+        )
+        task: fws_types_chat_template.FwsTimelineTaskRecord | None = (
+            self._find_current_task(item_number)
+        )
+        is_completed: bool = False
+        if task is not None:
+            task["task_time"] = task_time
+            is_completed = task["is_completed"]
+        self._fws_view_chat_template_obj.fws_timeline_list_obj.update_task_row(
+            item_number,
+            task_time,
+            is_completed,
+        )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_timeline_workspace.FwsViewComponentChatTemplateTimelineWorkspace.EVENT_CHK_TIMELINE_COMPLETE_CLICK
+    )
+    def chk_timeline_complete_click(self, item_number: int, is_completed: bool) -> None:
         """
         Summary:
-            時系列タスクカード状態変更時のオートセーブ処理を行います。
-        Description:
-            チェック状態・スキップ状態・入力値が変更された際、Logic層経由で該当タスクの
-            state_data をDBへ即時更新します。
+            選択中タスクの作業完了状態を永続化し、一覧行表示とカードロックを切り替えます。
         Args:
-            card: fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard - 対象カード。
-            state_data: dict[str, Any] - カード状態辞書。
+            item_number: int - 対象タスク連番。
+            is_completed: bool - 作業完了フラグ。
         Returns:
             None - 戻り値なし。
+        UserAction:
+            ワークスペース「作業完了」チェック切替 - 一覧状態とカードロックが同期される。
         """
-        ticket_number, prefecture, building_name = self._get_ticket_keys()
-        if ticket_number and prefecture and building_name:
-            self._fws_logic_chat_template_obj.update_timeline_task_state(
-                ticket_number=ticket_number,
-                prefecture=prefecture,
-                building_name=building_name,
-                item_number=card.item_number,
-                state_data=state_data,
-            )
+        ticket_number: str = (
+            self._fws_view_chat_template_obj.fws_ticket_header_obj.get_ticket_number()
+        )
+        if not self._is_key_locked or not ticket_number:
+            return
 
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def _on_memo_changed(
-        self,
-        card: fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard,
-        memo: str,
-    ) -> None:
-        """
-        Summary:
-            メモ入力欄変更（FocusOut）時のオートセーブ処理を行います。
-        Description:
-            Logic層経由で該当タスクの memo をDBへ即時更新します。
-        Args:
-            card: fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard - 対象カード。
-            memo: str - 更新後メモ文字列。
-        Returns:
-            None - 戻り値なし。
-        """
-        ticket_number, prefecture, building_name = self._get_ticket_keys()
-        if ticket_number and prefecture and building_name:
-            self._fws_logic_chat_template_obj.update_timeline_task_memo(
-                ticket_number=ticket_number,
-                prefecture=prefecture,
-                building_name=building_name,
-                item_number=card.item_number,
-                memo=memo,
-            )
+        self._fws_business_chat_template_timeline_obj.update_task_completed(
+            ticket_number,
+            item_number,
+            is_completed,
+        )
+        task: fws_types_chat_template.FwsTimelineTaskRecord | None = (
+            self._find_current_task(item_number)
+        )
+        task_time: str = ""
+        task_name: str = str(item_number)
+        if task is not None:
+            task["is_completed"] = is_completed
+            task_time = task["task_time"]
+            task_name = task["task_name"]
 
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def _on_card_complete_changed(
-        self,
-        card: fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard,
-    ) -> None:
-        """
-        Summary:
-            時系列タスクカード作業完了状態変更時の通知およびオートセーブ処理を行います。
-        Description:
-            Logic層経由で該当タスクの is_completed をDBへ即時更新し、
-            カードの作業完了状態に応じてステータスバーに完了または解除メッセージを表示します。
-        Args:
-            card: fws_view_component_chat_template_timeline_block.FwsViewComponentChatTemplateTimelineCard - 対象の時系列タスクカードインスタンス。
-        Returns:
-            None - 戻り値なし。
-        """
-        ticket_number, prefecture, building_name = self._get_ticket_keys()
-        if ticket_number and prefecture and building_name:
-            self._fws_logic_chat_template_obj.update_timeline_task_completed(
-                ticket_number=ticket_number,
-                prefecture=prefecture,
-                building_name=building_name,
-                item_number=card.item_number,
-                is_completed=1 if card.is_completed else 0,
-            )
-        msg: str = (
-            fws_const_chat_template.get_message(
+        self._fws_view_chat_template_obj.fws_timeline_list_obj.update_task_row(
+            item_number,
+            task_time,
+            is_completed,
+        )
+        self._fws_view_chat_template_obj.fws_timeline_workspace_obj.set_card_disabled(
+            is_completed
+        )
+
+        if is_completed:
+            self._notify_info(
                 fws_const_chat_template.MSG_INFO_ACTION_TARGET_DONE,
                 [
-                    fws_const_chat_template.MSG_PARAM_TASK,
-                    card.task_name,
-                    fws_const_chat_template.MSG_PARAM_COMPLETE_WORK,
+                    fws_const_chat_template.get_message(fws_const_chat_template.MSG_PARAM_TASK),
+                    task_name,
+                    fws_const_chat_template.get_message(
+                        fws_const_chat_template.MSG_PARAM_COMPLETE_WORK
+                    ),
                 ],
             )
-            if card.is_completed
-            else fws_const_chat_template.get_message(
+        else:
+            self._notify_info(
                 fws_const_chat_template.MSG_INFO_TASK_UNCOMPLETED,
                 [
-                    fws_const_chat_template.MSG_PARAM_TASK,
-                    card.task_name,
+                    fws_const_chat_template.get_message(fws_const_chat_template.MSG_PARAM_TASK),
+                    task_name,
                 ],
             )
-        )
-        self._set_status_msg(msg)
 
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
-    def _on_cards_reordered(self, ordered_item_numbers: list[int]) -> None:
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_chat_template_timeline_workspace.FwsViewComponentChatTemplateTimelineWorkspace.EVENT_TXT_TIMELINE_MEMO_CHANGE
+    )
+    def txt_timeline_memo_change(self, item_number: int, memo: str) -> None:
         """
         Summary:
-            時系列タスクカードのドラッグ＆ドロップ並び替え完了時の永続化処理を行います。
-        Description:
-            チケットキーが確定している場合、Logic層経由で時系列タスクの表示順序（display_order）を
-            DBへ保存してステータスバーを更新します。
+            選択中タスクのメモ本文変更を永続化し、内部キャッシュを同期します。
         Args:
-            ordered_item_numbers: list[int] - 並び替え後の item_number リスト。
+            item_number: int - 対象タスク連番。
+            memo: str - 更新後のメモ本文。
         Returns:
             None - 戻り値なし。
+        UserAction:
+            ワークスペースメモ欄のフォーカス離脱 - メモ本文が DB へ保存される。
         """
-        ticket_number, prefecture, building_name = self._get_ticket_keys()
-        if not (ticket_number and prefecture and building_name):
-            return
+        self._save_task_memo_sync(item_number, memo)
+    #endregion
 
-        self._fws_logic_chat_template_obj.reorder_timeline_tasks(
-            ticket_number=ticket_number,
-            prefecture=prefecture,
-            building_name=building_name,
-            ordered_item_numbers=ordered_item_numbers,
-        )
-        self._set_status_msg(
-            fws_const_chat_template.get_message(
-                fws_const_chat_template.MSG_INFO_UPDATED,
-                [fws_const_chat_template.MSG_PARAM_TIMELINE_CARD_ORDER],
-            )
-        )
-
-    def _parse_valid_font_size(self, raw_text: str) -> int | None:
+    #region Private Methods
+    def _load_session(self) -> None:
         """
         Summary:
-            入力文字列が有効なフォントサイズかどうかを検証し整数値へ変換します。
-        Description:
-            文字列が半角数字のみで構成され、MIN_APP_FONT_SIZE〜MAX_APP_FONT_SIZE の範囲内である場合は整数値を返却します。
-            範囲外または不正な文字列の場合は None を返却します。
-        Args:
-            raw_text: str - 前後空白を除去済みのフォントサイズ入力文字列。
-        Returns:
-            int | None - 有効なフォントサイズ整数値。不正な場合は None。
-        """
-        if not (raw_text.isascii() and raw_text.isdecimal()):
-            return None
-        size_int: int = int(raw_text)
-        if not (
-            fws_const_chat_template.MIN_APP_FONT_SIZE
-            <= size_int
-            <= fws_const_chat_template.MAX_APP_FONT_SIZE
-        ):
-            return None
-        return size_int
-
-    def _apply_and_save_font_size(self) -> None:
-        """
-        Summary:
-            フォントサイズ入力値の検証・保存・即時反映を実行します。
-        Description:
-            入力欄のフォントサイズを検証し、正常値であれば session.json へ保存して名前付きフォントへ即時適用します。
-            不正値の場合はステータスバーにエラーメッセージを表示し、入力欄を直前の有効値へ復元します。
+            セッション JSON から画面サイズ・制御バー・フォントサイズ・全サッシュ位置を復元します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        raw_text: str = self._fws_view_chat_template_obj.ent_font_size.get().strip()
-        new_size: int | None = self._parse_valid_font_size(raw_text)
-        if new_size is None:
-            # 不正値入力時は直前の有効設定値へ入力欄を即座にロールバックして保護する
-            self._set_status_msg(
-                fws_const_chat_template.get_message(
-                    fws_const_chat_template.MSG_ERR_INVALID_FONT_SIZE,
-                    [
-                        fws_const_chat_template.MIN_APP_FONT_SIZE,
-                        fws_const_chat_template.MAX_APP_FONT_SIZE,
-                    ],
-                )
+        self._session_data = fws_json.load_json_section(
+            fws_const_chat_template.FWS_APP_PATHS.path_app_session_file,
+            fws_const_chat_template.SESSION_SECTION_MAIN,
+        )
+        self._fws_view_chat_template_obj.set_window_size(
+            self._session_data.get(fws_const_chat_template.SESSION_KEY_WINDOW_WIDTH),
+            self._session_data.get(fws_const_chat_template.SESSION_KEY_WINDOW_HEIGHT),
+        )
+        saved_font_size: Any = self._session_data.get(
+            fws_const_chat_template.SESSION_KEY_FONT_SIZE
+        )
+        parsed_font_size: int | None = self._parse_valid_font_size(saved_font_size)
+        self._fws_view_chat_template_obj.fws_window_control_bar_obj.set_state(
+            dark_mode=self._session_data.get(fws_const_chat_template.SESSION_KEY_DARK_MODE),
+            topmost=self._session_data.get(fws_const_chat_template.SESSION_KEY_TOPMOST),
+            alpha=self._session_data.get(fws_const_chat_template.SESSION_KEY_ALPHA),
+            font_size=parsed_font_size,
+        )
+        self._fws_view_chat_template_obj.fws_settings_pane_obj.set_font_size(
+            self._fws_view_chat_template_obj.fws_window_control_bar_obj.get_font_size()
+        )
+
+        self._fws_view_chat_template_obj.fws_paned_window_main_obj.set_sash_positions(
+            self._session_data.get(fws_const_chat_template.SESSION_KEY_MAIN_SASH_POSITIONS)
+        )
+        self._fws_view_chat_template_obj.fws_paned_window_timeline_obj.set_sash_positions(
+            self._session_data.get(
+                fws_const_chat_template.SESSION_KEY_TIMELINE_SASH_POSITIONS
             )
-            current_valid_size: int = fws_const_chat_template.load_font_size()
-            self._fws_view_chat_template_obj.ent_font_size.delete(0, tk.END)
-            self._fws_view_chat_template_obj.ent_font_size.insert(0, str(current_valid_size))
-            return
+        )
+        self._fws_view_chat_template_obj.fws_description_pane_obj.set_sash_positions(
+            self._session_data.get(fws_const_chat_template.SESSION_KEY_DESC_SASH_POSITIONS)
+        )
+        self._fws_view_chat_template_obj.fws_device_pane_obj.set_sash_positions(
+            self._session_data.get(fws_const_chat_template.SESSION_KEY_DEVICE_SASH_POSITIONS)
+        )
+        self._fws_view_chat_template_obj.fws_timeline_workspace_obj.set_sash_positions(
+            self._session_data.get(
+                fws_const_chat_template.SESSION_KEY_WORKSPACE_SASH_POSITIONS
+            )
+        )
 
-        fws_const_chat_template.save_font_size(new_size)
-        self._fws_view_chat_template_obj.app_font.configure(size=new_size)
-        self._fws_view_chat_template_obj.tbl_target_device.refresh_theme(sync_layout=True)
-        self._fws_view_chat_template_obj.tbl_onsite_spare.refresh_theme(sync_layout=True)
-        self._fws_view_chat_template_obj.tbl_onsite_engineer.refresh_theme(sync_layout=True)
-        self._fws_view_chat_template_obj.blk_timeline.refresh_theme(sync_layout=True)
-        self._set_status_msg(fws_const_chat_template.get_message(fws_const_chat_template.MSG_INFO_READY))
-
-    @fws_const_chat_template.APP_EVENT_EXCEPTION.catch_exception
     def _save_session(self) -> None:
         """
         Summary:
-            現在のウィンドウサイズおよび設定タブの値をセッションファイルに保存します。
-        Description:
-            通常状態時のメインウィンドウサイズ（幅・高さ）、WinMergeパス、
-            有効な値が入力されている場合のフォントサイズ、およびダークモード設定を取得し、session.json へ保存します。
+            通常表示時ウィンドウサイズ・制御バー状態・有効サッシュ位置をセッション JSON へ保存します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        window_size: tuple[int, int] | None = (
-            fws_gui_util_window.get_normal_window_size(
-                self._fws_view_chat_template_obj
+        normal_size: tuple[int, int] | None = (
+            self._fws_view_chat_template_obj.get_normal_window_size()
+        )
+        if normal_size is not None:
+            (
+                self._session_data[fws_const_chat_template.SESSION_KEY_WINDOW_WIDTH],
+                self._session_data[fws_const_chat_template.SESSION_KEY_WINDOW_HEIGHT],
+            ) = normal_size
+
+        control_state: dict[str, Any] = (
+            self._fws_view_chat_template_obj.fws_window_control_bar_obj.get_state()
+        )
+        self._session_data[fws_const_chat_template.SESSION_KEY_TOPMOST] = control_state[
+            "topmost"
+        ]
+        self._session_data[fws_const_chat_template.SESSION_KEY_ALPHA] = control_state[
+            "alpha"
+        ]
+        self._session_data[fws_const_chat_template.SESSION_KEY_DARK_MODE] = control_state[
+            "dark_mode"
+        ]
+        self._session_data[fws_const_chat_template.SESSION_KEY_FONT_SIZE] = control_state[
+            "font_size"
+        ]
+
+        # 未描画・非表示時の 0 や負値で前回有効なサッシュ位置を上書きしないよう全正数時のみ保存する
+        sash_targets: tuple[tuple[str, list[int]], ...] = (
+            (
+                fws_const_chat_template.SESSION_KEY_MAIN_SASH_POSITIONS,
+                self._fws_view_chat_template_obj.fws_paned_window_main_obj.get_sash_positions(),
+            ),
+            (
+                fws_const_chat_template.SESSION_KEY_TIMELINE_SASH_POSITIONS,
+                self._fws_view_chat_template_obj.fws_paned_window_timeline_obj.get_sash_positions(),
+            ),
+            (
+                fws_const_chat_template.SESSION_KEY_DESC_SASH_POSITIONS,
+                self._fws_view_chat_template_obj.fws_description_pane_obj.get_sash_positions(),
+            ),
+            (
+                fws_const_chat_template.SESSION_KEY_DEVICE_SASH_POSITIONS,
+                self._fws_view_chat_template_obj.fws_device_pane_obj.get_sash_positions(),
+            ),
+            (
+                fws_const_chat_template.SESSION_KEY_WORKSPACE_SASH_POSITIONS,
+                self._fws_view_chat_template_obj.fws_timeline_workspace_obj.get_sash_positions(),
+            ),
+        )
+        for session_key, positions in sash_targets:
+            if positions and all(pos > 0 for pos in positions):
+                self._session_data[session_key] = positions
+
+        fws_json.save_json_section(
+            fws_const_chat_template.FWS_APP_PATHS.path_app_session_file,
+            fws_const_chat_template.SESSION_SECTION_MAIN,
+            self._session_data,
+        )
+
+    def _refresh_master_and_view(self) -> None:
+        """
+        Summary:
+            共通マスタを再初期化し、フォント・テーマ・各マスタ候補・表示中カードを再読込します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        try:
+            fws_common_master.initialize(
+                fws_const_chat_template.FWS_APP_PATHS.path_master_common_db,
+                fws_const_chat_template.APP_TOOL_ID,
+            )
+            fws_const_chat_template.reload_master_values()
+
+            # リフレッシュ時は制御バーで設定中の現在フォントサイズを維持する
+            current_font_size: int = (
+                self._fws_view_chat_template_obj.fws_window_control_bar_obj.get_font_size()
+            )
+            self._fws_view_chat_template_obj.refresh_font_and_theme(
+                font_size=current_font_size
+            )
+            self._load_masters_and_candidates()
+            self._fws_view_chat_template_obj.fws_timeline_workspace_obj.refresh_dynamic_parts()
+            self._notify_info(
+                fws_const_chat_template.MSG_INFO_UPDATED,
+                ["マスタ・設定"],
+            )
+        except Exception as err:
+            self._notify_error_text(f"マスタ再読込に失敗しました: {err}")
+
+    def _load_masters_and_candidates(self) -> None:
+        """
+        Summary:
+            チケット候補・機器／パーツ／予備品マスタ・保守員履歴・時系列テンプレート・設定一覧を読み込みます。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._update_ticket_candidates()
+
+        device_pane_obj: (
+            fws_view_component_chat_template_device_pane.FwsViewComponentChatTemplateDevicePane
+        ) = self._fws_view_chat_template_obj.fws_device_pane_obj
+        device_pane_obj.set_model_candidates(
+            self._fws_business_chat_template_ticket_obj.get_device_model_names()
+        )
+        device_pane_obj.set_part_candidates(
+            self._fws_business_chat_template_ticket_obj.get_part_names()
+        )
+        self._r_spare_records = (
+            self._fws_business_chat_template_ticket_obj.get_r_spare_masters()
+        )
+        device_pane_obj.set_r_spare_records(self._r_spare_records)
+
+        self._refresh_engineer_history_candidates()
+
+        timeline_list_obj: (
+            fws_view_component_chat_template_timeline_list.FwsViewComponentChatTemplateTimelineList
+        ) = self._fws_view_chat_template_obj.fws_timeline_list_obj
+        current_category: str = timeline_list_obj.get_selected_category() or "ALL"
+        categories: list[str] = (
+            self._fws_business_chat_template_ticket_obj.get_work_categories()
+        )
+        timeline_list_obj.set_categories(categories, selected=current_category)
+        self.cmb_timeline_category_select(timeline_list_obj.get_selected_category())
+
+        settings_pane_obj: (
+            fws_view_component_chat_template_settings_pane.FwsViewComponentChatTemplateSettingsPane
+        ) = self._fws_view_chat_template_obj.fws_settings_pane_obj
+        display_font_size: int = (
+            self._fws_view_chat_template_obj.fws_window_control_bar_obj.get_font_size()
+        )
+        settings_pane_obj.set_font_size(display_font_size)
+        settings_pane_obj.set_master_settings(
+            [
+                ("APP_FONT_NAME", fws_const_chat_template.APP_FONT_NAME),
+                ("APP_FONT_SIZE", str(fws_const_chat_template.APP_FONT_SIZE)),
+                ("MIN_FONT_SIZE", str(fws_const_chat_template.MIN_FONT_SIZE)),
+                ("MAX_FONT_SIZE", str(fws_const_chat_template.MAX_FONT_SIZE)),
+                ("TICKET_URL_TEMPLATE", fws_const_chat_template.TICKET_URL_TEMPLATE),
+                (
+                    "ONSITE_BEHAVIOR_NOTICE_URL",
+                    fws_const_chat_template.ONSITE_BEHAVIOR_NOTICE_URL,
+                ),
+                ("WORK_FOLDER_ROOT_PATH", fws_const_chat_template.WORK_FOLDER_ROOT_PATH),
+                (
+                    "MANUAL_FOLDER_ROOT_PATH",
+                    fws_const_chat_template.MANUAL_FOLDER_ROOT_PATH,
+                ),
+                (
+                    "CHECKSHEET_FOLDER_ROOT_PATH",
+                    fws_const_chat_template.CHECKSHEET_FOLDER_ROOT_PATH,
+                ),
+                (
+                    "DEVICE_NOTES_FOLDER_ROOT_PATH",
+                    fws_const_chat_template.DEVICE_NOTES_FOLDER_ROOT_PATH,
+                ),
+                (
+                    "DEVICE_NOTE_IMAGE_EXTENSIONS",
+                    ", ".join(fws_const_chat_template.DEVICE_NOTE_IMAGE_EXTENSIONS),
+                ),
+            ]
+        )
+
+    def _refresh_engineer_history_candidates(self) -> None:
+        """
+        Summary:
+            過去チケットから集約した保守員履歴候補を保守員ペインへ反映します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        history_candidates: fws_types_chat_template.FwsEngineerHistoryCandidates = (
+            self._fws_business_chat_template_ticket_obj.get_engineer_history_candidates()
+        )
+        self._fws_view_chat_template_obj.fws_engineer_pane_obj.set_history_candidates(
+            history_candidates
+        )
+
+    def _update_ticket_candidates(self) -> None:
+        """
+        Summary:
+            DBから全登録チケットの基本4項目候補を取得してヘッダーへ反映します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        candidates: fws_types_chat_template.FwsTicketCandidates = (
+            self._fws_business_chat_template_ticket_obj.get_ticket_candidates()
+        )
+        self._apply_ticket_candidates_to_header(candidates)
+
+    def _apply_ticket_candidates_to_header(
+        self,
+        candidates: fws_types_chat_template.FwsTicketCandidates,
+    ) -> None:
+        """
+        Summary:
+            候補辞書をキャッシュへ保存し、ヘッダーコンボボックスへ反映します。
+        Args:
+            candidates: fws_types_chat_template.FwsTicketCandidates - 候補辞書。
+        Returns:
+            None - 戻り値なし。
+        """
+        urgencies: list[str] = (
+            candidates["urgencies"]
+            if candidates["urgencies"]
+            else self._merge_urgency_candidates([])
+        )
+        if self._is_key_locked:
+            urgencies = self._merge_urgency_candidates(urgencies)
+
+        self._candidate_urgencies = urgencies
+        self._candidate_ticket_numbers = list(candidates["ticket_numbers"])
+        self._candidate_prefectures = list(candidates["prefectures"])
+        self._candidate_building_names = list(candidates["building_names"])
+        self._fws_view_chat_template_obj.fws_ticket_header_obj.set_candidates(
+            self._candidate_urgencies,
+            self._candidate_ticket_numbers,
+            self._candidate_prefectures,
+            self._candidate_building_names,
+        )
+
+    def _merge_urgency_candidates(self, db_urgencies: list[str]) -> list[str]:
+        """
+        Summary:
+            DB候補と正規4段階緊急度（URGENCY_LEVELS）を重複なしで統合します。
+        Args:
+            db_urgencies: list[str] - DB取得済み緊急度リスト。
+        Returns:
+            list[str] - 重複排除済み緊急度リスト。
+        """
+        merged: list[str] = list(db_urgencies)
+        for level in fws_const_chat_template.URGENCY_LEVELS:
+            if level not in merged:
+                merged.append(level)
+        return merged
+
+    def _set_key_lock_state(self, is_locked: bool) -> None:
+        """
+        Summary:
+            チケット番号ロック状態を更新し、ヘッダー表示および緊急度候補を同期します。
+        Args:
+            is_locked: bool - ロックする場合は True、解除する場合は False。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._is_key_locked = is_locked
+        header_obj: (
+            fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader
+        ) = self._fws_view_chat_template_obj.fws_ticket_header_obj
+        header_obj.set_key_locked(is_locked)
+        if is_locked:
+            merged_urgencies: list[str] = self._merge_urgency_candidates(
+                self._candidate_urgencies
+            )
+            self._candidate_urgencies = merged_urgencies
+            header_obj.set_combobox_values("urgency", merged_urgencies)
+
+    def _apply_loaded_ticket_record(
+        self,
+        record: fws_types_chat_template.FwsTicketFullData,
+    ) -> None:
+        """
+        Summary:
+            DBから取得した完全チケットデータを全画面ペイン・時系列・リンクへ反映してロックします。
+        Args:
+            record: fws_types_chat_template.FwsTicketFullData - 読込済みチケット完全データ。
+        Returns:
+            None - 戻り値なし。
+        """
+        header_obj: (
+            fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader
+        ) = self._fws_view_chat_template_obj.fws_ticket_header_obj
+        desc_pane_obj: (
+            fws_view_component_chat_template_description_pane.FwsViewComponentChatTemplateDescriptionPane
+        ) = self._fws_view_chat_template_obj.fws_description_pane_obj
+        device_pane_obj: (
+            fws_view_component_chat_template_device_pane.FwsViewComponentChatTemplateDevicePane
+        ) = self._fws_view_chat_template_obj.fws_device_pane_obj
+        engineer_pane_obj: (
+            fws_view_component_chat_template_engineer_pane.FwsViewComponentChatTemplateEngineerPane
+        ) = self._fws_view_chat_template_obj.fws_engineer_pane_obj
+
+        self._db_ticket_record = record
+        header_obj.set_basic_data(
+            record["ticket_number"],
+            record["urgency"],
+            record["prefecture"],
+            record["building_name"],
+        )
+        header_obj.set_basic_field_highlights(set())
+
+        desc_pane_obj.set_description_text(record["description"])
+        desc_pane_obj.set_diff_mode(None)
+        db_parsed_data: fws_types_chat_template.FwsDescriptionImportData = (
+            self._fws_business_chat_template_description_import_obj.build_db_parsed_data(
+                self._to_ticket_record(record)
             )
         )
-        if window_size is not None:
-            window_width, window_height = window_size
-            fws_const_chat_template.save_window_geometry(
-                fws_const_chat_template.VIEW_NAME_FWS_VIEW_CHAT_TEMPLATE,
-                window_width,
-                window_height,
-            )
-        winmerge_path: str = self._fws_view_chat_template_obj.ent_winmerge_path.get().strip()
-        fws_const_chat_template.save_winmerge_path(winmerge_path)
+        self._current_parsed_data = db_parsed_data
+        desc_pane_obj.wgt_parsed_tree.set_normal_data(db_parsed_data)
 
-        raw_font_size: str = self._fws_view_chat_template_obj.ent_font_size.get().strip()
-        valid_font_size: int | None = self._parse_valid_font_size(raw_font_size)
-        # 終了時に設定欄へ不正値が残っていても session.json を汚染しないよう有効値のみ保存する
-        if valid_font_size is not None:
-            fws_const_chat_template.save_font_size(valid_font_size)
+        device_pane_obj.set_devices_data(record["devices"])
+        device_pane_obj.set_onsite_spares_data(record["onsite_spares"])
+        engineer_pane_obj.set_data(record["onsite_engineer"])
+        self._manual_folder_candidates = []
 
-        is_dark: bool = self._fws_view_chat_template_obj.var_dark_mode.get()
-        fws_const_chat_template.save_dark_mode(is_dark)
+        self._set_key_lock_state(True)
+        self._refresh_ticket_links(record["ticket_number"], record["prefecture"])
+        self._load_timeline_tasks(record["ticket_number"])
+        self._fws_view_chat_template_obj.fws_timeline_workspace_obj.clear()
+        self._notify_info(
+            fws_const_chat_template.MSG_INFO_TARGET_LOADED,
+            [
+                fws_const_chat_template.get_message(fws_const_chat_template.MSG_PARAM_TICKET),
+                record["ticket_number"],
+            ],
+        )
 
-    def _set_status_msg(self, text: str) -> None:
+    def _apply_imported_description(
+        self,
+        parsed_data: fws_types_chat_template.FwsDescriptionImportData,
+    ) -> None:
         """
         Summary:
-            ステータスバーの表示メッセージを更新します。
+            Description取込子画面から受け取った解析結果をメイン画面へ反映します。
         Description:
-            Viewの lbl_status のテキストプロパティを指定メッセージで更新します。
+            未ロック時のみチケット番号を含めた基本項目を反映し、ロック中は主キーを保護します。
+            DB照会を行い、未登録なら通常2列ツリー、登録済みならDBとの差分比較を表示します（DB書込なし）。
         Args:
-            text: str - 表示するメッセージ文字列。
+            parsed_data: fws_types_chat_template.FwsDescriptionImportData - 取込子画面で解析されたデータ。
         Returns:
             None - 戻り値なし。
         """
-        self._fws_view_chat_template_obj.lbl_status.configure(text=text)
+        header_obj: (
+            fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader
+        ) = self._fws_view_chat_template_obj.fws_ticket_header_obj
+        desc_pane_obj: (
+            fws_view_component_chat_template_description_pane.FwsViewComponentChatTemplateDescriptionPane
+        ) = self._fws_view_chat_template_obj.fws_description_pane_obj
 
-    def _get_priority(self) -> str:
+        was_locked: bool = self._is_key_locked
+        if was_locked:
+            locked_ticket_number: str = header_obj.get_ticket_number()
+            parsed_data["ticket_number"] = locked_ticket_number
+            header_obj.set_urgency(parsed_data["urgency"])
+            header_obj.set_prefecture(parsed_data["prefecture"])
+            header_obj.set_building_name(parsed_data["building_name"])
+            target_ticket_number: str = locked_ticket_number
+        else:
+            header_obj.set_basic_data(
+                parsed_data["ticket_number"],
+                parsed_data["urgency"],
+                parsed_data["prefecture"],
+                parsed_data["building_name"],
+            )
+            target_ticket_number = parsed_data["ticket_number"].strip()
+
+        desc_pane_obj.set_description_text(parsed_data["description"])
+        self._current_parsed_data = parsed_data
+
+        existing_record: fws_types_chat_template.FwsTicketFullData | None = (
+            self._fws_business_chat_template_ticket_obj.load_ticket_full(target_ticket_number)
+            if target_ticket_number
+            else None
+        )
+        if existing_record is None:
+            self._db_ticket_record = None
+            self._set_key_lock_state(False)
+            desc_pane_obj.set_diff_mode(None)
+            header_obj.set_basic_field_highlights(set())
+            desc_pane_obj.wgt_parsed_tree.set_normal_data(parsed_data)
+            self._refresh_ticket_links(target_ticket_number, parsed_data["prefecture"])
+            self._fws_view_chat_template_obj.nbk_left.select(desc_pane_obj)
+            self._notify_info_text(
+                f"Descriptionを取り込みました。（新規 / DB未保存 / チケット番号: {target_ticket_number}）"
+            )
+            return
+
+        # 未ロック状態から既存チケットを取り込んだ場合、他ペインと時系列をDB状態へ同期して保存時の消失を防ぐ
+        if not was_locked:
+            self._fws_view_chat_template_obj.fws_device_pane_obj.set_devices_data(
+                existing_record["devices"]
+            )
+            self._fws_view_chat_template_obj.fws_device_pane_obj.set_onsite_spares_data(
+                existing_record["onsite_spares"]
+            )
+            self._fws_view_chat_template_obj.fws_engineer_pane_obj.set_data(
+                existing_record["onsite_engineer"]
+            )
+            self._load_timeline_tasks(existing_record["ticket_number"])
+            self._fws_view_chat_template_obj.fws_timeline_workspace_obj.clear()
+
+        self._db_ticket_record = existing_record
+        self._set_key_lock_state(True)
+        self._refresh_ticket_links(target_ticket_number, parsed_data["prefecture"])
+        self._compare_and_render_with_db(
+            existing_record,
+            parsed_data,
+            prefix="Descriptionを取り込みました。",
+        )
+        self._fws_view_chat_template_obj.nbk_left.select(desc_pane_obj)
+
+    def _compare_and_render_with_db(
+        self,
+        existing_record: fws_types_chat_template.FwsTicketFullData,
+        parsed_data: fws_types_chat_template.FwsDescriptionImportData,
+        prefix: str,
+        auto_expand_desc_diff: bool = True,
+    ) -> None:
         """
         Summary:
-            画面上の優先度入力値を取得します。
-        Description:
-            優先度コンボボックスから入力文字列を取得し、前後の空白を除去して返却します。
+            DB保存済みレコードと解析データを比較し、基本強調・Description差分・ツリー・ステータスを更新します。
+        Args:
+            existing_record: fws_types_chat_template.FwsTicketFullData - DB保存済みレコード。
+            parsed_data: fws_types_chat_template.FwsDescriptionImportData - 比較対象解析データ。
+            prefix: str - ステータス先頭に付与する操作説明。
+            auto_expand_desc_diff: bool - Description本文差分時に差分ビューを自動表示する場合は True。
+        Returns:
+            None - 戻り値なし。
+        """
+        header_obj: (
+            fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader
+        ) = self._fws_view_chat_template_obj.fws_ticket_header_obj
+        desc_pane_obj: (
+            fws_view_component_chat_template_description_pane.FwsViewComponentChatTemplateDescriptionPane
+        ) = self._fws_view_chat_template_obj.fws_description_pane_obj
+
+        db_parsed_data: fws_types_chat_template.FwsDescriptionImportData = (
+            self._fws_business_chat_template_description_import_obj.build_db_parsed_data(
+                self._to_ticket_record(existing_record)
+            )
+        )
+        diff_result: fws_types_chat_template.FwsDescriptionDiffResult = (
+            self._fws_business_chat_template_description_import_obj.build_diff_result(
+                db_parsed_data,
+                parsed_data,
+            )
+        )
+        has_desc_diff: bool = (
+            self._fws_business_chat_template_description_import_obj.has_description_differences(
+                existing_record["description"],
+                parsed_data["description"],
+            )
+        )
+        diff_fields: set[str] = {
+            item["field_key"]
+            for item in diff_result["basic_items"]
+            if item["field_key"] and item["status"] != "一致"
+        }
+        header_obj.set_basic_field_highlights(diff_fields)
+
+        if has_desc_diff:
+            if auto_expand_desc_diff:
+                desc_pane_obj.set_diff_mode(existing_record["description"])
+        else:
+            desc_pane_obj.set_diff_mode(None)
+
+        if diff_result["has_differences"]:
+            desc_pane_obj.wgt_parsed_tree.set_diff_data(diff_result)
+        else:
+            desc_pane_obj.wgt_parsed_tree.set_normal_data(parsed_data)
+
+        ticket_no: str = existing_record["ticket_number"]
+        if diff_result["has_differences"] and has_desc_diff:
+            status_message: str = (
+                f"{prefix}（DBと解析項目・Descriptionに差分あり / 未保存 / チケット番号: {ticket_no}）"
+            )
+        elif diff_result["has_differences"]:
+            status_message = (
+                f"{prefix}（DBと解析項目に差分あり / 未保存 / チケット番号: {ticket_no}）"
+            )
+        elif has_desc_diff:
+            status_message = (
+                f"{prefix}（DBとDescriptionに差分あり / 未保存 / チケット番号: {ticket_no}）"
+            )
+        else:
+            status_message = f"{prefix}（DBと一致 / チケット番号: {ticket_no}）"
+        self._notify_info_text(status_message)
+
+    def _reset_all_ticket_state_and_ui(self) -> None:
+        """
+        Summary:
+            ロック解除・全ペインクリア・内部状態リセット・全候補再読込を一括実行します。
         Args:
             なし
         Returns:
-            str - 優先度文字列。
+            None - 戻り値なし。
         """
-        return self._fws_view_chat_template_obj.cmb_priority.get().strip()
+        self._db_ticket_record = None
+        self._current_parsed_data = None
+        self._current_tasks = []
+        self._work_folder_candidates = []
+        self._manual_folder_candidates = []
+        self._set_key_lock_state(False)
 
-    def _get_ticket_keys(self) -> tuple[str, str, str]:
+        self._fws_view_chat_template_obj.fws_ticket_header_obj.clear_inputs()
+        self._fws_view_chat_template_obj.fws_description_pane_obj.clear()
+        self._fws_view_chat_template_obj.fws_device_pane_obj.clear()
+        self._fws_view_chat_template_obj.fws_engineer_pane_obj.clear()
+        self._fws_view_chat_template_obj.fws_timeline_list_obj.set_tasks([])
+        self._fws_view_chat_template_obj.fws_timeline_workspace_obj.clear()
+        self._update_ticket_candidates()
+
+    def _refresh_ticket_links(self, ticket_number: str, prefecture: str) -> None:
         """
         Summary:
-            画面上のチケット複合キー3項目を取得します。
-        Description:
-            チケット番号、県域、ビル名の各コンボボックスから入力文字列を取得し、
-            前後の空白を除去した3要素タプルとして返却します。
+            チケット番号と県域からチケットURLと作業フォルダリンクを更新します。
+        Args:
+            ticket_number: str - チケット番号。
+            prefecture: str - 県域。
+        Returns:
+            None - 戻り値なし。
+        """
+        header_obj: (
+            fws_view_component_chat_template_ticket_header.FwsViewComponentChatTemplateTicketHeader
+        ) = self._fws_view_chat_template_obj.fws_ticket_header_obj
+        trimmed_ticket: str = ticket_number.strip()
+        ticket_url: str = (
+            fws_const_chat_template.TICKET_URL_TEMPLATE.format(
+                ticket_number=trimmed_ticket
+            )
+            if trimmed_ticket
+            else ""
+        )
+        header_obj.set_ticket_url(ticket_url)
+
+        work_folders: list[str] = (
+            self._fws_business_chat_template_ticket_obj.search_work_folders(
+                trimmed_ticket,
+                prefecture,
+            )
+            if trimmed_ticket
+            else []
+        )
+        self._work_folder_candidates = work_folders
+        header_obj.set_work_folder_link(work_folders[0] if work_folders else "")
+
+    def _open_folder_candidates(
+        self,
+        candidates: list[str],
+        dialog_title: str,
+        dialog_message: str,
+    ) -> None:
+        """
+        Summary:
+            フォルダ候補が複数なら選択ダイアログ、1件なら直接エクスプローラーで開きます。
+        Args:
+            candidates: list[str] - 候補フォルダパスリスト。
+            dialog_title: str - 複数候補時のダイアログタイトル。
+            dialog_message: str - 複数候補時の案内メッセージ。
+        Returns:
+            None - 戻り値なし。
+        """
+        if not candidates:
+            return
+        if len(candidates) == 1:
+            selected_path: str | None = candidates[0]
+        else:
+            fws_event_folder_select_obj: (
+                fws_event_chat_template_folder_select.FwsEventChatTemplateFolderSelect
+            ) = fws_event_chat_template_folder_select.FwsEventChatTemplateFolderSelect(
+                self._fws_view_chat_template_obj,
+                candidates,
+                dialog_title,
+                dialog_message,
+            )
+            selected_path = fws_event_folder_select_obj.open_dialog()
+
+        if not selected_path:
+            return
+        try:
+            self._fws_business_chat_template_ticket_obj.open_folder_in_explorer(
+                selected_path
+            )
+        except FileNotFoundError as err:
+            self._notify_warning_text(str(err))
+        except Exception as err:
+            self._notify_error_text(f"フォルダ起動に失敗しました: {err}")
+
+    def _load_timeline_tasks(
+        self,
+        ticket_number: str,
+        select_item_number: int | None = None,
+        preserve_selection: bool = False,
+    ) -> None:
+        """
+        Summary:
+            指定チケットの時系列タスク一覧を DB から再読込してリスト表示を更新します。
+        Args:
+            ticket_number: str - 対象チケット番号。
+            select_item_number: int | None - 明示的に選択する item_number。
+            preserve_selection: bool - 現在のリスト選択状態を維持する場合は True。
+        Returns:
+            None - 戻り値なし。
+        """
+        timeline_list_obj: (
+            fws_view_component_chat_template_timeline_list.FwsViewComponentChatTemplateTimelineList
+        ) = self._fws_view_chat_template_obj.fws_timeline_list_obj
+        workspace_obj: (
+            fws_view_component_chat_template_timeline_workspace.FwsViewComponentChatTemplateTimelineWorkspace
+        ) = self._fws_view_chat_template_obj.fws_timeline_workspace_obj
+        current_workspace_item: int | None = workspace_obj.get_current_item_number()
+
+        target_select: int | None = select_item_number
+        if target_select is None and preserve_selection:
+            target_select = timeline_list_obj.get_selected_item_number()
+            if target_select is None:
+                target_select = current_workspace_item
+
+        self._current_tasks = self._fws_business_chat_template_timeline_obj.get_tasks(
+            ticket_number
+        )
+        timeline_list_obj.set_tasks(
+            [dict(task) for task in self._current_tasks],
+            select_item_number=target_select,
+        )
+
+        # 保存後の再読込等で表示中タスクが引き続き存在する場合はカードを破棄・再生成せず維持し、消失時のみクリアする
+        if (
+            preserve_selection
+            and current_workspace_item is not None
+            and self._find_current_task(current_workspace_item) is None
+        ):
+            workspace_obj.clear()
+
+    def _find_current_task(
+        self,
+        item_number: int,
+    ) -> fws_types_chat_template.FwsTimelineTaskRecord | None:
+        """
+        Summary:
+            現在保持中の時系列タスクリストから指定 item_number のレコードを検索します。
+        Args:
+            item_number: int - 検索対象の item_number。
+        Returns:
+            FwsTimelineTaskRecord | None - 一致したタスクレコード。未存在時は None。
+        """
+        for task in self._current_tasks:
+            if task["item_number"] == item_number:
+                return task
+        return None
+
+    def _notify_timeline_dynamic_parts(self) -> None:
+        """
+        Summary:
+            現在表示中のタスクカードへ左ペイン情報変更による動的要素再同期を通知します。
         Args:
             なし
         Returns:
-            tuple[str, str, str] - (チケット番号, 県域, ビル名) のタプル。
+            None - 戻り値なし。
+        """
+        self._fws_view_chat_template_obj.fws_timeline_workspace_obj.refresh_dynamic_parts()
+
+    def _build_card_context(
+        self,
+        item_number: int,
+    ) -> fws_view_timeline_card_chat_template_base.FwsTimelineCardContext:
+        """
+        Summary:
+            タスクカードへ注入する外部プロバイダ束・コールバック束コンテキストを生成します。
+        Args:
+            item_number: int - 対象タスクの item_number。
+        Returns:
+            FwsTimelineCardContext - カードコンテキスト。
+        """
+        providers = fws_view_timeline_card_chat_template_base.FwsTimelineCardProviders(
+            device_provider=self._provide_devices,
+            onsite_spare_provider=self._provide_onsite_spares,
+            onsite_engineer_provider=self._provide_onsite_engineer,
+            building_name_provider=self._provide_building_name,
+            ticket_keys_provider=self._provide_ticket_keys,
+            parsed_steps_provider=self._provide_parsed_steps,
+            checksheet_path_resolver=(
+                self._fws_business_chat_template_ticket_obj.resolve_checksheet_folder_path
+            ),
+            device_note_images_provider=(
+                self._fws_business_chat_template_ticket_obj.get_device_note_images
+            ),
+            r_spare_records_provider=self._provide_r_spare_records,
+        )
+        callbacks = fws_view_timeline_card_chat_template_base.FwsTimelineCardCallbacks(
+            on_state_change=functools.partial(self._on_card_state_change, item_number),
+            on_append_memo=functools.partial(self._on_card_append_memo, item_number),
+            on_prepend_memo=functools.partial(self._on_card_prepend_memo, item_number),
+        )
+        return fws_view_timeline_card_chat_template_base.FwsTimelineCardContext(
+            providers=providers,
+            callbacks=callbacks,
+        )
+
+    def _provide_devices(self) -> list[fws_types_chat_template.FwsTicketDeviceData]:
+        """
+        Summary:
+            左ペイン機器・予備品タブの最新機器明細リストをカードへ供給します。
+        Args:
+            なし
+        Returns:
+            list[FwsTicketDeviceData] - 機器明細リスト。
+        """
+        return self._fws_view_chat_template_obj.fws_device_pane_obj.get_devices_data()
+
+    def _provide_onsite_spares(
+        self,
+    ) -> list[fws_types_chat_template.FwsTicketOnsiteSpareData]:
+        """
+        Summary:
+            左ペインの最新オンサイト報告予備品リストをカードへ供給します。
+        Args:
+            なし
+        Returns:
+            list[FwsTicketOnsiteSpareData] - オンサイト報告予備品リスト。
         """
         return (
-            self._fws_view_chat_template_obj.cmb_ticket_number.get().strip(),
-            self._fws_view_chat_template_obj.cmb_prefecture.get().strip(),
-            self._fws_view_chat_template_obj.cmb_building_name.get().strip(),
+            self._fws_view_chat_template_obj.fws_device_pane_obj.get_onsite_spares_data()
         )
 
-    def _get_building_name(self) -> str:
+    def _provide_onsite_engineer(
+        self,
+    ) -> fws_types_chat_template.FwsTicketOnsiteEngineerData:
         """
         Summary:
-            画面上の現在選択・入力中ビル名を取得します。
-        Description:
-            cmb_building_name の現在入力文字列から前後空白を除去して返却します。
+            左ペイン保守員タブの最新保守員情報をカードへ供給します。
         Args:
             なし
         Returns:
-            str - 前後空白除去済みのビル名文字列。
+            FwsTicketOnsiteEngineerData - 保守員情報辞書。
         """
-        return self._fws_view_chat_template_obj.cmb_building_name.get().strip()
+        return self._fws_view_chat_template_obj.fws_engineer_pane_obj.get_data()
 
-    def _get_device_records(self) -> list[dict[str, Any]]:
+    def _provide_building_name(self) -> str:
         """
         Summary:
-            左ペイン作業対象機器登録グリッドから入力済み全行の明細データ（交換予定パーツ・指定予備品含む）を取得します。
-        Description:
-            作業対象機器登録グリッドの get_data を呼び出し、入力済み明細行の辞書リストを返却します。
+            現在チケットのビル名をカードへ供給します。
         Args:
             なし
         Returns:
-            list[dict[str, Any]] - 明細行データ辞書リスト。
+            str - ビル名文字列。
         """
-        return self._fws_view_chat_template_obj.tbl_target_device.get_data()
+        return (
+            self._fws_view_chat_template_obj.fws_ticket_header_obj.get_basic_data()[
+                "building_name"
+            ]
+        )
 
-    def _get_planned_parts_records(self) -> list[dict[str, Any]]:
+    def _provide_ticket_keys(self) -> dict[str, str]:
         """
         Summary:
-            左ペイン機器テーブル配下の全交換予定パーツ明細データをフラットに集約して取得します。
-        Description:
-            全機器行の planned_parts リストを走査し、交換予定パーツ明細辞書のフラットなリストとして返却します。
+            現在チケットの基本キー辞書（ticket_number / prefecture / building_name）を供給します。
         Args:
             なし
         Returns:
-            list[dict[str, Any]] - 集約された交換予定パーツ明細データ辞書リスト。
+            dict[str, str] - 基本キー辞書。
         """
-        planned_parts: list[dict[str, Any]] = []
-        for device in self._get_device_records():
-            planned_parts.extend(device.get("planned_parts", []))
-        return planned_parts
+        return self._fws_view_chat_template_obj.fws_ticket_header_obj.get_basic_data()
 
-    def _get_specified_spares_records(self) -> list[dict[str, str]]:
+    def _provide_parsed_steps(self) -> list[fws_types_chat_template.FwsDescriptionStep]:
         """
         Summary:
-            左ペイン機器情報配下の全交換予定パーツに紐づく指定予備品データをフラットに集約して取得します。
-        Description:
-            全交換予定パーツの r_spares リストを走査し、指定予備品明細辞書のフラットなリストとして返却します。
+            現在のDescription解析済み親子工程一覧をカードへ供給します。
         Args:
             なし
         Returns:
-            list[dict[str, str]] - 集約された指定予備品明細データ辞書リスト。
+            list[FwsDescriptionStep] - 親子工程リスト。
         """
-        specified_spares: list[dict[str, str]] = []
-        for part in self._get_planned_parts_records():
-            specified_spares.extend(part.get("r_spares", []))
-        return specified_spares
+        if self._current_parsed_data is None:
+            return []
+        return list(self._current_parsed_data["steps"])
 
-    def _get_device_docs(self, model_name: str) -> dict[str, Any]:
+    def _provide_r_spare_records(
+        self,
+    ) -> list[fws_types_chat_template.FwsRSpareMasterRecord]:
         """
         Summary:
-            指定機種名に紐づく手順書フォルダ一覧を取得します。
-        Description:
-            Logic層の get_device_docs を呼び出して手順書フォルダ一覧（manual_dirs）を取得して返却します。
+            キャッシュ済み R指定予備品マスタ一覧をカードへ供給します。
         Args:
-            model_name: str - 検索対象の機種名。
+            なし
         Returns:
-            dict[str, Any] - manual_dirs（手順書フォルダ一覧）を含む辞書。
+            list[FwsRSpareMasterRecord] - R指定予備品マスタリスト。
         """
-        return self._fws_logic_chat_template_obj.get_device_docs(model_name)
+        return list(self._r_spare_records)
 
-    def _open_folder_candidates(self, folder_paths: list[str], title: str, message: str) -> None:
+    def _on_card_state_change(self, item_number: int, state_data: dict[str, Any]) -> None:
         """
         Summary:
-            フォルダ候補リストから対象フォルダを確定しエクスプローラーで開きます。
-        Description:
-            候補が空の場合は何もしません。1件の場合は直接開き、2件以上の場合は選択ダイアログで
-            ユーザーに選択させた上でエクスプローラーを起動します。
-            フォルダが存在しない場合や起動失敗時は警告表示を行います。
+            タスクカード内部状態変更時に DB 明細保存とメモリキャッシュ同期を行います。
         Args:
-            folder_paths: list[str] - 対象フォルダ候補パスのリスト。
-            title: str - 複数候補選択ダイアログのタイトル。
-            message: str - 複数候補選択ダイアログの案内メッセージ。
+            item_number: int - 対象タスク連番。
+            state_data: dict[str, Any] - カード全体の最新状態辞書。
         Returns:
             None - 戻り値なし。
         """
-        if not folder_paths:
+        ticket_number: str = (
+            self._fws_view_chat_template_obj.fws_ticket_header_obj.get_ticket_number()
+        )
+        if not self._is_key_locked or not ticket_number:
             return
 
-        target_path: str = folder_paths[0]
-        # 複数候補時のみモーダル選択ダイアログを開き、キャンセル時は中断する
-        if len(folder_paths) > 1:
-            fws_event_chat_template_work_folder_select_obj: (
-                fws_event_chat_template_work_folder_select.FwsEventChatTemplateWorkFolderSelect
-            ) = fws_event_chat_template_work_folder_select.FwsEventChatTemplateWorkFolderSelect(
-                self._fws_view_chat_template_obj,
-                folder_paths,
-                title=title,
-                message=message,
-            )
-            target_path = fws_event_chat_template_work_folder_select_obj.selected_path
-            if not target_path:
-                return
+        self._fws_business_chat_template_timeline_obj.update_task_state(
+            ticket_number,
+            item_number,
+            state_data,
+        )
+        task: fws_types_chat_template.FwsTimelineTaskRecord | None = (
+            self._find_current_task(item_number)
+        )
+        if task is not None:
+            task["state_data"] = state_data
 
+    def _on_card_append_memo(self, item_number: int, text: str) -> None:
+        """
+        Summary:
+            完了チェック等による末尾メモ追記をワークスペースへ反映し DB へ永続化します。
+        Args:
+            item_number: int - 対象タスク連番。
+            text: str - 末尾追記する文字列。
+        Returns:
+            None - 戻り値なし。
+        """
+        updated_memo: str = (
+            self._fws_view_chat_template_obj.fws_timeline_workspace_obj.append_memo_text(
+                text
+            )
+        )
+        self._save_task_memo_sync(item_number, updated_memo)
+
+    def _on_card_prepend_memo(self, item_number: int, text: str) -> None:
+        """
+        Summary:
+            作業完了等による先頭メモ追記をワークスペースへ反映し DB へ永続化します。
+        Args:
+            item_number: int - 対象タスク連番。
+            text: str - 先頭追記する文字列。
+        Returns:
+            None - 戻り値なし。
+        """
+        updated_memo: str = (
+            self._fws_view_chat_template_obj.fws_timeline_workspace_obj.prepend_memo_text(
+                text
+            )
+        )
+        self._save_task_memo_sync(item_number, updated_memo)
+
+    def _save_task_memo_sync(self, item_number: int, memo: str) -> None:
+        """
+        Summary:
+            指定タスクのメモを DB 保存し、内部キャッシュへ同期します。
+        Args:
+            item_number: int - 対象タスク連番。
+            memo: str - 保存するメモ本文。
+        Returns:
+            None - 戻り値なし。
+        """
+        ticket_number: str = (
+            self._fws_view_chat_template_obj.fws_ticket_header_obj.get_ticket_number()
+        )
+        if not self._is_key_locked or not ticket_number:
+            return
+
+        self._fws_business_chat_template_timeline_obj.update_task_memo(
+            ticket_number,
+            item_number,
+            memo,
+        )
+        task: fws_types_chat_template.FwsTimelineTaskRecord | None = (
+            self._find_current_task(item_number)
+        )
+        if task is not None:
+            task["memo"] = memo
+
+    def _to_ticket_record(
+        self,
+        full_data: fws_types_chat_template.FwsTicketFullData,
+    ) -> fws_types_chat_template.FwsTicketRecord:
+        """
+        Summary:
+            FwsTicketFullData から Description 差分比較用の FwsTicketRecord を抽出します。
+        Args:
+            full_data: fws_types_chat_template.FwsTicketFullData - チケット完全データ。
+        Returns:
+            FwsTicketRecord - 基本情報・Description レコード。
+        """
+        return {
+            "ticket_number": full_data["ticket_number"],
+            "urgency": full_data["urgency"],
+            "prefecture": full_data["prefecture"],
+            "building_name": full_data["building_name"],
+            "description": full_data["description"],
+            "created_at": full_data["created_at"],
+            "updated_at": full_data["updated_at"],
+        }
+
+    def _parse_valid_font_size(self, raw_value: Any) -> int | None:
+        """
+        Summary:
+            入力値が共通マスタ許容範囲内の正整数フォントサイズか検証して返却します。
+        Args:
+            raw_value: Any - 検証対象のフォントサイズ値。
+        Returns:
+            int | None - 有効なフォントサイズ整数。無効・範囲外時は None。
+        """
+        if isinstance(raw_value, bool):
+            return None
         try:
-            self._fws_logic_chat_template_obj.open_work_folder(target_path)
-        except (FileNotFoundError, OSError) as exc:
-            self._handle_launch_warning(str(exc))
-            return
+            parsed: int = int(str(raw_value).strip())
+        except ValueError:
+            return None
+        if (
+            parsed < fws_const_chat_template.MIN_FONT_SIZE
+            or parsed > fws_const_chat_template.MAX_FONT_SIZE
+        ):
+            return None
+        return parsed
 
-        self._set_status_msg(
-            fws_const_chat_template.get_message(
-                fws_const_chat_template.MSG_INFO_LAUNCHED,
-                ["エクスプローラー"],
-            )
-        )
-
-    def _handle_launch_warning(self, message: str) -> None:
+    def _notify_info(
+        self,
+        message_id: str,
+        params: list[str] | None = None,
+    ) -> None:
         """
         Summary:
-            ファイル・フォルダ起動失敗時の警告ログ出力、ステータス更新、および警告ダイアログ表示を行います。
-        Description:
-            アプリケーションロガーへ警告ログを出力し、ステータスバー更新および親画面中央の警告ダイアログを表示します。
+            メッセージIDを解決して INFO ログとステータスバー表示を行います。
         Args:
-            message: str - 表示および記録する警告メッセージ。
+            message_id: str - 共通マスタ上のメッセージID。
+            params: list[str] | None - 置換パラメータリスト。
         Returns:
             None - 戻り値なし。
         """
-        logger: Any = getattr(fws_const_chat_template, "APP_LOGGER", None)
-        if logger is not None:
-            logger.output_warning(message)
-        self._set_status_msg(message)
-        fws_gui_util_dialog.show_warning(
-            "警告",
+        self._notify_info_text(fws_const_chat_template.get_message(message_id, params))
+
+    def _notify_info_text(self, message: str) -> None:
+        """
+        Summary:
+            INFO メッセージをログおよびステータスバーへ出力します。
+        Args:
+            message: str - 出力メッセージ文字列。
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_const_chat_template.APP_LOGGER.output_info(message)
+        self._fws_view_chat_template_obj.fws_status_bar_obj.set_message(
+            message,
+            fws_gui_wgt_status_bar.FwsStatusLevelEnum.INFO,
+        )
+
+    def _notify_warning(
+        self,
+        message_id: str,
+        params: list[str] | None = None,
+    ) -> None:
+        """
+        Summary:
+            メッセージIDを解決して WARNING ログとステータスバー表示を行います。
+        Args:
+            message_id: str - 共通マスタ上のメッセージID。
+            params: list[str] | None - 置換パラメータリスト。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._notify_warning_text(
+            fws_const_chat_template.get_message(message_id, params)
+        )
+
+    def _notify_warning_text(self, message: str) -> None:
+        """
+        Summary:
+            WARNING メッセージをログおよびステータスバーへ出力します。
+        Args:
+            message: str - 出力警告メッセージ文字列。
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_const_chat_template.APP_LOGGER.output_warning(message)
+        self._fws_view_chat_template_obj.fws_status_bar_obj.set_message(
+            message,
+            fws_gui_wgt_status_bar.FwsStatusLevelEnum.WARNING,
+        )
+
+    def _notify_error_text(self, message: str) -> None:
+        """
+        Summary:
+            ERROR メッセージをログ出力・ステータスバー更新・エラーダイアログ表示します。
+        Args:
+            message: str - 出力エラーメッセージ文字列。
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_const_chat_template.APP_LOGGER.output_error(message)
+        self._fws_view_chat_template_obj.fws_status_bar_obj.set_message(
+            message,
+            fws_gui_wgt_status_bar.FwsStatusLevelEnum.ERROR,
+        )
+        fws_gui_util_dialog.show_error(
+            fws_const_chat_template.WINDOW_TITLE,
             message,
             parent=self._fws_view_chat_template_obj,
         )
-    
     #endregion
-
 #endregion
-
-

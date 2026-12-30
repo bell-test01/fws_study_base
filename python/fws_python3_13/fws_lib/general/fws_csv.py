@@ -7,17 +7,16 @@ Description:
 Attachment:
     なし
 Version:
-    5.9.0.0
+    1.0.0.0
 """
 #region imports
 from collections.abc import Mapping, Sequence
 import csv
-import os
 from pathlib import Path
-import tempfile
 from typing import Any
 
 from fws_lib.constant import fws_const_lib
+from fws_lib.general import fws_file
 #endregion
 
 
@@ -63,8 +62,8 @@ def write_csv_dicts(
     Summary:
         辞書のシーケンスを CSV/TSV ファイルとしてアトミックに書き出します。
     Description:
-        親ディレクトリが存在しない場合は自動作成した上で、fws_json.save_json() に準拠した
-        同一ディレクトリ一時ファイル・flush()・os.fsync()・クローズ確定後 os.replace() により
+        親ディレクトリが存在しない場合は自動作成した上で、fws_file.open_atomic_write() により
+        同一ディレクトリ一時ファイル・flush()・os.fsync()・クローズ確定後 os.replace() で
         ヘッダ行と各データ行をアトミックに保存します。保存失敗時は作成した一時ファイル（.tmp）を削除し、
         UnicodeEncodeError や PermissionError 等の本来の例外をそのまま送出します。
         fieldnames 省略時は rows 先頭要素のキー順をヘッダとして採用します。
@@ -94,36 +93,14 @@ def write_csv_dicts(
             f"{fws_const_lib.ERROR_PREFIX} fieldnames is required when rows is empty."
         )
 
-    target_path: Path = Path(path).resolve()
-    tmp_path: Path | None = None
-    try:
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        # 同一ファイルシステム上で原子置換(os.replace)を行うため、保存先と同階層に一時ファイルを生成する
-        # Windows 環境での余分な空行（\r\r\n）混入を防ぐため newline="" を指定する
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding=encoding,
-            newline="",
-            dir=target_path.parent,
-            prefix=f".{target_path.stem}_",
-            suffix=".tmp",
-            delete=False,
-        ) as csv_file:
-            tmp_path = Path(csv_file.name)
-            writer: csv.DictWriter = csv.DictWriter(
-                csv_file,
-                fieldnames=resolved_fields,
-                delimiter=delimiter,
-                extrasaction="ignore",
-            )
-            writer.writeheader()
-            writer.writerows(rows)
-            csv_file.flush()
-            os.fsync(csv_file.fileno())
-        # Windows 環境でファイルロック競合を防ぐため、with ブロックを抜けてクローズ確定後に置換する
-        os.replace(tmp_path, target_path)
-    except Exception:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
-        raise
+    # Windows 環境での余分な空行（\r\r\n）混入を防ぐため newline="" を指定する
+    with fws_file.open_atomic_write(path, encoding=encoding, newline="") as csv_file:
+        writer: csv.DictWriter = csv.DictWriter(
+            csv_file,
+            fieldnames=resolved_fields,
+            delimiter=delimiter,
+            extrasaction="ignore",
+        )
+        writer.writeheader()
+        writer.writerows(rows)
 #endregion

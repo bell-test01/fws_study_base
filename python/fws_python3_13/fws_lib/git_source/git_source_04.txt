@@ -1,0 +1,4765 @@
+<<<FWS_BUNDLE_META app="fws_lib" part="4/4" files="4" >>>
+<<<FWS_FILE_BEGIN path="gui/widgets/fws_gui_wgt_treeview_hierarchy_editable.py" sha256="7143a63b8ba33f17c13a2f6826dbce6a34e67bdddacfab107ee09cb4786e8921" eof_nl="1" >>>
+"""
+Summary:
+    階層データ（Treeview）のノード単位インライン編集および同一親内兄弟ドラッグ並べ替え対応モジュール。
+Description:
+    ttk.Treeview を単一継承し、外枠コンテナへのスクロールバー配置、
+    ノード×列単位のエディタ切替（READONLY / ENTRY / COMBOBOX_READONLY / COMBOBOX_EDITABLE）、
+    #0 ツリー列編集、Tab / Shift+Tab による可視編集可能セル連続移動、
+    インジケータ以外の行ダブルクリックによる自動開閉抑止、
+    および同一親内での兄弟ノード D&D 並べ替え機能を提供します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+#region imports
+from dataclasses import dataclass
+from enum import StrEnum
+import functools
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.gui._internal import fws_gui_internal_geometry
+from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.utils import fws_gui_util_widget
+from fws_lib.gui.widgets import fws_gui_wgt_window
+#endregion
+
+#region classes
+class FwsTreeEditorTypeEnum(StrEnum):
+    """
+    Summary:
+        Treeview セル編集で使用するインラインエディタ種別を表す列挙型。
+    Description:
+        読み取り専用、1行テキスト入力、選択専用 Combobox、手入力可 Combobox の4種別を定義します。
+    Example:
+        editor_type = FwsTreeEditorTypeEnum.COMBOBOX_READONLY
+        print(editor_type.value)
+        # -> COMBOBOX_READONLY
+    """
+
+    READONLY = "READONLY"
+    ENTRY = "ENTRY"
+    COMBOBOX_READONLY = "COMBOBOX_READONLY"
+    COMBOBOX_EDITABLE = "COMBOBOX_EDITABLE"
+
+
+@dataclass(frozen=True)
+class FwsTreeCellEditorConfig:
+    """
+    Summary:
+        セルまたはノード単位のエディタ設定を保持する不変データクラス。
+    Description:
+        使用するエディタ種別と、Combobox 系エディタで提示する候補値タプルを保持します。
+    Example:
+        config = FwsTreeCellEditorConfig(
+            editor_type=FwsTreeEditorTypeEnum.COMBOBOX_READONLY,
+            values=("稼働中", "保守中", "停止"),
+        )
+        print(config.values)
+        # -> ('稼働中', '保守中', '停止')
+    """
+
+    editor_type: FwsTreeEditorTypeEnum = FwsTreeEditorTypeEnum.ENTRY
+    """FwsTreeEditorTypeEnum - 使用するインラインエディタ種別"""
+    values: tuple[str, ...] = ()
+    """tuple[str, ...] - Combobox 系エディタで提示する候補値タプル"""
+
+
+class FwsTreeviewHierarchyEditable(ttk.Treeview):
+    """
+    Summary:
+        階層編集・ノード別エディタ切替・同一親内兄弟D&D並べ替えを備えた Treeview クラス。
+    Description:
+        ttk.Treeview を単一継承し、外枠コンテナ（FwsManagedContainer）内に縦横スクロールバーを配置します。
+        ノード×列単位のエディタ解決、#0 ツリー列編集、Tab / Shift+Tab による展開中可視セルの連続移動、
+        Combobox のポップダウン操作保護、および同一親内に限定した兄弟ノード D&D 並べ替えを提供します。
+    Example:
+        fws_treeview_hierarchy_editable_obj = FwsTreeviewHierarchyEditable(
+            parent_frame,
+            columns=("value", "note"),
+            editable_columns=("value", "note"),
+        )
+        fws_treeview_hierarchy_editable_obj.set_node_editor(
+            "leaf1",
+            FwsTreeEditorTypeEnum.COMBOBOX_READONLY,
+            column="value",
+            values=("OK", "NG"),
+        )
+        # -> <FwsTreeviewHierarchyEditable object>
+    """
+
+    EVENT_TRV_HIERARCHY_CELL_CHANGE: str = "trv_hierarchy_cell_change"
+    """str - セル編集確定時（値変化あり）に発火するカスタムイベント識別名"""
+    EVENT_TRV_HIERARCHY_ROW_CHANGE: str = "trv_hierarchy_row_change"
+    """str - 同一親内の兄弟ノード並べ替え確定時に発火するカスタムイベント識別名"""
+    DRAG_THRESHOLD_PX: int = 5
+    """int - ドラッグ開始と判定する最小Y座標移動量（ピクセル）"""
+
+    #region Constructor
+    def __init__(
+        self,
+        master: tk.Misc,
+        editable_columns: list[str] | tuple[str, ...] | None = None,
+        allow_tree_column_edit: bool = False,
+        readonly_parent_nodes: bool = True,
+        enable_sibling_drag: bool = False,
+        show: str = "tree headings",
+        event_scope: str = "",
+        **tree_kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            コンストラクタ。
+        Description:
+            外枠コンテナ、Treeview 本体、縦横スクロールバー、および D&D 挿入位置インジケータを構築し、
+            編集・キーボード移動・ドラッグ並べ替えイベントとジオメトリ転送を設定します。
+        Args:
+            master: tk.Misc - 親ウィジェット。
+            editable_columns: list[str] | tuple[str, ...] | None - 編集を許可するデータ列ID群。Noneの場合は全データ列編集可。
+            allow_tree_column_edit: bool - #0 ツリー列の編集を許可する場合は True。
+            readonly_parent_nodes: bool - 子ノードを持つ親ノードを既定で編集不可にする場合は True。
+            enable_sibling_drag: bool - 全親に対する兄弟ノード D&D 並べ替えの既定有効フラグ。
+            show: str - Treeview の表示要素指定。既定値は "tree headings"。
+            event_scope: str - 同一ウィンドウ上で複数配置する際のイベント識別スコープ名。既定値は空文字。
+            **tree_kwargs: Any - ttk.Treeview に渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_treeview_hierarchy_editable_obj = FwsTreeviewHierarchyEditable(
+                parent_frame,
+                columns=("value", "note"),
+                editable_columns=("value", "note"),
+                readonly_parent_nodes=True,
+                enable_sibling_drag=False,
+            )
+            # -> <FwsTreeviewHierarchyEditable object>
+        """
+        self._fws_managed_container_obj: fws_gui_internal_geometry.FwsManagedContainer = (
+            fws_gui_internal_geometry.FwsManagedContainer(master)
+        )
+        """fws_gui_internal_geometry.FwsManagedContainer - 外枠コンテナフレーム"""
+        self._fws_managed_container_obj.columnconfigure(0, weight=1)
+        self._fws_managed_container_obj.rowconfigure(0, weight=1)
+
+        super().__init__(self._fws_managed_container_obj, show=show, **tree_kwargs)
+
+        self._is_destroying: bool = False
+        """bool - 破棄処理中フラグ（再入・無限再帰防止用）"""
+        self.editable_columns: set[str] | None = (
+            set(editable_columns) if editable_columns is not None else None
+        )
+        """set[str] | None - 編集許可データ列IDセット（Noneの場合は全データ列編集可能）"""
+        self.allow_tree_column_edit: bool = allow_tree_column_edit
+        """bool - #0 ツリー列の編集許可フラグ"""
+        self.readonly_parent_nodes: bool = readonly_parent_nodes
+        """bool - 子を持つ親ノードの既定編集不可フラグ"""
+        self.enable_sibling_drag: bool = enable_sibling_drag
+        """bool - 同一親内兄弟 D&D 並べ替えの既定有効フラグ"""
+        self._event_scope: str = event_scope
+        """str - イベント送出時に付与する識別スコープ名"""
+        self.last_edited_info: dict[str, str] | None = None
+        """dict[str, str] | None - 直近のセル編集情報（item_id, column, old_value, new_value）"""
+        self.last_reordered_info: dict[str, str | int] | None = None
+        """dict[str, str | int] | None - 直近の兄弟並べ替え情報（item_id, parent_id, old_index, new_index）"""
+        self.scb_vertical: ttk.Scrollbar | None = None
+        """ttk.Scrollbar | None - 垂直スクロールバー"""
+        self.scb_horizontal: ttk.Scrollbar | None = None
+        """ttk.Scrollbar | None - 水平スクロールバー"""
+
+        self._cell_editor_configs: dict[tuple[str, str], FwsTreeCellEditorConfig] = {}
+        """dict[tuple[str, str], FwsTreeCellEditorConfig] - (item_id, column) 単位のエディタ設定"""
+        self._parent_drag_rules: dict[str, bool] = {}
+        """dict[str, bool] - 親ノードID単位の兄弟 D&D 有効・無効オーバーライド"""
+        self._active_editor: ttk.Entry | ttk.Combobox | None = None
+        """ttk.Entry | ttk.Combobox | None - 表示中のインライン編集ウィジェット"""
+        self._editing_item_id: str | None = None
+        """str | None - 現在編集中のノードID"""
+        self._editing_column: str | None = None
+        """str | None - 現在編集中の列ID（"#0" またはデータ列ID）"""
+        self._drag_item_id: str | None = None
+        """str | None - ドラッグ対象のノードID"""
+        self._drag_parent_id: str = ""
+        """str - ドラッグ対象ノードの親ノードID"""
+        self._drag_old_index: int = 0
+        """int - ドラッグ開始時の兄弟内インデックス"""
+        self._drag_start_y: int = 0
+        """int - ドラッグ開始時のY座標"""
+        self._is_dragging: bool = False
+        """bool - 閾値を超えてドラッグ中状態へ遷移したか"""
+        self._drag_target_index: int | None = None
+        """int | None - 現在の挿入予定インデックス（無効位置の場合は None）"""
+
+        self._frm_drag_indicator: tk.Frame = tk.Frame(
+            self,
+            height=2,
+            borderwidth=0,
+            highlightthickness=0,
+        )
+        """tk.Frame - D&D 挿入位置を示す水平インジケータ"""
+
+        super().grid(row=0, column=0, sticky=tk.NSEW)
+        self.scb_vertical, self.scb_horizontal = fws_gui_util_widget.attach_scrollbars(
+            self._fws_managed_container_obj,
+            self,
+        )
+
+        self._bind_events()
+        # 呼び出し元の pack/grid/place 操作を外枠コンテナへ転送し、単一 Treeview のように扱わせる
+        fws_gui_internal_geometry.bind_container_geometry(self, self._fws_managed_container_obj)
+        fws_gui_util_style.apply_widget_theme(self)
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            インライン編集・キーボード遷移・ホイール・兄弟D&Dの各イベントをバインドします。
+        Description:
+            兄弟D&Dイベントは動的な有効・無効切替へ対応するため常時バインドし、
+            開始時の _is_parent_draggable 判定で制御します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.bind("<Double-1>", self._on_double_click, add="+")
+        self.bind("<F2>", self._on_edit_key_press, add="+")
+        self.bind("<Return>", self._on_edit_key_press, add="+")
+        self.bind("<MouseWheel>", self._on_mouse_wheel, add="+")
+        self.bind("<ButtonPress-1>", self._on_drag_start, add="+")
+        self.bind("<B1-Motion>", self._on_drag_motion, add="+")
+        self.bind("<ButtonRelease-1>", self._on_drag_end, add="+")
+    #endregion
+
+    #region Public Methods
+    def set_node_editor(
+        self,
+        item_id: str,
+        editor_type: FwsTreeEditorTypeEnum,
+        column: str = "*",
+        values: list[str] | tuple[str, ...] = (),
+    ) -> None:
+        """
+        Summary:
+            指定ノードおよび列に対するインラインエディタ設定を登録します。
+        Description:
+            column="*" でノード全体の既定エディタを、個別列ID（"#0" またはデータ列ID）で
+            列固有のエディタを設定できます。解決時は列固有設定がノード既定設定に優先します。
+        Args:
+            item_id: str - 対象ノードのアイテムID。
+            editor_type: FwsTreeEditorTypeEnum - 使用するエディタ種別。
+            column: str - 対象列ID。既定値は全列対象の "*"。
+            values: list[str] | tuple[str, ...] - Combobox 系エディタの候補値群。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_treeview_hierarchy_editable_obj.set_node_editor(
+                "item1",
+                FwsTreeEditorTypeEnum.COMBOBOX_READONLY,
+                column="value",
+                values=("有効", "無効"),
+            )
+            # -> None
+        """
+        self._cell_editor_configs[(item_id, column)] = FwsTreeCellEditorConfig(
+            editor_type=editor_type,
+            values=tuple(values),
+        )
+
+    def clear_node_editor(self, item_id: str, column: str | None = None) -> None:
+        """
+        Summary:
+            指定ノードに登録されたカスタムエディタ設定を削除します。
+        Description:
+            column を指定した場合は (item_id, column) の設定のみ削除し、
+            None の場合は当該ノードに紐づく全列のエディタ設定を削除します。
+        Args:
+            item_id: str - 対象ノードのアイテムID。
+            column: str | None - 削除対象の列ID。None の場合は全設定を削除。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_treeview_hierarchy_editable_obj.clear_node_editor("item1", column="value")
+            # -> None
+        """
+        if column is not None:
+            self._cell_editor_configs.pop((item_id, column), None)
+            return
+        target_keys: list[tuple[str, str]] = [
+            key for key in self._cell_editor_configs if key[0] == item_id
+        ]
+        for key in target_keys:
+            del self._cell_editor_configs[key]
+
+    def set_sibling_drag_enabled(self, parent_id: str, enabled: bool) -> None:
+        """
+        Summary:
+            指定した親ノード直下に限定して兄弟 D&D 並べ替えの有効・無効を設定します。
+        Description:
+            enable_sibling_drag の全体既定値よりも優先して、指定親配下の子ノード並べ替えを制御します。
+        Args:
+            parent_id: str - 対象親ノードのアイテムID（トップレベルは ""）。
+            enabled: bool - 有効化する場合は True、無効化する場合は False。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_treeview_hierarchy_editable_obj.set_sibling_drag_enabled("parts_node", True)
+            # -> None
+        """
+        self._parent_drag_rules[parent_id] = enabled
+
+    def start_edit(self, item_id: str, column: str | None = None) -> bool:
+        """
+        Summary:
+            指定ノード・列のインライン編集を開始します。
+        Description:
+            column が None の場合は編集可能な最初の列（左から順に編集可能データ列、なければ "#0"）を解決します。
+            解決結果が READONLY または bbox が非表示（空文字）の場合は False を返します。
+        Args:
+            item_id: str - 編集対象のノードID。
+            column: str | None - 編集対象の列ID（"#0" またはデータ列ID）。None の場合は自動選択。
+        Returns:
+            bool - インラインエディタを表示できた場合は True、開始できなかった場合は False。
+        Example:
+            started = fws_treeview_hierarchy_editable_obj.start_edit("leaf1", "value")
+            print(started)
+            # -> True
+        """
+        if self._is_destroying or not self.exists(item_id):
+            return False
+
+        target_col: str | None = column
+        if target_col is None:
+            for col_key in self._get_candidate_columns():
+                resolved: FwsTreeCellEditorConfig = self._resolve_cell_editor_config(
+                    item_id,
+                    col_key,
+                )
+                if resolved.editor_type != FwsTreeEditorTypeEnum.READONLY:
+                    target_col = col_key
+                    break
+            if target_col is None:
+                return False
+
+        editor_config: FwsTreeCellEditorConfig = self._resolve_cell_editor_config(
+            item_id,
+            target_col,
+        )
+        if editor_config.editor_type == FwsTreeEditorTypeEnum.READONLY:
+            return False
+
+        self.see(item_id)
+        bbox: tuple[int, int, int, int] | str = self.bbox(item_id, target_col)
+        if not isinstance(bbox, tuple):
+            return False
+
+        self._close_editor()
+
+        pos_x, pos_y, width, height = bbox
+        current_value: str = self._get_cell_value(item_id, target_col)
+
+        editor: ttk.Entry | ttk.Combobox
+        if editor_config.editor_type == FwsTreeEditorTypeEnum.ENTRY:
+            editor = ttk.Entry(self)
+            editor.insert(0, current_value)
+            editor.select_range(0, tk.END)
+            editor.bind("<FocusOut>", self._handle_entry_focus_out)
+        else:
+            combo_state: str = (
+                "readonly"
+                if editor_config.editor_type == FwsTreeEditorTypeEnum.COMBOBOX_READONLY
+                else "normal"
+            )
+            editor = ttk.Combobox(self, values=list(editor_config.values), state=combo_state)
+            editor.set(current_value)
+            if combo_state == "normal":
+                editor.select_range(0, tk.END)
+            # ポップダウンリスト操作中の FocusOut 誤確定を防ぐため after_idle で遅延確認する
+            editor.bind("<FocusOut>", functools.partial(self._on_combobox_focus_out, editor))
+            # 編集中 Combobox 上でのホイール操作による値誤変更を防止する
+            editor.bind("<MouseWheel>", self._on_combobox_mouse_wheel)
+            if editor_config.editor_type == FwsTreeEditorTypeEnum.COMBOBOX_READONLY:
+                editor.bind("<<ComboboxSelected>>", self._on_combobox_selected)
+
+        editor.place(x=pos_x, y=pos_y, width=width, height=height)
+        editor.focus_set()
+
+        self._active_editor = editor
+        self._editing_item_id = item_id
+        self._editing_column = target_col
+
+        editor.bind("<Return>", self._handle_editor_return)
+        editor.bind("<Escape>", self._handle_editor_escape)
+        editor.bind("<Tab>", functools.partial(self._handle_editor_tab, 1))
+        editor.bind("<Shift-Tab>", functools.partial(self._handle_editor_tab, -1))
+        return True
+
+    def commit_edit(self) -> None:
+        """
+        Summary:
+            現在のインライン編集内容を確定してエディタを閉じます。
+        Description:
+            編集中セルが存在する場合に現在のエディタ値をセルへ反映し、
+            値変化時のみ trv_hierarchy_cell_change イベントを発火してエディタを閉じます。
+            保存・転記ボタン押下時など、Return 未押下のまま確定させたい場面で使用します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_treeview_hierarchy_editable_obj.commit_edit()
+            # -> None
+        """
+        self._commit_edit()
+
+    def cancel_edit(self) -> None:
+        """
+        Summary:
+            現在のインライン編集を破棄してエディタを閉じます。
+        Description:
+            セルの値は変更せず、trv_hierarchy_cell_change イベントも発火させずにエディタを閉じます。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_treeview_hierarchy_editable_obj.cancel_edit()
+            # -> None
+        """
+        self._close_editor()
+
+    def refresh_theme(self) -> None:
+        """
+        Summary:
+            現在のカラーモードに応じて D&D 挿入位置インジケータの配色を同期します。
+        Description:
+            fws_gui_util_style.is_dark_mode() に従い DARK_PALETTE または LIGHT_PALETTE の
+            accent_bg をインジケータフレームの背景色へ反映します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_treeview_hierarchy_editable_obj.refresh_theme()
+            # -> None
+        """
+        palette: dict[str, str] = (
+            fws_gui_util_style.DARK_PALETTE
+            if fws_gui_util_style.is_dark_mode()
+            else fws_gui_util_style.LIGHT_PALETTE
+        )
+        self._frm_drag_indicator.configure(background=palette["accent_bg"])
+
+    def delete(self, *items: str) -> None:
+        """
+        Summary:
+            指定ノードおよび子孫ノードを削除し、付随する内部設定をクリーンアップします。
+        Description:
+            削除対象ツリー全体に含まれるIDを収集し、編集中・ドラッグ中対象が含まれれば中断した上で、
+            _cell_editor_configs と _parent_drag_rules から該当IDを削除してから super().delete() を呼びます。
+        Args:
+            *items: str - 削除対象のアイテムID群。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_treeview_hierarchy_editable_obj.delete("device_a")
+            # -> None
+        """
+        # super().delete() 後は子孫IDを辿れないため、削除前にサブツリー全体のIDを収集する
+        target_ids: set[str] = set()
+        for item_id in items:
+            if self.exists(item_id):
+                self._collect_subtree_ids(item_id, target_ids)
+
+        if self._editing_item_id in target_ids:
+            self.cancel_edit()
+        if self._drag_item_id in target_ids or self._drag_parent_id in target_ids:
+            self._frm_drag_indicator.place_forget()
+            self._reset_drag_state()
+
+        config_keys_to_remove: list[tuple[str, str]] = [
+            key for key in self._cell_editor_configs if key[0] in target_ids
+        ]
+        for key in config_keys_to_remove:
+            del self._cell_editor_configs[key]
+
+        for node_id in target_ids:
+            self._parent_drag_rules.pop(node_id, None)
+
+        super().delete(*items)
+
+    def destroy(self) -> None:
+        """
+        Summary:
+            編集用オーバーレイ・Treeview 本体・外枠コンテナを安全に破棄します。
+        Description:
+            再入防止フラグで無限再帰を回避しつつ、編集中エディタを閉じてから
+            Treeview 本体と外枠コンテナフレームを順次破棄します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_treeview_hierarchy_editable_obj.destroy()
+            # -> None
+        """
+        # 本体と外枠コンテナの相互 destroy 呼び出しによる無限再帰を防ぐ再入防止ガード
+        if self._is_destroying:
+            return
+        self._is_destroying = True
+        self._close_editor()
+        super().destroy()
+        # 外枠側から既に破棄進行中の場合は二重破棄しない
+        if (
+            not self._fws_managed_container_obj.is_destroying
+            and self._fws_managed_container_obj.winfo_exists()
+        ):
+            self._fws_managed_container_obj.destroy()
+    #endregion
+
+    #region Private Methods
+    def _resolve_cell_editor_config(
+        self,
+        item_id: str,
+        col_key: str,
+    ) -> FwsTreeCellEditorConfig:
+        """
+        Summary:
+            優先順ルールに基づき対象セルのエディタ設定を解決します。
+        Description:
+            1) #0 編集禁止 2) editable_columns 制限 3) (item_id, col_key) 指定
+            4) (item_id, "*") 指定 5) readonly_parent_nodes 判定 6) 既定 ENTRY の順で決定します。
+        Args:
+            item_id: str - 対象ノードID。
+            col_key: str - 対象列ID（"#0" またはデータ列ID）。
+        Returns:
+            FwsTreeCellEditorConfig - 解決済みエディタ設定。
+        """
+        if col_key == "#0" and not self.allow_tree_column_edit:
+            return FwsTreeCellEditorConfig(editor_type=FwsTreeEditorTypeEnum.READONLY)
+        if (
+            col_key != "#0"
+            and self.editable_columns is not None
+            and col_key not in self.editable_columns
+        ):
+            return FwsTreeCellEditorConfig(editor_type=FwsTreeEditorTypeEnum.READONLY)
+
+        exact_config: FwsTreeCellEditorConfig | None = self._cell_editor_configs.get(
+            (item_id, col_key)
+        )
+        if exact_config is not None:
+            return exact_config
+
+        wildcard_config: FwsTreeCellEditorConfig | None = self._cell_editor_configs.get(
+            (item_id, "*")
+        )
+        if wildcard_config is not None:
+            return wildcard_config
+
+        if self.readonly_parent_nodes and self.get_children(item_id):
+            return FwsTreeCellEditorConfig(editor_type=FwsTreeEditorTypeEnum.READONLY)
+
+        return FwsTreeCellEditorConfig(editor_type=FwsTreeEditorTypeEnum.ENTRY)
+
+    def _get_cell_value(self, item_id: str, col_key: str) -> str:
+        """
+        Summary:
+            対象セルの現在値を文字列として取得します。
+        Args:
+            item_id: str - 対象ノードID。
+            col_key: str - 対象列ID（"#0" またはデータ列ID）。
+        Returns:
+            str - セルの現在表示値。
+        """
+        if col_key == "#0":
+            return str(self.item(item_id, "text"))
+        return str(self.set(item_id, col_key))
+
+    def _set_cell_value(self, item_id: str, col_key: str, new_value: str) -> None:
+        """
+        Summary:
+            対象セルへ新しい文字列値を反映します。
+        Args:
+            item_id: str - 対象ノードID。
+            col_key: str - 対象列ID（"#0" またはデータ列ID）。
+            new_value: str - 反映する値。
+        Returns:
+            None - 戻り値なし。
+        """
+        if col_key == "#0":
+            self.item(item_id, text=new_value)
+        else:
+            self.set(item_id, col_key, new_value)
+
+    def _get_candidate_columns(self) -> list[str]:
+        """
+        Summary:
+            編集候補となる列IDを優先順（左から編集可能データ列、末尾に #0）で返します。
+        Args:
+            なし
+        Returns:
+            list[str] - 編集候補の列IDリスト。
+        """
+        columns: list[str] = []
+        for col in self["columns"]:
+            col_name: str = str(col)
+            if self.editable_columns is None or col_name in self.editable_columns:
+                columns.append(col_name)
+        if self.allow_tree_column_edit:
+            columns.append("#0")
+        return columns
+
+    def _collect_visible_items(self) -> list[str]:
+        """
+        Summary:
+            展開中ノードを辿り、画面上で可視階層順のノードIDリストを返します。
+        Args:
+            なし
+        Returns:
+            list[str] - 可視階層順のノードIDリスト。
+        """
+        visible: list[str] = []
+        stack: list[str] = list(reversed(self.get_children("")))
+        while stack:
+            item_id: str = stack.pop()
+            visible.append(item_id)
+            # 折りたたまれた親ノード配下は Tab / Shift+Tab の連続移動対象から除外する
+            if self.item(item_id, "open"):
+                stack.extend(reversed(self.get_children(item_id)))
+        return visible
+
+    def _collect_subtree_ids(self, root_id: str, collector: set[str]) -> None:
+        """
+        Summary:
+            指定ノードおよび全子孫ノードのIDを集合へ格納します。
+        Args:
+            root_id: str - 起点ノードID。
+            collector: set[str] - 収集先セット。
+        Returns:
+            None - 戻り値なし。
+        """
+        stack: list[str] = [root_id]
+        while stack:
+            current_id: str = stack.pop()
+            if current_id not in collector:
+                collector.add(current_id)
+                stack.extend(self.get_children(current_id))
+
+    def _find_adjacent_editable_cell(
+        self,
+        item_id: str,
+        col_key: str,
+        direction: int,
+    ) -> tuple[str, str] | None:
+        """
+        Summary:
+            現在セルから指定方向（+1: 次、-1: 前）にある直近の編集可能セルを探索します。
+        Args:
+            item_id: str - 基準ノードID。
+            col_key: str - 基準列ID。
+            direction: int - 探索方向（+1 または -1）。
+        Returns:
+            tuple[str, str] | None - 見つかった場合は (item_id, col_key)、なければ None。
+        """
+        visible_items: list[str] = self._collect_visible_items()
+        candidate_cols: list[str] = self._get_candidate_columns()
+        if not visible_items or not candidate_cols:
+            return None
+
+        cell_pairs: list[tuple[str, str]] = [
+            (row_id, col)
+            for row_id in visible_items
+            for col in candidate_cols
+        ]
+        if (item_id, col_key) not in cell_pairs:
+            return None
+
+        idx: int = cell_pairs.index((item_id, col_key)) + direction
+        while 0 <= idx < len(cell_pairs):
+            next_item_id, next_col_key = cell_pairs[idx]
+            resolved: FwsTreeCellEditorConfig = self._resolve_cell_editor_config(
+                next_item_id,
+                next_col_key,
+            )
+            if resolved.editor_type != FwsTreeEditorTypeEnum.READONLY:
+                return (next_item_id, next_col_key)
+            idx += direction
+        return None
+
+    def _is_parent_draggable(self, parent_id: str) -> bool:
+        """
+        Summary:
+            指定親ノード直下の兄弟 D&D 並べ替えが許可されているか判定します。
+        Args:
+            parent_id: str - 親ノードID（トップレベルは ""）。
+        Returns:
+            bool - 並べ替え許可の場合は True。
+        """
+        return self._parent_drag_rules.get(parent_id, self.enable_sibling_drag)
+
+    def _normalize_to_sibling(self, item_id: str, target_parent_id: str) -> str | None:
+        """
+        Summary:
+            任意ノードから親を辿り、指定親直下の兄弟ノードへ正規化します。
+        Args:
+            item_id: str - カーソル下のノードID。
+            target_parent_id: str - ドラッグ対象の親ノードID。
+        Returns:
+            str | None - 同一親直下の兄弟ノードID。異親ノードや空文字の場合は None。
+        """
+        node_id: str = item_id
+        while node_id:
+            parent_id: str = self.parent(node_id)
+            if parent_id == target_parent_id:
+                return node_id
+            node_id = parent_id
+        return None
+
+    def _compute_subtree_bottom_y(self, root_id: str, fallback_y: int) -> int:
+        """
+        Summary:
+            展開中サブツリー全体の可視最下端Y座標を算出します。
+        Args:
+            root_id: str - 対象兄弟ノードID。
+            fallback_y: int - 子孫が不可視の場合の基準Y座標。
+        Returns:
+            int - サブツリー最下端のY座標。
+        """
+        bottom_y: int = fallback_y
+        if not self.item(root_id, "open"):
+            return bottom_y
+        stack: list[str] = list(reversed(self.get_children(root_id)))
+        while stack:
+            node_id: str = stack.pop()
+            node_bbox: tuple[int, int, int, int] | str = self.bbox(node_id)
+            if isinstance(node_bbox, tuple):
+                bottom_y = max(bottom_y, node_bbox[1] + node_bbox[3])
+            if self.item(node_id, "open"):
+                stack.extend(reversed(self.get_children(node_id)))
+        return bottom_y
+
+    def _reset_drag_state(self) -> None:
+        """
+        Summary:
+            ドラッグ並べ替え関連の内部状態を初期化します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._drag_item_id = None
+        self._drag_parent_id = ""
+        self._drag_old_index = 0
+        self._drag_start_y = 0
+        self._is_dragging = False
+        self._drag_target_index = None
+
+    def _commit_edit(self) -> None:
+        """
+        Summary:
+            編集中エディタの値をセルへ反映し、値変化時のみカスタムイベントを発火します。
+        Description:
+            再入防止のため編集対象と新旧値を取得した直後にエディタを閉じ、
+            値が変わっている場合のみセル更新・last_edited_info 更新・trv_hierarchy_cell_change 発火を行います。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        # Return確定後のdestroy等でFocusOutが連続発火した際の二重確定を防ぐ再入防止ガード
+        if (
+            self._active_editor is None
+            or self._editing_item_id is None
+            or self._editing_column is None
+        ):
+            return
+
+        item_id: str = self._editing_item_id
+        col_key: str = self._editing_column
+        old_value: str = self._get_cell_value(item_id, col_key)
+        new_value: str = self._active_editor.get()
+        # セル更新や emit_event() 通知時のフォーカス移動で再入しないよう先にエディタを閉じる
+        self._close_editor()
+
+        if new_value == old_value:
+            return
+
+        self._set_cell_value(item_id, col_key, new_value)
+        self.last_edited_info = {
+            "item_id": item_id,
+            "column": col_key,
+            "old_value": old_value,
+            "new_value": new_value,
+        }
+        fws_gui_wgt_window.emit_event(
+            self,
+            self.EVENT_TRV_HIERARCHY_CELL_CHANGE,
+            dict(self.last_edited_info),
+            scope=self._event_scope,
+        )
+
+    def _close_editor(self) -> None:
+        """
+        Summary:
+            表示中のインライン編集ウィジェットを破棄して編集状態を解放します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._active_editor is not None:
+            editor: ttk.Entry | ttk.Combobox = self._active_editor
+            # editor.destroy() 中の <FocusOut> で _commit_edit が再入しないよう先に参照を外す
+            self._active_editor = None
+            self._editing_item_id = None
+            self._editing_column = None
+            editor.destroy()
+
+    def _on_double_click(self, event: tk.Event) -> str | None:
+        """
+        Summary:
+            セルまたは #0 ツリー項目のダブルクリックでインライン編集を開始し、自動開閉を抑止します。
+        Args:
+            event: tk.Event - マウスダブルクリックイベント。
+        Returns:
+            str | None - インジケータ以外の行領域では自動開閉抑止のため "break"、それ以外は None。
+        """
+        region: str = self.identify_region(event.x, event.y)
+        if region not in ("tree", "cell"):
+            return None
+        if region == "tree" and "indicator" in self.identify_element(event.x, event.y):
+            return None
+
+        item_id: str = self.identify_row(event.y)
+        col_id: str = self.identify_column(event.x)
+        if not item_id or not col_id:
+            return None
+
+        if col_id == "#0":
+            col_key: str = "#0"
+        else:
+            try:
+                col_key = str(self.column(col_id, "id"))
+            except tk.TclError:
+                return "break"
+            if not col_key:
+                return "break"
+
+        self.start_edit(item_id, col_key)
+        # インジケータ以外の行ダブルクリックでは編集可否にかかわらず標準の開閉トグルを抑止する
+        return "break"
+
+    def _on_edit_key_press(self, _event: tk.Event) -> str | None:
+        """
+        Summary:
+            Treeview フォーカス時の F2 / Return キーで現在行の編集を開始します。
+        Args:
+            _event: tk.Event - キー押下イベント。
+        Returns:
+            str | None - 編集開始に成功した場合は "break"。
+        """
+        focused_item_id: str = self.focus()
+        if not focused_item_id:
+            return None
+        if self.start_edit(focused_item_id):
+            return "break"
+        return None
+
+    def _on_mouse_wheel(self, _event: tk.Event) -> None:
+        """
+        Summary:
+            Treeview 上でのマウスホイール操作時に編集中セルがあれば確定して閉じます。
+        Args:
+            _event: tk.Event - マウスホイールイベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._active_editor is not None:
+            self._commit_edit()
+
+    def _handle_entry_focus_out(self, _event: tk.Event) -> None:
+        """
+        Summary:
+            Entry エディタのフォーカス喪失時に編集内容を確定します。
+        Args:
+            _event: tk.Event - フォーカス喪失イベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._commit_edit()
+
+    def _on_combobox_focus_out(self, editor: ttk.Combobox, _event: tk.Event) -> None:
+        """
+        Summary:
+            Combobox の FocusOut を遅延評価してポップダウン操作中の誤確定を防止します。
+        Args:
+            editor: ttk.Combobox - 対象の Combobox エディタ。
+            _event: tk.Event - フォーカス喪失イベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.after_idle(functools.partial(self._on_editor_focus_out_deferred, editor))
+
+    def _on_editor_focus_out_deferred(self, editor: ttk.Combobox) -> None:
+        """
+        Summary:
+            遅延実行時点でフォーカスが Combobox 外へ移っていた場合のみ確定します。
+        Args:
+            editor: ttk.Combobox - 対象の Combobox エディタ。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._is_destroying or self._active_editor is not editor:
+            return
+        if not editor.winfo_exists():
+            return
+        # ポップダウンリスト選択時は focus_get() が KeyError を返すことがあるため Tcl 側で直接取得する
+        focus_name: str = str(self.tk.call("focus"))
+        editor_name: str = str(editor)
+        if focus_name == editor_name or focus_name.startswith(f"{editor_name}."):
+            return
+        self._commit_edit()
+
+    def _on_combobox_mouse_wheel(self, _event: tk.Event) -> str:
+        """
+        Summary:
+            編集中 Combobox 上でのマウスホイールによる値の誤変更を防止します。
+        Args:
+            _event: tk.Event - マウスホイールイベント。
+        Returns:
+            str - イベント伝播を停止する "break"。
+        """
+        return "break"
+
+    def _on_combobox_selected(self, _event: tk.Event) -> None:
+        """
+        Summary:
+            選択専用 Combobox で候補が選択された際に即確定して Treeview へフォーカスを戻します。
+        Args:
+            _event: tk.Event - 仮想イベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._commit_edit()
+        self.focus_set()
+
+    def _handle_editor_return(self, _event: tk.Event) -> str:
+        """
+        Summary:
+            エディタ上の Return キー押下で編集を確定し Treeview へフォーカスを戻します。
+        Args:
+            _event: tk.Event - キー押下イベント。
+        Returns:
+            str - イベント伝播を停止する "break"。
+        """
+        self._commit_edit()
+        self.focus_set()
+        return "break"
+
+    def _handle_editor_escape(self, _event: tk.Event) -> str:
+        """
+        Summary:
+            エディタ上の Escape キー押下で編集をキャンセルし Treeview へフォーカスを戻します。
+        Args:
+            _event: tk.Event - キー押下イベント。
+        Returns:
+            str - イベント伝播を停止する "break"。
+        """
+        self.cancel_edit()
+        self.focus_set()
+        return "break"
+
+    def _handle_editor_tab(self, direction: int, _event: tk.Event) -> str:
+        """
+        Summary:
+            Tab / Shift+Tab キー押下で現在セルを確定し、隣接する可視編集可能セルへ移動します。
+        Args:
+            direction: int - 移動方向（Tab: +1、Shift+Tab: -1）。
+            _event: tk.Event - キー押下イベント。
+        Returns:
+            str - イベント伝播を停止する "break"。
+        """
+        current_item_id: str | None = self._editing_item_id
+        current_col_key: str | None = self._editing_column
+        self._commit_edit()
+
+        next_target: tuple[str, str] | None = None
+        if current_item_id is not None and current_col_key is not None:
+            next_target = self._find_adjacent_editable_cell(
+                current_item_id,
+                current_col_key,
+                direction,
+            )
+
+        if next_target is not None:
+            next_item_id, next_col_key = next_target
+            self.see(next_item_id)
+            self.selection_set(next_item_id)
+            self.focus(next_item_id)
+            self.after_idle(functools.partial(self.start_edit, next_item_id, next_col_key))
+        else:
+            self.focus_set()
+        return "break"
+
+    def _on_drag_start(self, event: tk.Event) -> None:
+        """
+        Summary:
+            ボタン押下時に同一親内兄弟 D&D の開始条件を検証し、開始情報を記録します。
+        Args:
+            event: tk.Event - マウスボタン押下イベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._reset_drag_state()
+        region: str = self.identify_region(event.x, event.y)
+        if region not in ("tree", "cell"):
+            return
+        if region == "tree" and "indicator" in self.identify_element(event.x, event.y):
+            return
+
+        item_id: str = self.identify_row(event.y)
+        if not item_id:
+            return
+        parent_id: str = self.parent(item_id)
+        if not self._is_parent_draggable(parent_id):
+            return
+
+        self._drag_item_id = item_id
+        self._drag_parent_id = parent_id
+        self._drag_old_index = self.index(item_id)
+        self._drag_start_y = event.y
+
+    def _on_drag_motion(self, event: tk.Event) -> None:
+        """
+        Summary:
+            ドラッグ中のマウス位置から同一親内の挿入位置とインジケータ表示を更新します。
+        Args:
+            event: tk.Event - マウスドラッグイベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._drag_item_id is None:
+            return
+
+        if not self._is_dragging:
+            if abs(event.y - self._drag_start_y) < self.DRAG_THRESHOLD_PX:
+                return
+            self._is_dragging = True
+            if self._active_editor is not None:
+                self._commit_edit()
+
+        hover_row: str = self.identify_row(event.y)
+        target_sibling: str | None = self._normalize_to_sibling(hover_row, self._drag_parent_id)
+        if target_sibling is None:
+            self._drag_target_index = None
+            self._frm_drag_indicator.place_forget()
+            return
+
+        bbox: tuple[int, int, int, int] | str = self.bbox(target_sibling)
+        if not isinstance(bbox, tuple):
+            self._drag_target_index = None
+            self._frm_drag_indicator.place_forget()
+            return
+
+        _, pos_y, _, height = bbox
+        sibling_index: int = self.index(target_sibling)
+        # 子孫行上ホバー時は対象兄弟の直後挿入として扱い、展開中サブツリー末尾に線を表示する
+        if hover_row != target_sibling:
+            target_index: int = sibling_index + 1
+            indicator_y: int = self._compute_subtree_bottom_y(target_sibling, pos_y + height)
+        elif event.y < pos_y + height / 2:
+            target_index = sibling_index
+            indicator_y = pos_y
+        else:
+            target_index = sibling_index + 1
+            indicator_y = self._compute_subtree_bottom_y(target_sibling, pos_y + height)
+
+        self._drag_target_index = target_index
+        self._frm_drag_indicator.place(x=0, y=max(indicator_y - 1, 0), relwidth=1.0, height=2)
+
+    def _on_drag_end(self, _event: tk.Event) -> None:
+        """
+        Summary:
+            ボタン解放時に同一親内へノードを移動し、順序変化時のみカスタムイベント（EVENT_TRV_HIERARCHY_ROW_CHANGE）を発火します。
+        Args:
+            _event: tk.Event - マウスボタン解放イベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._frm_drag_indicator.place_forget()
+        item_id: str | None = self._drag_item_id
+        parent_id: str = self._drag_parent_id
+        old_index: int = self._drag_old_index
+        is_dragging: bool = self._is_dragging
+        target_index: int | None = self._drag_target_index
+        self._reset_drag_state()
+
+        if not is_dragging or item_id is None or target_index is None:
+            return
+
+        # 移動元より後ろへ挿入する場合、抜けた1件分を差し引いて move() の添字へ補正する
+        move_index: int = target_index - 1 if target_index > old_index else target_index
+        siblings: tuple[str, ...] = self.get_children(parent_id)
+        move_index = max(0, min(move_index, len(siblings) - 1))
+
+        self.move(item_id, parent_id, move_index)
+        new_index: int = self.index(item_id)
+        if new_index != old_index:
+            self.last_reordered_info = {
+                "item_id": item_id,
+                "parent_id": parent_id,
+                "old_index": old_index,
+                "new_index": new_index,
+            }
+            fws_gui_wgt_window.emit_event(
+                self,
+                self.EVENT_TRV_HIERARCHY_ROW_CHANGE,
+                dict(self.last_reordered_info),
+                scope=self._event_scope,
+            )
+    #endregion
+#endregion
+<<<FWS_FILE_END path="gui/widgets/fws_gui_wgt_treeview_hierarchy_editable.py" >>>
+<<<FWS_FILE_BEGIN path="gui/widgets/fws_gui_wgt_window.py" sha256="6c204976286c653bbdafe0e3f946143acce5a2c3cac6084556ea0241c9543ff1" eof_nl="1" >>>
+"""
+Summary:
+    サイズ設定・通常サイズ取得およびデコレータ駆動イベントディスパッチを備えたウィンドウ基底クラスモジュール。
+Description:
+    tk.Tk および tk.Toplevel を継承し、fws_gui_util_window の
+    set_window_size / get_normal_window_size を自身メソッドとして統一公開するとともに、
+    @on_event デコレータでマークされたハンドラへのイベントルーティング機能
+    （set_event_handler / has_event_handler / emit_event、scope による同一イベントの振り分け対応）を
+    FwsTk および FwsToplevel に提供します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+#region imports
+from collections.abc import Callable
+import tkinter as tk
+from typing import Any
+
+from fws_lib.gui.utils import fws_gui_util_window
+#endregion
+
+
+#region constants
+_EVENT_KEYS_ATTR: str = "_fws_handled_event_keys"
+"""str - @on_event でハンドラ関数へ付与する (イベント名, スコープ) タプル属性名"""
+#endregion
+
+
+#region classes
+class FwsTk(tk.Tk):
+    """
+    Summary:
+        サイズ設定・通常サイズ取得およびイベントディスパッチを備えたメインウィンドウ基底クラス。
+    Description:
+        tk.Tk を継承し、set_window_size() と get_normal_window_size() を
+        fws_gui_util_window への委譲メソッドとして提供します。
+        また、set_event_handler() で登録したハンドラオブジェクトの @on_event メソッドへ
+        emit_event() 経由でイベントをディスパッチします。
+        独自配色を持たないため、テーマ再適用フックは不要です。
+    Example:
+        fws_tk_obj = FwsTk()
+        fws_tk_obj.set_window_size(1024, 720)
+        # -> <FwsTk object>
+    """
+
+    #region Constructor
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """
+        Summary:
+            FwsTk インスタンスとイベントハンドラ辞書を初期化します。
+        Description:
+            tk.Tk の初期化をそのまま実行し、(イベント名, スコープ) とハンドラ関数の対応辞書を空で準備します。
+        Args:
+            *args: Any - tk.Tk へ透過的に渡す位置引数。
+            **kwargs: Any - tk.Tk へ透過的に渡すキーワード引数。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_tk_obj = FwsTk()
+            # -> <FwsTk object>
+        """
+        super().__init__(*args, **kwargs)
+        self._event_handlers: dict[tuple[str, str], Callable[..., Any]] = {}
+        """dict[tuple[str, str], Callable[..., Any]] - (イベント名, スコープ) とバウンドハンドラ関数の対応辞書"""
+    #endregion
+
+    #region Public Methods
+    #region Getter / Setter
+    def set_window_size(
+        self,
+        width: Any,
+        height: Any,
+    ) -> None:
+        """
+        Summary:
+            検証済みのウィンドウサイズ（幅x高さ）を自身へ適用します。
+        Description:
+            fws_gui_util_window.set_window_size() へ委譲し、有効な正数ペアの場合のみ適用します。
+            無効値・None・bool・0 以下の場合は何もしません（現在サイズ・初期サイズを維持）。
+        Args:
+            width: Any - 適用候補のウィンドウ幅。
+            height: Any - 適用候補のウィンドウ高さ。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_tk_obj.set_window_size(1024, 720)
+            # -> None（サイズ "1024x720" を適用）
+        """
+        fws_gui_util_window.set_window_size(self, width, height)
+
+    def get_normal_window_size(self) -> tuple[int, int] | None:
+        """
+        Summary:
+            通常状態（normal）時の自身のサイズ（幅, 高さ）を取得します。
+        Description:
+            fws_gui_util_window.get_normal_window_size() へ委譲し、
+            最大化・最小化・未描画・破棄済み時は None を返却します。
+        Args:
+            なし
+        Returns:
+            tuple[int, int] | None - 通常状態の (幅, 高さ) タプル。取得不可時は None。
+        Example:
+            size = fws_tk_obj.get_normal_window_size()
+            # -> (1024, 720)
+        """
+        return fws_gui_util_window.get_normal_window_size(self)
+
+    def set_event_handler(self, handler: Any | None) -> None:
+        """
+        Summary:
+            イベントハンドラオブジェクトを解析して受信マップを登録、または登録を解除します。
+        Description:
+            handler のクラス定義を走査し、@on_event でマークされたメソッドを
+            (イベント名, スコープ) 辞書として保持します。既存登録がある場合は新しい辞書で置き換えます。
+            handler に None を指定した場合は登録済みハンドラを全クリアします。
+        Args:
+            handler: Any | None - @on_event 付きメソッドを持つハンドラオブジェクト。None 指定時は登録解除。
+        Returns:
+            None - 戻り値なし。
+        Raises:
+            ValueError - 同一の (イベント名, スコープ) に対して複数のハンドラが重複定義されている場合。
+        Example:
+            fws_tk_obj.set_event_handler(fws_event_main_obj)
+            fws_tk_obj.set_event_handler(None)
+            # -> None
+        """
+        if handler is None:
+            self._event_handlers = {}
+            return
+        self._event_handlers = _collect_event_handlers(handler)
+    #endregion
+
+    def has_event_handler(self, event_name: str, scope: str = "") -> bool:
+        """
+        Summary:
+            指定したイベント名およびスコープに対応するハンドラが登録済みか判定します。
+        Description:
+            内部のイベントハンドラ辞書に (event_name, scope) キーが存在するかを返却します。
+        Args:
+            event_name: str - 確認対象のイベント名。
+            scope: str - 同一イベントを役割別に振り分けるスコープ名。既定値は空文字。
+        Returns:
+            bool - ハンドラが登録済みの場合は True、未登録の場合は False。
+        Example:
+            exists = fws_tk_obj.has_event_handler("btn_ping_click", scope="source")
+            # -> True
+        """
+        return (event_name, scope) in self._event_handlers
+
+    def emit_event(self, event_name: str, *args: Any, scope: str = "", **kwargs: Any) -> Any:
+        """
+        Summary:
+            登録済みハンドラからイベント名およびスコープに一致するメソッドを呼び出します。
+        Description:
+            (イベント名, スコープ) に対応するハンドラが登録されていれば引数を透過的に渡して実行し、
+            戻り値をそのまま返却します。未登録の場合は None を返します。
+        Args:
+            event_name: str - 発火するイベント名。
+            *args: Any - ハンドラへ渡す位置引数。
+            scope: str - 同一イベントを役割別に振り分けるスコープ名。既定値は空文字。
+            **kwargs: Any - ハンドラへ渡すキーワード引数。
+        Returns:
+            Any - ハンドラの戻り値。未登録時は None。
+        Example:
+            result = fws_tk_obj.emit_event("btn_ping_click", "payload", scope="source")
+            # -> ハンドラの戻り値（未登録時は None）
+        """
+        handler: Callable[..., Any] | None = self._event_handlers.get((event_name, scope))
+        if handler is None:
+            return None
+        return handler(*args, **kwargs)
+    #endregion
+
+
+class FwsToplevel(tk.Toplevel):
+    """
+    Summary:
+        サイズ設定・通常サイズ取得およびイベントディスパッチを備えた子ウィンドウ基底クラス。
+    Description:
+        tk.Toplevel を継承し、set_window_size() と get_normal_window_size() を
+        fws_gui_util_window への委譲メソッドとして提供します。
+        また、set_event_handler() で登録したハンドラオブジェクトの @on_event メソッドへ
+        emit_event() 経由でイベントをディスパッチします。
+        独自配色を持たないため、テーマ再適用フックは不要です。
+    Example:
+        fws_toplevel_obj = FwsToplevel(root)
+        fws_toplevel_obj.set_window_size(480, 300)
+        # -> <FwsToplevel object>
+    """
+
+    #region Constructor
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """
+        Summary:
+            FwsToplevel インスタンスとイベントハンドラ辞書を初期化します。
+        Description:
+            tk.Toplevel の初期化をそのまま実行し、(イベント名, スコープ) とハンドラ関数の対応辞書を空で準備します。
+        Args:
+            *args: Any - tk.Toplevel へ透過的に渡す位置引数。
+            **kwargs: Any - tk.Toplevel へ透過的に渡すキーワード引数。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_toplevel_obj = FwsToplevel(root)
+            # -> <FwsToplevel object>
+        """
+        super().__init__(*args, **kwargs)
+        self._event_handlers: dict[tuple[str, str], Callable[..., Any]] = {}
+        """dict[tuple[str, str], Callable[..., Any]] - (イベント名, スコープ) とバウンドハンドラ関数の対応辞書"""
+    #endregion
+
+    #region Public Methods
+    #region Getter / Setter
+    def set_window_size(
+        self,
+        width: Any,
+        height: Any,
+    ) -> None:
+        """
+        Summary:
+            検証済みのウィンドウサイズ（幅x高さ）を自身へ適用します。
+        Description:
+            fws_gui_util_window.set_window_size() へ委譲し、有効な正数ペアの場合のみ適用します。
+            無効値・None・bool・0 以下の場合は何もしません（現在サイズ・初期サイズを維持）。
+        Args:
+            width: Any - 適用候補のウィンドウ幅。
+            height: Any - 適用候補のウィンドウ高さ。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_toplevel_obj.set_window_size(480, 300)
+            # -> None（サイズ "480x300" を適用）
+        """
+        fws_gui_util_window.set_window_size(self, width, height)
+
+    def get_normal_window_size(self) -> tuple[int, int] | None:
+        """
+        Summary:
+            通常状態（normal）時の自身のサイズ（幅, 高さ）を取得します。
+        Description:
+            fws_gui_util_window.get_normal_window_size() へ委譲し、
+            最大化・最小化・未描画・破棄済み時は None を返却します。
+        Args:
+            なし
+        Returns:
+            tuple[int, int] | None - 通常状態の (幅, 高さ) タプル。取得不可時は None。
+        Example:
+            size = fws_toplevel_obj.get_normal_window_size()
+            # -> (480, 300)
+        """
+        return fws_gui_util_window.get_normal_window_size(self)
+
+    def set_event_handler(self, handler: Any | None) -> None:
+        """
+        Summary:
+            イベントハンドラオブジェクトを解析して受信マップを登録、または登録を解除します。
+        Description:
+            handler のクラス定義を走査し、@on_event でマークされたメソッドを
+            (イベント名, スコープ) 辞書として保持します。既存登録がある場合は新しい辞書で置き換えます。
+            handler に None を指定した場合は登録済みハンドラを全クリアします。
+        Args:
+            handler: Any | None - @on_event 付きメソッドを持つハンドラオブジェクト。None 指定時は登録解除。
+        Returns:
+            None - 戻り値なし。
+        Raises:
+            ValueError - 同一の (イベント名, スコープ) に対して複数のハンドラが重複定義されている場合。
+        Example:
+            fws_toplevel_obj.set_event_handler(fws_event_dialog_obj)
+            fws_toplevel_obj.set_event_handler(None)
+            # -> None
+        """
+        if handler is None:
+            self._event_handlers = {}
+            return
+        self._event_handlers = _collect_event_handlers(handler)
+    #endregion
+
+    def has_event_handler(self, event_name: str, scope: str = "") -> bool:
+        """
+        Summary:
+            指定したイベント名およびスコープに対応するハンドラが登録済みか判定します。
+        Description:
+            内部のイベントハンドラ辞書に (event_name, scope) キーが存在するかを返却します。
+        Args:
+            event_name: str - 確認対象のイベント名。
+            scope: str - 同一イベントを役割別に振り分けるスコープ名。既定値は空文字。
+        Returns:
+            bool - ハンドラが登録済みの場合は True、未登録の場合は False。
+        Example:
+            exists = fws_toplevel_obj.has_event_handler("btn_ping_click", scope="source")
+            # -> True
+        """
+        return (event_name, scope) in self._event_handlers
+
+    def emit_event(self, event_name: str, *args: Any, scope: str = "", **kwargs: Any) -> Any:
+        """
+        Summary:
+            登録済みハンドラからイベント名およびスコープに一致するメソッドを呼び出します。
+        Description:
+            (イベント名, スコープ) に対応するハンドラが登録されていれば引数を透過的に渡して実行し、
+            戻り値をそのまま返却します。未登録の場合は None を返します。
+        Args:
+            event_name: str - 発火するイベント名。
+            *args: Any - ハンドラへ渡す位置引数。
+            scope: str - 同一イベントを役割別に振り分けるスコープ名。既定値は空文字。
+            **kwargs: Any - ハンドラへ渡すキーワード引数。
+        Returns:
+            Any - ハンドラの戻り値。未登録時は None。
+        Example:
+            result = fws_toplevel_obj.emit_event("btn_ping_click", "payload", scope="source")
+            # -> ハンドラの戻り値（未登録時は None）
+        """
+        handler: Callable[..., Any] | None = self._event_handlers.get((event_name, scope))
+        if handler is None:
+            return None
+        return handler(*args, **kwargs)
+    #endregion
+#endregion
+
+
+#region Public Functions
+def on_event[F: Callable[..., Any]](event_name: str, scope: str = "") -> Callable[[F], F]:
+    """
+    Summary:
+        メソッドへ受信イベント名・スコープのメタデータを付与するデコレータを返却します。
+    Description:
+        関数をラップせずに属性へ (イベント名, スコープ) タプルを追記し、元の関数オブジェクトをそのまま返します。
+        同一コンポーネントを複数配置する場合などは scope を指定してイベント受信先を振り分けられます。
+        複数イベントを受信する場合は同一メソッドへ複数の @on_event を重ね付けできます。
+    Args:
+        event_name: str - 紐付けるイベント識別名（空文字不可）。
+        scope: str - 同一イベントを役割別に振り分けるスコープ名。既定値は空文字。
+    Returns:
+        Callable[[F], F] - 対象関数へイベントキー属性を付与して返すデコレータ。
+    Raises:
+        ValueError - event_name が空文字の場合。
+    Example:
+        @on_event("ent_search_change")
+        def ent_search_change(self, keyword: str) -> None:
+            ...
+
+        @on_event("btn_ping_click", scope="source")
+        def btn_source_ping_click(self) -> None:
+            ...
+        # -> 元の関数オブジェクトに (イベント名, スコープ) メタデータが付与される
+    """
+    if not event_name:
+        raise ValueError("イベント名を指定してください。")
+
+    def decorator(func: F) -> F:
+        # 関数をラップせずメタデータ属性のみを追記し、例外時のスタックトレースを汚さない
+        existing_keys: tuple[tuple[str, str], ...] = getattr(func, _EVENT_KEYS_ATTR, ())
+        setattr(func, _EVENT_KEYS_ATTR, (*existing_keys, (event_name, scope)))
+        return func
+
+    return decorator
+
+
+def has_event_handler(widget: tk.Misc, event_name: str, scope: str = "") -> bool:
+    """
+    Summary:
+        指定ウィジェットが属する最上位ウィンドウに該当イベントハンドラが登録済みか判定します。
+    Description:
+        widget.winfo_toplevel() が FwsTk または FwsToplevel の場合のみ、
+        そのウィンドウの has_event_handler() を呼び出して判定結果を返却します。
+        素の tk.Tk 等、ディスパッチ非対応ウィンドウ配下では False を返します。
+    Args:
+        widget: tk.Misc - 判定起点ウィジェット。
+        event_name: str - 確認対象のイベント名。
+        scope: str - 同一イベントを役割別に振り分けるスコープ名。既定値は空文字。
+    Returns:
+        bool - ハンドラが登録済みの場合は True、未登録または非対応ウィンドウ時は False。
+    Example:
+        exists = has_event_handler(self, "txt_hyperlink_click", scope="main")
+        # -> False
+    """
+    top_window: tk.Misc = widget.winfo_toplevel()
+    if isinstance(top_window, (FwsTk, FwsToplevel)):
+        return top_window.has_event_handler(event_name, scope=scope)
+    return False
+
+
+def emit_event(
+    widget: tk.Misc,
+    event_name: str,
+    *args: Any,
+    scope: str = "",
+    **kwargs: Any,
+) -> Any:
+    """
+    Summary:
+        指定ウィジェットが属する最上位ウィンドウへイベントを送出します。
+    Description:
+        widget.winfo_toplevel() が FwsTk または FwsToplevel の場合のみ、
+        そのウィンドウの emit_event() を呼び出して戻り値を返却します。
+        素の tk.Tk 等、ディスパッチ非対応ウィンドウ配下では None を返します。
+    Args:
+        widget: tk.Misc - イベント送出元ウィジェット。
+        event_name: str - 発火するイベント名。
+        *args: Any - ハンドラへ渡す位置引数。
+        scope: str - 同一イベントを役割別に振り分けるスコープ名。既定値は空文字。
+        **kwargs: Any - ハンドラへ渡すキーワード引数。
+    Returns:
+        Any - ハンドラの戻り値。対象外ウィンドウまたは未登録時は None。
+    Example:
+        result = emit_event(self, "ent_search_change", "手順")
+        scoped_result = emit_event(self, "btn_ping_click", "payload", scope="source")
+        # -> ハンドラの戻り値（未登録・非対応ウィンドウ時は None）
+    """
+    top_window: tk.Misc = widget.winfo_toplevel()
+    if isinstance(top_window, (FwsTk, FwsToplevel)):
+        return top_window.emit_event(event_name, *args, scope=scope, **kwargs)
+    return None
+#endregion
+
+
+#region Private Functions
+def _collect_event_handlers(handler: Any) -> dict[tuple[str, str], Callable[..., Any]]:
+    """
+    Summary:
+        ハンドラオブジェクトから @on_event 付きメソッドを収集して辞書化します。
+    Description:
+        クラス定義側から属性を参照してメタデータを検査し、対象メソッドのみを
+        インスタンスにバインドした状態で (イベント名, スコープ) 辞書へ登録します。
+    Args:
+        handler: Any - 走査対象のハンドラオブジェクト。
+    Returns:
+        dict[tuple[str, str], Callable[..., Any]] - (イベント名, スコープ) とバウンドハンドラ関数の対応辞書。
+    Raises:
+        ValueError - 同一の (イベント名, スコープ) に対して複数のハンドラが重複登録されている場合。
+    """
+    handlers: dict[tuple[str, str], Callable[..., Any]] = {}
+    handler_type: type[Any] = type(handler)
+    for attr_name in dir(handler_type):
+        # インスタンス経由ではなくクラス定義側から参照し、@property の誤評価を防ぐ
+        raw_attr: Any = getattr(handler_type, attr_name, None)
+        event_keys: tuple[tuple[str, str], ...] = getattr(raw_attr, _EVENT_KEYS_ATTR, ())
+        if not event_keys:
+            continue
+        bound_method: Callable[..., Any] = getattr(handler, attr_name)
+        for event_name, scope in event_keys:
+            event_key: tuple[str, str] = (event_name, scope)
+            if event_key in handlers:
+                event_label: str = f"{event_name} (scope={scope})" if scope else event_name
+                raise ValueError(f"イベントハンドラが重複登録されています: {event_label}")
+            handlers[event_key] = bound_method
+    return handlers
+#endregion
+<<<FWS_FILE_END path="gui/widgets/fws_gui_wgt_window.py" >>>
+<<<FWS_FILE_BEGIN path="gui/widgets/fws_gui_wgt_window_control_bar.py" sha256="40dcea4b5f98cc3bcd6f9cb95e270d78474006ea42802f5605fa077e7709abab" eof_nl="1" >>>
+"""
+Summary:
+    ウィンドウの最前面固定・透過度・ダークモード・文字サイズを制御する2段コントロールバーウィジェット。
+Description:
+    上段に見た目1pxの細い水平線バー（当たり判定5px・ホバー時の視覚変化なし）、
+    下段に最前面固定チェックボタン・透過度スライダー（パーセント表示付き）・
+    ダークモード切替チェックボタン・文字サイズスピンボックスを配置します。
+    上端の1px水平線バーへホバー中のみ一時的に不透明（1.0）へ復帰し、
+    下の操作行はホバー検知対象外として設定透過度を維持します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+
+#region imports
+from functools import partial
+import math
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.utils import fws_gui_util_window
+#endregion
+
+#region constants
+DEFAULT_MIN_ALPHA: float = 0.2
+"""float - 透過度スライダーのデフォルト最小値"""
+
+DEFAULT_MAX_ALPHA: float = 1.0
+"""float - 透過度の最大値（完全不透明）"""
+
+DEFAULT_INITIAL_ALPHA: float = 1.0
+"""float - 透過度のデフォルト初期値"""
+
+DEFAULT_SCALE_LENGTH: int = 120
+"""int - 透過度スライダーのデフォルト幅（px）"""
+
+DEFAULT_MIN_FONT_SIZE: int = 6
+"""int - 文字サイズスピンボックスのデフォルト最小値（pt）"""
+
+DEFAULT_MAX_FONT_SIZE: int = 32
+"""int - 文字サイズスピンボックスのデフォルト最大値（pt）"""
+
+DEFAULT_FONT_SPINBOX_WIDTH: int = 4
+"""int - 文字サイズスピンボックスの表示幅（文字数）"""
+
+HOVER_BAR_HEIGHT: int = 5
+"""int - 上端ホバー専用バーの当たり判定高さ（px、視覚上は中央1px線）"""
+
+HOVER_LINE_Y: int = 2
+"""int - ホバー専用バー中央の1px水平線Y座標（px）"""
+#endregion
+
+#region classes
+class FwsWindowControlBar(ttk.Frame):
+    """
+    Summary:
+        上端ホバー専用バーと操作行の2段で構成されるウィンドウ制御バークラス。
+    Description:
+        ttk.Frame を継承し、配置先トップレベルウィンドウの topmost 属性・
+        alpha 属性、アプリケーション全体のカラーモード（ライト／ダーク）および
+        フォントサイズを自律的に制御します。
+        上端の1px水平線バー（当たり判定5px・ホバー時の視覚変化なし）へのホバー中のみ透過度を一時的に
+        1.0 へ復帰し、下段の操作行はホバー検知対象外として設定透過度をそのまま反映します。
+    Example:
+        fws_window_control_bar_obj = FwsWindowControlBar(root)
+        fws_window_control_bar_obj.pack(side=tk.TOP, fill=tk.X)
+        # -> <FwsWindowControlBar object>
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: tk.Misc,
+        min_alpha: float = DEFAULT_MIN_ALPHA,
+        initial_alpha: float = DEFAULT_INITIAL_ALPHA,
+        initial_topmost: bool = False,
+        scale_length: int = DEFAULT_SCALE_LENGTH,
+        min_font_size: int = DEFAULT_MIN_FONT_SIZE,
+        max_font_size: int = DEFAULT_MAX_FONT_SIZE,
+        initial_font_size: int | None = None,
+        font_family: str | None = None,
+        style: str = "Border.TFrame",
+        padding: Any = (6, 2),
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            ウィンドウ制御バーを生成し、初期状態とイベントを登録します。
+        Description:
+            既定スタイル・余白として Border.TFrame / (6, 2) を適用し、
+            ウィジェット生成・イベント登録・テーマ適用・初期のウィンドウ属性反映を順に実行します。
+            initial_font_size または font_family が指定された場合のみ、初期構築時にグローバルフォントへ反映します。
+        Args:
+            parent: tk.Misc - 配置先の親ウィジェット。
+            min_alpha: float - 設定可能な最小透過度。既定値は DEFAULT_MIN_ALPHA。
+            initial_alpha: float - 初期透過度。既定値は DEFAULT_INITIAL_ALPHA。
+            initial_topmost: bool - 初期の最前面固定状態。既定値は False。
+            scale_length: int - 透過度スライダーの長さ（px）。既定値は DEFAULT_SCALE_LENGTH。
+            min_font_size: int - 設定可能な最小文字サイズ（pt）。既定値は DEFAULT_MIN_FONT_SIZE。
+            max_font_size: int - 設定可能な最大文字サイズ（pt）。既定値は DEFAULT_MAX_FONT_SIZE。
+            initial_font_size: int | None - 初期文字サイズ（pt）。None の場合は現在フォントサイズを表示のみ同期。
+            font_family: str | None - 文字サイズ適用時に揃えるフォントファミリ名。既定値は None。
+            style: str - フレームスタイル名。既定値は "Border.TFrame"。
+            padding: Any - フレーム内側余白。既定値は (6, 2)。
+            **kwargs: Any - ttk.Frame へ透過的に渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_window_control_bar_obj = FwsWindowControlBar(root, initial_alpha=0.8, initial_topmost=True)
+            # -> <FwsWindowControlBar object>
+        """
+        super().__init__(parent, style=style, padding=padding, **kwargs)
+
+        self._min_alpha: float = min_alpha
+        """float - 設定可能な最小透過度"""
+        self._alpha: float = max(min_alpha, min(DEFAULT_MAX_ALPHA, initial_alpha))
+        """float - 現在設定されている透過度（ホバー一時復帰前の保持値）"""
+        self._min_font_size: int = min_font_size
+        """int - 設定可能な最小文字サイズ（pt）"""
+        self._max_font_size: int = max_font_size
+        """int - 設定可能な最大文字サイズ（pt）"""
+        self._font_family: str | None = font_family
+        """str | None - 文字サイズ適用時に指定するフォントファミリ名"""
+        raw_font_size: int = (
+            fws_gui_util_style.get_font_size(self)
+            if initial_font_size is None
+            else initial_font_size
+        )
+        self._font_size: int = max(min_font_size, min(max_font_size, raw_font_size))
+        """int - 現在設定されている文字サイズ（pt）"""
+        self._is_hovered: bool = False
+        """bool - マウスポインタが上端ホバー専用バー上にあるかどうか"""
+        self._var_topmost: tk.BooleanVar = tk.BooleanVar(master=self, value=initial_topmost)
+        """tk.BooleanVar - 最前面固定チェックボタンのバインド変数"""
+        self._var_dark_mode: tk.BooleanVar = tk.BooleanVar(
+            master=self,
+            value=fws_gui_util_style.is_dark_mode(),
+        )
+        """tk.BooleanVar - ダークモードチェックボタンのバインド変数"""
+        self._var_font_size: tk.StringVar = tk.StringVar(
+            master=self,
+            value=str(self._font_size),
+        )
+        """tk.StringVar - 文字サイズスピンボックスのバインド変数"""
+        self.cvs_hover_bar: tk.Canvas
+        """tk.Canvas - 上端ホバー専用バーキャンバス（1px水平線描画・5px当たり判定）"""
+        self._hover_line_id: int
+        """int - ホバー専用バー中央1px水平線のキャンバスアイテムID"""
+        self._frm_controls: ttk.Frame
+        """ttk.Frame - 下段の操作コントロール配置フレーム"""
+        self.chk_topmost: ttk.Checkbutton
+        """ttk.Checkbutton - 最前面固定チェックボタン"""
+        self._lbl_alpha_title: ttk.Label
+        """ttk.Label - 透過度タイトルラベル"""
+        self.scl_alpha: ttk.Scale
+        """ttk.Scale - 透過度調整スライダー"""
+        self._lbl_alpha_value: ttk.Label
+        """ttk.Label - 透過度パーセント表示ラベル"""
+        self.chk_dark_mode: ttk.Checkbutton
+        """ttk.Checkbutton - ダークモード切替チェックボタン"""
+        self._lbl_font_size_title: ttk.Label
+        """ttk.Label - 文字サイズタイトルラベル"""
+        self.spn_font_size: ttk.Spinbox
+        """ttk.Spinbox - 文字サイズ調整スピンボックス"""
+
+        self._create_widgets(scale_length)
+        self._bind_events()
+        # apply_widget_theme 内の refresh_theme() が旧グローバルフォントサイズで _font_size を上書きしないよう先に適用する
+        if initial_font_size is not None or font_family:
+            self._apply_font_size()
+        fws_gui_util_style.apply_widget_theme(self)
+        self._apply_topmost()
+        self._apply_effective_alpha()
+
+    def _create_widgets(self, scale_length: int) -> None:
+        """
+        Summary:
+            上端ホバー専用バーと下段操作行の2段レイアウトのウィジェットを生成・配置します。
+        Description:
+            1行目に見た目1px水平線（当たり判定5px・ホバー時視覚変化なし）の tk.Canvas、
+            2行目に最前面固定チェックボタン・透過度ラベル・スライダー・パーセント表示ラベル・
+            ダークモード切替チェックボタン・文字サイズタイトルラベル・文字サイズスピンボックスを配置します。
+        Args:
+            scale_length: int - 透過度スライダーの長さ（px）。
+        Returns:
+            None - 戻り値なし。
+        """
+        # 見た目はフレーム枠線と同等の1px線に抑えつつ、手ブレで離脱しないよう高さ5pxの当たり判定を確保する
+        self.cvs_hover_bar = tk.Canvas(
+            self,
+            height=HOVER_BAR_HEIGHT,
+            highlightthickness=0,
+            bd=0,
+        )
+        self.cvs_hover_bar.pack(side=tk.TOP, fill=tk.X, pady=(0, 2))
+        self._hover_line_id = self.cvs_hover_bar.create_line(
+            0,
+            HOVER_LINE_Y,
+            1,
+            HOVER_LINE_Y,
+        )
+
+        self._frm_controls = ttk.Frame(self)
+        self._frm_controls.pack(side=tk.TOP, fill=tk.X)
+
+        self.chk_topmost = ttk.Checkbutton(
+            self._frm_controls,
+            text="最前面固定",
+            variable=self._var_topmost,
+        )
+        self.chk_topmost.pack(side=tk.LEFT, padx=(0, 12))
+
+        self._lbl_alpha_title = ttk.Label(self._frm_controls, text="透過度:")
+        self._lbl_alpha_title.pack(side=tk.LEFT, padx=(0, 4))
+
+        self.scl_alpha = ttk.Scale(
+            self._frm_controls,
+            from_=self._min_alpha,
+            to=DEFAULT_MAX_ALPHA,
+            value=self._alpha,
+            orient=tk.HORIZONTAL,
+            length=scale_length,
+        )
+        self.scl_alpha.pack(side=tk.LEFT, padx=(0, 4))
+
+        self._lbl_alpha_value = ttk.Label(
+            self._frm_controls,
+            text=f"{round(self._alpha * 100)}%",
+            width=5,
+            anchor=tk.E,
+        )
+        self._lbl_alpha_value.pack(side=tk.LEFT)
+
+        self.chk_dark_mode = ttk.Checkbutton(
+            self._frm_controls,
+            text="ダークモード",
+            variable=self._var_dark_mode,
+        )
+        self.chk_dark_mode.pack(side=tk.LEFT, padx=(12, 0))
+
+        self._lbl_font_size_title = ttk.Label(self._frm_controls, text="文字サイズ:")
+        self._lbl_font_size_title.pack(side=tk.LEFT, padx=(12, 4))
+
+        self.spn_font_size = ttk.Spinbox(
+            self._frm_controls,
+            from_=self._min_font_size,
+            to=self._max_font_size,
+            increment=1,
+            width=DEFAULT_FONT_SPINBOX_WIDTH,
+            textvariable=self._var_font_size,
+        )
+        self.spn_font_size.pack(side=tk.LEFT)
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            全コントロールのコマンドおよび上端ホバー専用バーのイベントを登録します。
+        Description:
+            最前面固定チェックボタン・透過度スライダー・ダークモード切替チェックボタン・
+            文字サイズスピンボックスの command および確定イベント、
+            ならびに上端ホバー専用バーの <Configure> / <Enter> / <Leave> イベントを一括登録します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        # 全ウィジェット生成後にコマンドおよびイベントを一括登録し、初期化中の意図しない発火を防ぐ
+        self.chk_topmost.configure(command=self._apply_topmost)
+        self.scl_alpha.configure(command=self._on_alpha_change)
+        self.chk_dark_mode.configure(command=self._apply_dark_mode)
+        self.spn_font_size.configure(command=self._on_font_size_commit)
+        self.spn_font_size.bind("<Return>", self._on_font_size_commit)
+        self.spn_font_size.bind("<FocusOut>", self._on_font_size_commit)
+        self.cvs_hover_bar.bind("<Configure>", self._on_hover_bar_configure)
+        self.cvs_hover_bar.bind("<Enter>", partial(self._on_hover_change, True))
+        self.cvs_hover_bar.bind("<Leave>", partial(self._on_hover_change, False))
+    #endregion
+
+    #region Public Methods
+    #region Getter / Setter
+    def get_topmost(self) -> bool:
+        """
+        Summary:
+            現在の最前面固定状態を取得します。
+        Description:
+            チェックボタンのバインド変数から最前面固定の真偽値を返却します。
+        Args:
+            なし
+        Returns:
+            bool - 最前面固定が有効な場合は True、無効な場合は False。
+        Example:
+            is_topmost = fws_window_control_bar_obj.get_topmost()
+            print(is_topmost)
+            # -> False
+        """
+        return bool(self._var_topmost.get())
+
+    def set_topmost(self, is_topmost: bool) -> None:
+        """
+        Summary:
+            最前面固定状態を設定して対象ウィンドウへ反映します。
+        Description:
+            チェックボタンの選択状態を更新した上で、対象ウィンドウの topmost 属性を反映します。
+        Args:
+            is_topmost: bool - 最前面固定を有効にする場合は True、解除する場合は False。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_window_control_bar_obj.set_topmost(True)
+            # -> None（最前面固定を有効化し、ウィンドウ属性へ反映）
+        """
+        self._var_topmost.set(is_topmost)
+        self._apply_topmost()
+
+    def get_alpha(self) -> float:
+        """
+        Summary:
+            現在設定されている透過度を取得します。
+        Description:
+            ホバー中の一時不透明復帰中であっても、ユーザーが設定した透過度保持値を返却します。
+        Args:
+            なし
+        Returns:
+            float - 設定透過度（min_alpha 〜 1.0）。
+        Example:
+            alpha = fws_window_control_bar_obj.get_alpha()
+            print(alpha)
+            # -> 1.0
+        """
+        return self._alpha
+
+    def set_alpha(self, alpha: float) -> None:
+        """
+        Summary:
+            透過度を設定してスライダー表示とウィンドウ属性へ反映します。
+        Description:
+            指定値を [min_alpha, DEFAULT_MAX_ALPHA] 範囲へクランプし、
+            内部保持値・スライダー位置・パーセント表示・実効透過度を更新します。
+        Args:
+            alpha: float - 設定する透過度。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_window_control_bar_obj.set_alpha(0.5)
+            # -> None（透過度を 50% に設定し、表示とウィンドウ属性を更新）
+        """
+        self._alpha = max(self._min_alpha, min(DEFAULT_MAX_ALPHA, alpha))
+        self.scl_alpha.set(self._alpha)
+        self._lbl_alpha_value.configure(text=f"{round(self._alpha * 100)}%")
+        self._apply_effective_alpha()
+
+    def get_dark_mode(self) -> bool:
+        """
+        Summary:
+            現在のダークモード状態を取得します。
+        Description:
+            ダークモードチェックボタンのバインド変数から真偽値を返却します。
+        Args:
+            なし
+        Returns:
+            bool - ダークモードが有効な場合は True、ライトモードの場合は False。
+        Example:
+            is_dark = fws_window_control_bar_obj.get_dark_mode()
+            print(is_dark)
+            # -> False
+        """
+        return bool(self._var_dark_mode.get())
+
+    def set_dark_mode(self, is_dark: bool) -> None:
+        """
+        Summary:
+            ダークモード状態を設定してアプリケーション全体へ反映します。
+        Description:
+            チェックボタンの選択状態を更新した上で、ルートウィンドウに対してカラーモードを適用します。
+        Args:
+            is_dark: bool - ダークモードを有効にする場合は True、ライトモードへ戻す場合は False。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_window_control_bar_obj.set_dark_mode(True)
+            # -> None（ダークモードを有効化し、アプリ全体のテーマを更新）
+        """
+        self._var_dark_mode.set(is_dark)
+        self._apply_dark_mode()
+
+    def get_font_size(self) -> int:
+        """
+        Summary:
+            現在設定されている文字サイズ（pt）を取得します。
+        Description:
+            コントロールバーが保持している文字サイズの整数値を返却します。
+        Args:
+            なし
+        Returns:
+            int - 設定文字サイズ（min_font_size 〜 max_font_size）。
+        Example:
+            font_size = fws_window_control_bar_obj.get_font_size()
+            print(font_size)
+            # -> 9
+        """
+        return self._font_size
+
+    def set_font_size(self, font_size: int) -> None:
+        """
+        Summary:
+            文字サイズを設定してスピンボックス表示とアプリ全体へ反映します。
+        Description:
+            指定値を [min_font_size, max_font_size] 範囲へクランプし、
+            内部保持値・スピンボックス表示値・アプリケーション全体のフォント設定を更新します。
+        Args:
+            font_size: int - 設定する文字サイズ（pt）。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_window_control_bar_obj.set_font_size(12)
+            # -> None（文字サイズを 12pt に設定し、表示とアプリ全体のフォントを更新）
+        """
+        self._font_size = max(self._min_font_size, min(self._max_font_size, font_size))
+        self._var_font_size.set(str(self._font_size))
+        self._apply_font_size()
+
+    def get_state(self) -> dict[str, Any]:
+        """
+        Summary:
+            最前面固定・透過度・ダークモード・文字サイズの現在状態を一括取得します。
+        Description:
+            セッション保存等での一括参照用に topmost / alpha / dark_mode / font_size の辞書を返却します。
+        Args:
+            なし
+        Returns:
+            dict[str, Any] - {"topmost": bool, "alpha": float, "dark_mode": bool, "font_size": int} の辞書。
+        Example:
+            state = fws_window_control_bar_obj.get_state()
+            # -> {'topmost': False, 'alpha': 1.0, 'dark_mode': False, 'font_size': 9}
+        """
+        return {
+            "topmost": self.get_topmost(),
+            "alpha": self.get_alpha(),
+            "dark_mode": self.get_dark_mode(),
+            "font_size": self.get_font_size(),
+        }
+
+    def set_state(
+        self,
+        dark_mode: Any = None,
+        topmost: Any = None,
+        alpha: Any = None,
+        font_size: Any = None,
+    ) -> None:
+        """
+        Summary:
+            ダークモード・文字サイズ・最前面固定・透過度のうち有効な値のみ一括上書きします。
+        Description:
+            テーマ再配色との競合を避けるため dark_mode → font_size → topmost → alpha の順で適用します。
+            各引数は有効値（dark_mode / topmost は bool、font_size は bool 以外の int、
+            alpha は bool 以外の有限数値）の場合のみ反映し、None や不正値の場合は現在状態を維持します。
+        Args:
+            dark_mode: Any - ダークモード有効状態（bool 以外はスキップ、既定値は None）。
+            topmost: Any - 最前面固定有効状態（bool 以外はスキップ、既定値は None）。
+            alpha: Any - 透過度（有限数値以外はスキップ、既定値は None）。
+            font_size: Any - 文字サイズ（bool 以外の int 以外はスキップ、既定値は None）。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_window_control_bar_obj.set_state(dark_mode=True, topmost=True, alpha=0.8, font_size=11)
+            # -> None（ダークモード → 文字サイズ → 最前面固定 → 透過度の順で有効値のみ一括反映）
+        """
+        # テーマ再配色や alpha 不正値による早期 return と競合しないよう dark_mode → font_size → topmost → alpha の順で反映する
+        if isinstance(dark_mode, bool):
+            self.set_dark_mode(dark_mode)
+        if isinstance(font_size, int) and not isinstance(font_size, bool):
+            self.set_font_size(font_size)
+        if isinstance(topmost, bool):
+            self.set_topmost(topmost)
+        if not isinstance(alpha, bool):
+            try:
+                parsed_alpha: float = float(alpha)
+            except (ValueError, TypeError):
+                return
+            if math.isfinite(parsed_alpha):
+                self.set_alpha(parsed_alpha)
+    #endregion
+
+    def refresh_theme(self) -> None:
+        """
+        Summary:
+            現在のカラーモードに応じて上端ホバー専用バーの配色および各表示状態を更新します。
+        Description:
+            現在のダーク／ライトパレットを参照し、通常時・ホバー中を問わず一律で
+            背景に panel_bg、中央1px水平線に border を適用します（ホバー時の視覚変化なし）。
+            また、外部からのカラーモード・フォントサイズ変更にも追従できるよう、
+            ダークモードチェックボタンおよび文字サイズスピンボックスの表示値を現在値と同期します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_window_control_bar_obj.refresh_theme()
+            # -> None（現在テーマに応じた背景色・1px水平線色と表示状態を同期）
+        """
+        is_dark: bool = fws_gui_util_style.is_dark_mode()
+        palette: dict[str, str] = (
+            fws_gui_util_style.DARK_PALETTE
+            if is_dark
+            else fws_gui_util_style.LIGHT_PALETTE
+        )
+        self.cvs_hover_bar.configure(background=palette["panel_bg"])
+        self.cvs_hover_bar.itemconfigure(self._hover_line_id, fill=palette["border"])
+        self._var_dark_mode.set(is_dark)
+        current_size: int = max(
+            self._min_font_size,
+            min(self._max_font_size, fws_gui_util_style.get_font_size(self)),
+        )
+        self._font_size = current_size
+        self._var_font_size.set(str(current_size))
+    #endregion
+
+    #region Private Methods
+    def _apply_topmost(self) -> None:
+        """
+        Summary:
+            現在の最前面固定状態をトップレベルウィンドウへ適用します。
+        Description:
+            fws_gui_util_window.set_window_topmost を用いて topmost 属性を更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_util_window.set_window_topmost(self.winfo_toplevel(), self.get_topmost())
+
+    def _apply_effective_alpha(self) -> None:
+        """
+        Summary:
+            ホバー状態に応じた実効透過度をウィンドウへ適用します。
+        Description:
+            上端ホバー専用バーへのホバー中のみ DEFAULT_MAX_ALPHA（1.0）へ一時復帰し、
+            それ以外は設定透過度（self._alpha）を適用します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        # 上端ホバー専用バー上にある間のみ一時的に不透明へ復帰し、通常操作時は設定透過度をそのまま反映する
+        effective_alpha: float = DEFAULT_MAX_ALPHA if self._is_hovered else self._alpha
+        fws_gui_util_window.set_window_alpha(self.winfo_toplevel(), effective_alpha)
+
+    def _apply_dark_mode(self) -> None:
+        """
+        Summary:
+            現在のダークモード状態をアプリケーション全体へ適用します。
+        Description:
+            ルートウィンドウを対象に fws_gui_util_style.apply_color_mode を呼び出し、
+            アプリ全体の ttk.Style と全子孫ウィジェットへカラーモードを反映します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        # Toplevel 配置時も含めアプリ全体の ttk.Style と全子孫ウィジェットへ統一適用するため、ルートウィンドウ（"."）を対象に反映する
+        fws_gui_util_style.apply_color_mode(
+            self.nametowidget("."),
+            is_dark=self.get_dark_mode(),
+        )
+
+    def _apply_font_size(self) -> None:
+        """
+        Summary:
+            現在の文字サイズをアプリケーション全体へ適用します。
+        Description:
+            ルートウィンドウを対象に fws_gui_util_style.apply_font_size を呼び出し、
+            アプリ全体の名前付きフォントサイズと Treeview 行高を更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        # Toplevel 配置時も含めアプリ全体のフォント設定へ統一適用するため、ルートウィンドウ（"."）を対象に反映する
+        fws_gui_util_style.apply_font_size(
+            self.nametowidget("."),
+            self._font_size,
+            font_family=self._font_family,
+        )
+
+    def _on_font_size_commit(self, _event: Any = None) -> None:
+        """
+        Summary:
+            文字サイズスピンボックスの入力確定時の処理を行います。
+        Description:
+            ASCII 整数として解釈できた場合は set_font_size でクランプ・反映し、
+            不正入力の場合は直前の有効値へ表示をロールバックします。
+        Args:
+            _event: Any - Tkinter イベントオブジェクト（未使用）。
+        Returns:
+            None - 戻り値なし。
+        """
+        raw_text: str = self._var_font_size.get().strip()
+        # 全角数字等を誤って受理しないよう ASCII 文字列に限定して整数変換する
+        if not raw_text.isascii():
+            self._var_font_size.set(str(self._font_size))
+            return
+        try:
+            parsed_size: int = int(raw_text)
+        except ValueError:
+            self._var_font_size.set(str(self._font_size))
+            return
+        self.set_font_size(parsed_size)
+
+    def _on_alpha_change(self, value: str) -> None:
+        """
+        Summary:
+            透過度スライダー値変更時の処理を行います。
+        Description:
+            変更値を範囲内へクランプして保持値と表示ラベルを更新し、実効透過度を反映します。
+        Args:
+            value: str - ttk.Scale から通知される現在値文字列。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._alpha = max(self._min_alpha, min(DEFAULT_MAX_ALPHA, float(value)))
+        self._lbl_alpha_value.configure(text=f"{round(self._alpha * 100)}%")
+        self._apply_effective_alpha()
+
+    def _on_hover_bar_configure(self, event: Any) -> None:
+        """
+        Summary:
+            上端ホバー専用バーの幅変更に合わせて1px水平線を全幅へ追従させます。
+        Description:
+            キャンバスの <Configure> イベントで通知された幅を使用し、中央1px水平線の終端X座標を更新します。
+        Args:
+            event: Any - Tkinter Configure イベントオブジェクト。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.cvs_hover_bar.coords(
+            self._hover_line_id,
+            0,
+            HOVER_LINE_Y,
+            event.width,
+            HOVER_LINE_Y,
+        )
+
+    def _on_hover_change(self, is_hovered: bool, _event: Any = None) -> None:
+        """
+        Summary:
+            上端ホバー専用バーのホバー状態変化時の処理を行います。
+        Description:
+            ホバー状態を更新し、視覚変化は行わず実効透過度のみ反映します。
+        Args:
+            is_hovered: bool - ポインタ進入時は True、退出時は False。
+            _event: Any - Tkinter イベントオブジェクト（未使用）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._is_hovered = is_hovered
+        self._apply_effective_alpha()
+    #endregion
+#endregion
+<<<FWS_FILE_END path="gui/widgets/fws_gui_wgt_window_control_bar.py" >>>
+<<<FWS_FILE_BEGIN path="gui/widgets/fws_gui_wgt_workflow_canvas.py" sha256="f13a633a670b22b4bfcb2ef666202b86cb1d577be9e5f3d8d45e31ed865af9ab" eof_nl="1" >>>
+"""
+Summary:
+    ノードと直角折れ線矢印でワークフロー図を描画・編集する汎用キャンバスUIコンポーネントモジュール。
+Description:
+    ノード矩形・4辺ポートハンドル・直角折れ線エッジ・矢印ラベルの描画、
+    ノードおよび矢印線分・ラベルのドラッグ移動（直角折れ線変形・矢印上追従）、
+    ポートまたは右クリックメニュー経由の接続作成・接続辺指定・
+    ラベル編集・経路・ラベル位置リセット・削除・自動整列、およびスクロール連動を提供します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+#region imports
+from enum import StrEnum
+from functools import partial
+import math
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+from fws_lib.gui.utils import fws_gui_util_dialog
+from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.utils import fws_gui_util_widget
+from fws_lib.gui.widgets import fws_gui_wgt_window
+#endregion
+
+
+#region classes
+class FwsWorkflowPortEnum(StrEnum):
+    """
+    Summary:
+        ワークフロー矢印のノード接続辺種別を表す列挙型。
+    Description:
+        矢印の始点・終点ポートを自動解決（AUTO）またはノードの4辺（TOP / BOTTOM / LEFT / RIGHT）で指定します。
+        既存レイアウト JSON との後方互換性を維持するため、メンバ値は小文字文字列としています。
+    Example:
+        port = FwsWorkflowPortEnum.BOTTOM
+        print(port.value)
+        # -> bottom
+    """
+
+    AUTO = "auto"
+    TOP = "top"
+    BOTTOM = "bottom"
+    LEFT = "left"
+    RIGHT = "right"
+
+
+class FwsWorkflowCanvas(ttk.Frame):
+    """
+    Summary:
+        汎用ワークフロー図編集キャンバス UI コンポーネントクラス。
+    Description:
+        ノード矩形・4辺ポートハンドル・直角折れ線矢印（差し戻し迂回・接続辺指定対応）・矢印ラベルを描画し、
+        ノード選択通知（cvs_workflow_node_select）、ノードおよび矢印線分・ラベルのドラッグ移動
+        （直角折れ線変形・矢印上追従）、ポートおよびダブルクリック接続作成、
+        矢印右クリックでの始点・終点接続辺指定（自動／上／下／左／右）・
+        ラベル編集・経路・ラベル位置リセット・削除、および縦一列自動整列を自律的に提供します。
+    Example:
+        fws_workflow_canvas_obj = FwsWorkflowCanvas(root)
+        # -> <FwsWorkflowCanvas instance>
+    """
+
+    EVENT_CVS_WORKFLOW_NODE_SELECT: str = "cvs_workflow_node_select"
+    """str - ノード選択・選択解除時に発火するカスタムイベント識別名"""
+    _EDGE_HIT_DISTANCE: float = 8.0
+    """float - 矢印線分のクリック当たり判定しきい値（ピクセル）"""
+    _MIN_NODE_COORD: int = 8
+    """int - ノードドラッグ時および迂回座標の最小 X/Y 座標クランプ値（ピクセル）"""
+    _LOOPBACK_BASE_OFFSET: int = 32
+    """int - 差し戻し・同方向迂回矢印の基準オフセット（ピクセル）"""
+    _LOOPBACK_STEP_OFFSET: int = 24
+    """int - 差し戻し・同方向迂回矢印同士の重なり回避用ステップ間隔（ピクセル）"""
+    _LABEL_PAD_X: int = 4
+    """int - 矢印ラベル背景矩形の左右余白（ピクセル）"""
+    _LABEL_PAD_Y: int = 2
+    """int - 矢印ラベル背景矩形の上下余白（ピクセル）"""
+    _MENU_LABEL_RESET_ROUTE: str = "経路・ラベル位置をリセット"
+    """str - 矢印右クリックメニューの経路・ラベル位置リセット項目ラベル"""
+    _PORT_LABELS: tuple[tuple[FwsWorkflowPortEnum, str], ...] = (
+        (FwsWorkflowPortEnum.AUTO, "自動"),
+        (FwsWorkflowPortEnum.TOP, "上"),
+        (FwsWorkflowPortEnum.BOTTOM, "下"),
+        (FwsWorkflowPortEnum.LEFT, "左"),
+        (FwsWorkflowPortEnum.RIGHT, "右"),
+    )
+    """tuple[tuple[FwsWorkflowPortEnum, str], ...] - 接続辺メニュー表示用の列挙値とラベル対応"""
+    _DIRECTION_PORTS: tuple[FwsWorkflowPortEnum, ...] = (
+        FwsWorkflowPortEnum.TOP,
+        FwsWorkflowPortEnum.BOTTOM,
+        FwsWorkflowPortEnum.LEFT,
+        FwsWorkflowPortEnum.RIGHT,
+    )
+    """tuple[FwsWorkflowPortEnum, ...] - ノード4辺に表示する物理ポート種別"""
+    _PORT_RADIUS: float = 5.0
+    """float - 4辺ポートハンドルの描画半径（ピクセル）"""
+    _PORT_HIT_RADIUS: float = 9.0
+    """float - 4辺ポートハンドルの当たり判定半径（ピクセル）"""
+    _PORT_STUB_OFFSET: float = 24.0
+    """float - 指定ポートから外向きに引き出す最小スタブ長（ピクセル）"""
+    _NODE_AVOID_MARGIN: float = 16.0
+    """float - 直交ルーティングでノードを回避する際の外側余白（ピクセル）"""
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: tk.Misc,
+        node_width: int = 160,
+        node_height: int = 56,
+        grid_gap_y: int = 48,
+        margin_x: int = 40,
+        margin_y: int = 30,
+        canvas_font: tuple[str, int] = ("Meiryo UI", 9),
+        event_scope: str = "",
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            ワークフローキャンバスの寸法設定・ウィジェット属性・内部状態属性を初期化します。
+        Description:
+            フレームの伸縮設定を構成し、ノードサイズ・自動整列余白・フォントおよび
+            グラフデータ・ドラッグ・接続モード・当たり判定キャッシュ属性をすべて初期化し、
+            レイアウト構築・イベント接続・テーマ適用まで完結させます。
+        Args:
+            parent: tk.Misc - 親ウィジェット。
+            node_width: int - ノード矩形の幅（ピクセル）。
+            node_height: int - ノード矩形の高さ（ピクセル）。
+            grid_gap_y: int - 縦一列自動整列時のノード間縦ギャップ（ピクセル）。
+            margin_x: int - 自動整列およびスクロール領域の左右余白（ピクセル）。
+            margin_y: int - 自動整列およびスクロール領域の上下余白（ピクセル）。
+            canvas_font: tuple[str, int] - キャンバス描画フォント。
+            event_scope: str - 同一ウィンドウ上で複数配置する際のイベント識別スコープ名。既定値は空文字。
+            **kwargs: Any - ttk.Frame へ渡す追加オプション。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_workflow_canvas_obj = FwsWorkflowCanvas(
+                root,
+                node_width=160,
+                node_height=56,
+            )
+        """
+        super().__init__(parent, **kwargs)
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+
+        self._node_width: int = node_width
+        """int - ノード矩形の幅（ピクセル）"""
+        self._node_height: int = node_height
+        """int - ノード矩形の高さ（ピクセル）"""
+        self._grid_gap_y: int = grid_gap_y
+        """int - 縦一列自動整列時のノード間縦ギャップ（ピクセル）"""
+        self._margin_x: int = margin_x
+        """int - 自動整列およびスクロール領域の左右余白（ピクセル）"""
+        self._margin_y: int = margin_y
+        """int - 自動整列およびスクロール領域の上下余白（ピクセル）"""
+        self._canvas_font: tuple[str, int] = canvas_font
+        """tuple[str, int] - キャンバス描画フォント"""
+        self._event_scope: str = event_scope
+        """str - イベント送出時に付与する識別スコープ名"""
+
+        self.cvs_workflow: tk.Canvas
+        """tk.Canvas - ワークフロー図描画キャンバス"""
+        self.scr_workflow_y: ttk.Scrollbar | None
+        """ttk.Scrollbar | None - ワークフロー図用縦スクロールバー"""
+        self.scr_workflow_x: ttk.Scrollbar | None
+        """ttk.Scrollbar | None - ワークフロー図用横スクロールバー"""
+        self.mnu_node: tk.Menu
+        """tk.Menu - ノード右クリック用コンテキストメニュー"""
+        self.mnu_edge: tk.Menu
+        """tk.Menu - 矢印・ラベル右クリック用コンテキストメニュー"""
+        self.mnu_edge_from_port: tk.Menu
+        """tk.Menu - 矢印始点の接続辺選択サブメニュー"""
+        self.mnu_edge_to_port: tk.Menu
+        """tk.Menu - 矢印終点の接続辺選択サブメニュー"""
+        self.mnu_background: tk.Menu
+        """tk.Menu - 余白右クリック用コンテキストメニュー"""
+        self._var_edge_from_port: tk.StringVar = tk.StringVar(
+            self,
+            value=FwsWorkflowPortEnum.AUTO.value,
+        )
+        """tk.StringVar - 右クリック対象矢印の始点接続辺ラジオ選択変数"""
+        self._var_edge_to_port: tk.StringVar = tk.StringVar(
+            self,
+            value=FwsWorkflowPortEnum.AUTO.value,
+        )
+        """tk.StringVar - 右クリック対象矢印の終点接続辺ラジオ選択変数"""
+
+        self._nodes: dict[str, dict[str, Any]] = {}
+        """dict[str, dict[str, Any]] - ノードIDをキーとするノード情報辞書（label, x, y）"""
+        self._node_order: list[str] = []
+        """list[str] - ノード描画および自動整列用のノードID順序リスト"""
+        self._edges: list[dict[str, Any]] = []
+        """list[dict[str, Any]] - 矢印エッジ情報リスト（from, to, label, from_port, to_port, waypoints, label_t）"""
+        self._selected_node_id: str | None = None
+        """str | None - 現在選択中のノードID"""
+        self._connecting_from_id: str | None = None
+        """str | None - 接続作成モード中の起点ノードID"""
+        self._connecting_from_port: FwsWorkflowPortEnum = FwsWorkflowPortEnum.AUTO
+        """FwsWorkflowPortEnum - 接続作成モード中の起点ポート辺種別"""
+        self._is_port_drag_connecting: bool = False
+        """bool - ポートハンドルからのドラッグ接続中フラグ"""
+        self._hovered_node_id: str | None = None
+        """str | None - 通常時にポインタが重なっているノードID（ポート余白含む）"""
+        self._hovered_port: tuple[str, FwsWorkflowPortEnum] | None = None
+        """tuple[str, FwsWorkflowPortEnum] | None - ポインタが重なっている (ノードID, ポート辺種別)"""
+        self._dragging_node_id: str | None = None
+        """str | None - 左ドラッグ移動中のノードID"""
+        self._drag_offset_x: float = 0.0
+        """float - ドラッグ開始時のノード左上X座標とクリック位置の差分"""
+        self._drag_offset_y: float = 0.0
+        """float - ドラッグ開始時のノード左上Y座標とクリック位置の差分"""
+        self._dragging_edge_index: int | None = None
+        """int | None - 左ドラッグ移動中の矢印（線分またはラベル）のエッジインデックス"""
+        self._dragging_edge_is_label: bool = False
+        """bool - 矢印ドラッグ操作がラベル起点かどうか"""
+        self._dragging_edge_seg_index: int = -1
+        """int - ドラッグ対象（展開後は移動対象）の折れ線セグメントインデックス"""
+        self._dragging_edge_is_horiz: bool = False
+        """bool - ドラッグ中の移動対象セグメントが水平線分かどうか"""
+        self._dragging_edge_start_x: float = 0.0
+        """float - 矢印ドラッグ開始時のキャンバスX座標"""
+        self._dragging_edge_start_y: float = 0.0
+        """float - 矢印ドラッグ開始時のキャンバスY座標"""
+        self._dragging_edge_work_polyline: list[tuple[float, float]] | None = None
+        """list[tuple[float, float]] | None - 矢印ドラッグ中に展開・更新する作業用折れ線頂点リスト"""
+        self._context_target_node_id: str | None = None
+        """str | None - 右クリックメニュー対象ノードID"""
+        self._context_target_edge_index: int | None = None
+        """int | None - 右クリックメニュー対象エッジインデックス"""
+        self._edge_polylines: list[list[tuple[float, float]]] = []
+        """list[list[tuple[float, float]]] - 各エッジの描画済み直角折れ線頂点リスト"""
+        self._edge_label_bboxes: list[tuple[int, tuple[float, float, float, float]]] = []
+        """list[tuple[int, tuple[float, float, float, float]]] - 描画済み矢印ラベルの (エッジ番号, 矩形座標) リスト"""
+
+        self._init_layout()
+        self._bind_events()
+        fws_gui_util_style.apply_widget_theme(self)
+
+    def _init_layout(self) -> None:
+        """
+        Summary:
+            キャンバス・縦横スクロールバー・3種コンテキストメニューを構築します。
+        Description:
+            キャンバスとスクロールバーをグリッド配置し、ノード・矢印・余白の右クリックメニューを生成します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.cvs_workflow = tk.Canvas(self, highlightthickness=0, bd=0)
+        self.cvs_workflow.grid(row=0, column=0, sticky=tk.NSEW)
+
+        self.scr_workflow_y, self.scr_workflow_x = fws_gui_util_widget.attach_scrollbars(
+            self,
+            self.cvs_workflow,
+            enable_vertical=True,
+            enable_horizontal=True,
+        )
+
+        self.mnu_node = tk.Menu(self, tearoff=0)
+        self.mnu_node.add_command(label="ここから接続", command=self._start_connect_from_context)
+
+        self.mnu_edge = tk.Menu(self, tearoff=0)
+        self.mnu_edge.add_command(label="ラベルを編集", command=self._edit_context_edge_label)
+        self.mnu_edge.add_command(
+            label=self._MENU_LABEL_RESET_ROUTE,
+            command=self._reset_context_edge_route,
+        )
+        self.mnu_edge.add_command(label="矢印を削除", command=self._delete_context_edge)
+        self.mnu_edge.add_separator()
+
+        self.mnu_edge_from_port = tk.Menu(self.mnu_edge, tearoff=0)
+        self.mnu_edge_to_port = tk.Menu(self.mnu_edge, tearoff=0)
+        for port, label in self._PORT_LABELS:
+            self.mnu_edge_from_port.add_radiobutton(
+                label=label,
+                variable=self._var_edge_from_port,
+                value=port.value,
+                command=partial(self._set_context_edge_port, is_from=True, port=port),
+            )
+            self.mnu_edge_to_port.add_radiobutton(
+                label=label,
+                variable=self._var_edge_to_port,
+                value=port.value,
+                command=partial(self._set_context_edge_port, is_from=False, port=port),
+            )
+        self.mnu_edge.add_cascade(label="始点の辺", menu=self.mnu_edge_from_port)
+        self.mnu_edge.add_cascade(label="終点の辺", menu=self.mnu_edge_to_port)
+
+        self.mnu_background = tk.Menu(self, tearoff=0)
+        self.mnu_background.add_command(label="自動整列に戻す", command=self.auto_arrange_vertical)
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            キャンバスへのマウス・キーボードイベントバインドを行います。
+        Description:
+            選択・ドラッグ移動・矢印ダブルクリック編集・右クリックメニュー・
+            Escape キャンセル・縦横ホイールスクロールを接続します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.cvs_workflow.bind("<Button-1>", self._on_left_press)
+        self.cvs_workflow.bind("<B1-Motion>", self._on_left_drag)
+        self.cvs_workflow.bind("<ButtonRelease-1>", self._on_left_release)
+        self.cvs_workflow.bind("<Motion>", self._on_mouse_motion)
+        self.cvs_workflow.bind("<Leave>", self._on_canvas_leave)
+        self.cvs_workflow.bind("<Double-Button-1>", self._on_double_click)
+        self.cvs_workflow.bind("<Button-3>", self._on_right_click)
+        self.cvs_workflow.bind("<Escape>", self._on_escape_key)
+        self.cvs_workflow.bind("<MouseWheel>", self._on_mouse_wheel)
+        self.cvs_workflow.bind("<Shift-MouseWheel>", self._on_shift_mouse_wheel)
+    #endregion
+
+    #region Public Methods
+    def set_graph(
+        self,
+        nodes: list[dict[str, Any]],
+        edges: list[dict[str, Any]],
+    ) -> None:
+        """
+        Summary:
+            表示するノード一覧とエッジ一覧を正規化して反映し、再描画します。
+        Description:
+            存在しないノード参照・自己ループ・重複 (from, to) のエッジを除外して保持します。
+            選択中IDや接続起点IDが新しいノード一覧に存在しない場合は状態を解除します。
+            エッジの任意キーとして from_port, to_port, waypoints, label_t を受け付け、
+            waypoints は長さ 2 の数値座標ペアのリスト、label_t は 0.0〜1.0 の浮動小数点へ正規化します。
+            ラベルが空（空白のみ含む）の場合は label_t を None に正規化します。
+        Args:
+            nodes: list[dict[str, Any]] - id, label, x, y を持つノード辞書のリスト。
+            edges: list[dict[str, Any]] - from, to, label（および任意の from_port, to_port, waypoints, label_t）を持つエッジ辞書のリスト。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_workflow_canvas_obj.set_graph(
+                [{"id": "n1", "label": "開始", "x": 40, "y": 30}],
+                [],
+            )
+            # -> ノード1件でキャンバスが再描画される
+        """
+        new_nodes: dict[str, dict[str, Any]] = {}
+        new_order: list[str] = []
+        for node in nodes:
+            node_id: str = str(node["id"])
+            if node_id not in new_nodes:
+                new_order.append(node_id)
+            new_nodes[node_id] = {
+                "label": str(node["label"]),
+                "x": int(node["x"]),
+                "y": int(node["y"]),
+            }
+
+        # 自己ループ・未存在ノード参照・重複 (from, to) を除去して描画整合性を保証する
+        new_edges: list[dict[str, Any]] = []
+        seen_pairs: set[tuple[str, str]] = set()
+        for edge in edges:
+            from_id: str = str(edge["from"])
+            to_id: str = str(edge["to"])
+            pair: tuple[str, str] = (from_id, to_id)
+            if from_id == to_id or from_id not in new_nodes or to_id not in new_nodes:
+                continue
+            if pair in seen_pairs:
+                continue
+            seen_pairs.add(pair)
+            label_text: str = str(edge.get("label", ""))
+            raw_wps: Any = edge.get("waypoints")
+            waypoints: list[list[int]] = []
+            if isinstance(raw_wps, list):
+                for pt in raw_wps:
+                    if isinstance(pt, (list, tuple)) and len(pt) == 2:
+                        try:
+                            waypoints.append([int(round(float(pt[0]))), int(round(float(pt[1])))])
+                        except (TypeError, ValueError):
+                            continue
+            raw_t: Any = edge.get("label_t")
+            label_t: float | None = None
+            if label_text.strip() and raw_t is not None:
+                label_t = max(0.0, min(1.0, float(raw_t)))
+            new_edges.append({
+                "from": from_id,
+                "to": to_id,
+                "label": label_text,
+                "from_port": self._normalize_port(edge.get("from_port")),
+                "to_port": self._normalize_port(edge.get("to_port")),
+                "waypoints": waypoints,
+                "label_t": label_t,
+            })
+
+        self._nodes = new_nodes
+        self._node_order = new_order
+        self._edges = new_edges
+        self._dragging_node_id = None
+        self._clear_edge_drag_state()
+
+        if self._selected_node_id is not None and self._selected_node_id not in self._nodes:
+            self._selected_node_id = None
+        if self._hovered_node_id is not None and self._hovered_node_id not in self._nodes:
+            self._hovered_node_id = None
+        if self._hovered_port is not None and self._hovered_port[0] not in self._nodes:
+            self._hovered_port = None
+        if self._connecting_from_id is not None and self._connecting_from_id not in self._nodes:
+            self._cancel_connect_mode()
+
+        self.redraw()
+
+    def get_layout_data(self) -> dict[str, Any]:
+        """
+        Summary:
+            現在のノード座標マップおよびエッジ一覧のレイアウト辞書を返却します。
+        Description:
+            外部永続化や同期処理用に、ラベル文字列を含まない座標辞書とエッジ配列のコピーを返します。
+            from_port・to_port は auto 以外のとき、waypoints は非空のとき、
+            label_t は None 以外のときのみ出力し、後方互換性とJSONサイズを維持します。
+        Args:
+            なし
+        Returns:
+            dict[str, Any] - {"nodes": {id: {"x": int, "y": int}}, "edges": [{"from": str, "to": str, "label": str, ...}]}。
+        Example:
+            layout = fws_workflow_canvas_obj.get_layout_data()
+            # -> {"nodes": {"n1": {"x": 40, "y": 30}}, "edges": []}
+        """
+        edges_out: list[dict[str, Any]] = []
+        for edge in self._edges:
+            edge_data: dict[str, Any] = {
+                "from": edge["from"],
+                "to": edge["to"],
+                "label": edge["label"],
+            }
+            from_port: str = edge["from_port"]
+            to_port: str = edge["to_port"]
+            if from_port != FwsWorkflowPortEnum.AUTO.value:
+                edge_data["from_port"] = from_port
+            if to_port != FwsWorkflowPortEnum.AUTO.value:
+                edge_data["to_port"] = to_port
+            if edge["waypoints"]:
+                edge_data["waypoints"] = [
+                    [int(pt[0]), int(pt[1])] for pt in edge["waypoints"]
+                ]
+            if edge["label_t"] is not None:
+                edge_data["label_t"] = round(float(edge["label_t"]), 4)
+            edges_out.append(edge_data)
+
+        return {
+            "nodes": {
+                node_id: {
+                    "x": int(self._nodes[node_id]["x"]),
+                    "y": int(self._nodes[node_id]["y"]),
+                }
+                for node_id in self._node_order
+            },
+            "edges": edges_out,
+        }
+
+    def select_node(self, node_id: str | None) -> None:
+        """
+        Summary:
+            外部からの指示で指定ノードを選択強調表示します。
+        Description:
+            未存在IDが渡された場合は未選択扱いとします。循環発火を防ぐため
+            cvs_workflow_node_select カスタムイベントは発火しません。
+        Args:
+            node_id: str | None - 選択対象ノードID（解除時は None）。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_workflow_canvas_obj.select_node("n1")
+            # -> n1 が選択強調で再描画される
+        """
+        resolved_id: str | None = node_id if node_id in self._nodes else None
+        if resolved_id == self._selected_node_id:
+            return
+        self._selected_node_id = resolved_id
+        self.redraw()
+
+    def get_selected_node_id(self) -> str | None:
+        """
+        Summary:
+            現在選択中のノードIDを取得します。
+        Description:
+            選択ノードがない場合は None を返却します。
+        Args:
+            なし
+        Returns:
+            str | None - 選択中ノードID（未選択時は None）。
+        Example:
+            selected_id = fws_workflow_canvas_obj.get_selected_node_id()
+            # -> "n1"
+        """
+        return self._selected_node_id
+
+    def auto_arrange_vertical(self) -> None:
+        """
+        Summary:
+            保持中の全ノードを順序通りに縦一列へ再配置して再描画します。
+        Description:
+            余白とノード高・縦ギャップの既定値に従って各ノード座標を更新し、
+            全エッジの手動経路（waypoints）とラベル位置（label_t）をリセットしてキャンバスを再描画します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_workflow_canvas_obj.auto_arrange_vertical()
+            # -> 全ノードが縦一列に整列される
+        """
+        step_y: int = self._node_height + self._grid_gap_y
+        for idx, node_id in enumerate(self._node_order):
+            self._nodes[node_id]["x"] = self._margin_x
+            self._nodes[node_id]["y"] = self._margin_y + idx * step_y
+        for edge in self._edges:
+            edge["waypoints"] = []
+            edge["label_t"] = None
+        self.redraw()
+
+    def redraw(self) -> None:
+        """
+        Summary:
+            現在のカラーパレットとノード・エッジ情報でキャンバス全体を再描画します。
+        Description:
+            矢印の直角折れ線・ラベル背景付きテキスト・ノード矩形を順に描画し、
+            当たり判定キャッシュとスクロール領域を更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_workflow_canvas_obj.redraw()
+            # -> ワークフローキャンバスが最新状態・最新配色で再描画される
+        """
+        palette: dict[str, str] = self._get_palette()
+        self.cvs_workflow.delete("all")
+        self.cvs_workflow.configure(bg=palette["input_bg"])
+        self._edge_polylines = []
+        self._edge_label_bboxes = []
+
+        max_x: float = float(self._margin_x + self._node_width)
+        max_y: float = float(self._margin_y + self._node_height)
+
+        # 差し戻し（上向き・重なり）矢印のみ外側迂回レーンを順割り当てして線同士の重なりを防ぐ
+        loopback_index: int = 0
+        for edge_idx, edge in enumerate(self._edges):
+            from_node: dict[str, Any] = self._nodes[edge["from"]]
+            to_node: dict[str, Any] = self._nodes[edge["to"]]
+            from_port: FwsWorkflowPortEnum = FwsWorkflowPortEnum(edge["from_port"])
+            to_port: FwsWorkflowPortEnum = FwsWorkflowPortEnum(edge["to_port"])
+            if (
+                self._dragging_edge_index == edge_idx
+                and self._dragging_edge_work_polyline is not None
+            ):
+                # ドラッグ中はゼロ長スタブが簡約されてセグメント番号が飛ばないよう作業用折れ線を直接描画する
+                polyline: list[tuple[float, float]] = list(self._dragging_edge_work_polyline)
+                is_loopback: bool = False
+                base_label_pos: tuple[float, float] = self._compute_label_position(polyline)
+            elif edge["waypoints"]:
+                polyline = self._build_manual_polyline(
+                    from_node,
+                    to_node,
+                    from_port,
+                    to_port,
+                    edge["waypoints"],
+                )
+                is_loopback = False
+                base_label_pos = self._compute_label_position(polyline)
+            else:
+                polyline, base_label_pos, is_loopback = self._compute_edge_polyline(
+                    from_node,
+                    to_node,
+                    loopback_index,
+                    from_port=from_port,
+                    to_port=to_port,
+                )
+            if is_loopback:
+                loopback_index += 1
+            self._edge_polylines.append(polyline)
+
+            flat_points: list[float] = [coord for pt in polyline for coord in pt]
+            self.cvs_workflow.create_line(
+                *flat_points,
+                fill=palette["muted_fg"],
+                width=2,
+                arrow=tk.LAST,
+            )
+            for px, py in polyline:
+                if px > max_x:
+                    max_x = px
+                if py > max_y:
+                    max_y = py
+
+            label_text: str = edge["label"].strip()
+            if label_text:
+                if edge["label_t"] is not None:
+                    lx, ly = self._sample_polyline_point(polyline, float(edge["label_t"]))
+                else:
+                    lx, ly = base_label_pos
+                text_id: int = self.cvs_workflow.create_text(
+                    lx,
+                    ly,
+                    text=label_text,
+                    fill=palette["fg"],
+                    font=self._canvas_font,
+                )
+                bbox: tuple[int, int, int, int] | None = self.cvs_workflow.bbox(text_id)
+                if bbox is not None:
+                    rx0: float = float(bbox[0] - self._LABEL_PAD_X)
+                    ry0: float = float(bbox[1] - self._LABEL_PAD_Y)
+                    rx1: float = float(bbox[2] + self._LABEL_PAD_X)
+                    ry1: float = float(bbox[3] + self._LABEL_PAD_Y)
+                    rect_id: int = self.cvs_workflow.create_rectangle(
+                        rx0,
+                        ry0,
+                        rx1,
+                        ry1,
+                        fill=palette["input_bg"],
+                        outline=palette["border"],
+                        width=1,
+                    )
+                    self.cvs_workflow.tag_lower(rect_id, text_id)
+                    self._edge_label_bboxes.append((edge_idx, (rx0, ry0, rx1, ry1)))
+                    if rx1 > max_x:
+                        max_x = rx1
+                    if ry1 > max_y:
+                        max_y = ry1
+
+        # ノード矩形は矢印より前面に描画し、選択中・接続起点ノードをアクセント枠で強調する
+        for node_id in self._node_order:
+            node: dict[str, Any] = self._nodes[node_id]
+            nx0: float = float(node["x"])
+            ny0: float = float(node["y"])
+            nx1: float = nx0 + self._node_width
+            ny1: float = ny0 + self._node_height
+            is_active: bool = (
+                node_id == self._selected_node_id or node_id == self._connecting_from_id
+            )
+            fill_color: str = palette["hover_bg"] if is_active else palette["panel_bg"]
+            border_color: str = palette["accent_bg"] if is_active else palette["border"]
+            border_width: int = 2 if is_active else 1
+
+            self.cvs_workflow.create_rectangle(
+                nx0,
+                ny0,
+                nx1,
+                ny1,
+                fill=fill_color,
+                outline=border_color,
+                width=border_width,
+            )
+            self.cvs_workflow.create_text(
+                (nx0 + nx1) / 2,
+                (ny0 + ny1) / 2,
+                text=node["label"],
+                fill=palette["fg"],
+                font=self._canvas_font,
+                width=self._node_width - 16,
+                justify=tk.CENTER,
+            )
+            if nx1 + self._PORT_RADIUS > max_x:
+                max_x = nx1 + self._PORT_RADIUS
+            if ny1 + self._PORT_RADIUS > max_y:
+                max_y = ny1 + self._PORT_RADIUS
+
+        self._redraw_port_handles()
+
+        scroll_width: float = max_x + self._margin_x
+        scroll_height: float = max_y + self._margin_y
+        self.cvs_workflow.configure(scrollregion=(0, 0, scroll_width, scroll_height))
+
+    def refresh_theme(self) -> None:
+        """
+        Summary:
+            現在のカラーモードパレットに合わせてワークフローキャンバスを再描画します。
+        Description:
+            fws_gui_util_style のテーマ再適用走査から呼び出されるフックメソッドとして、
+            redraw() を実行して配色のみを即時反映します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_workflow_canvas_obj.refresh_theme()
+            # -> 現在のカラーモードでワークフローキャンバスが再描画される
+        """
+        self.redraw()
+    #endregion
+
+    #region Private Methods
+    def _get_palette(self) -> dict[str, str]:
+        """
+        Summary:
+            現在のカラーモードに対応するスタイルパレット辞書を返却します。
+        Description:
+            ダークモード判定に応じて DARK_PALETTE または LIGHT_PALETTE を返します。
+        Args:
+            なし
+        Returns:
+            dict[str, str] - 現行テーマのカラーパレット辞書。
+        """
+        return (
+            fws_gui_util_style.DARK_PALETTE
+            if fws_gui_util_style.is_dark_mode()
+            else fws_gui_util_style.LIGHT_PALETTE
+        )
+
+    def _normalize_port(self, value: Any) -> str:
+        """
+        Summary:
+            任意の接続辺入力値を FwsWorkflowPortEnum の有効値文字列へ正規化します。
+        Description:
+            未指定・不正値はすべて auto へフォールバックします。
+        Args:
+            value: Any - 正規化対象の接続辺値。
+        Returns:
+            str - 有効な接続辺文字列（auto/top/bottom/left/right）。
+        """
+        raw: str = str(value).strip().lower() if value is not None else ""
+        for port in FwsWorkflowPortEnum:
+            if raw == port.value:
+                return port.value
+        return FwsWorkflowPortEnum.AUTO.value
+
+    def _clear_edge_drag_state(self) -> None:
+        """
+        Summary:
+            矢印（線分・ラベル）のドラッグ状態属性をすべて初期値へリセットします。
+        Description:
+            ドラッグ対象インデックス、ラベル判定フラグ、セグメント情報、開始座標、作業用折れ線をクリアします。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._dragging_edge_index = None
+        self._dragging_edge_is_label = False
+        self._dragging_edge_seg_index = -1
+        self._dragging_edge_is_horiz = False
+        self._dragging_edge_start_x = 0.0
+        self._dragging_edge_start_y = 0.0
+        self._dragging_edge_work_polyline = None
+
+    def _begin_edge_drag(
+        self,
+        edge_idx: int,
+        is_label: bool,
+        seg_idx: int,
+        cx: float,
+        cy: float,
+    ) -> None:
+        """
+        Summary:
+            矢印（線分またはラベル）のドラッグ開始状態を初期化します。
+        Description:
+            ノードドラッグを解除し、対象エッジ・セグメント情報・水平判定・開始座標を設定します。
+        Args:
+            edge_idx: int - ドラッグ対象のエッジインデックス。
+            is_label: bool - ラベル起点のドラッグなら True、線分起点なら False。
+            seg_idx: int - ドラッグ対象の折れ線セグメントインデックス。
+            cx: float - ドラッグ開始時のキャンバスX座標。
+            cy: float - ドラッグ開始時のキャンバスY座標。
+        Returns:
+            None - 戻り値なし。
+        """
+        polyline: list[tuple[float, float]] = self._edge_polylines[edge_idx]
+        self._dragging_node_id = None
+        self._dragging_edge_index = edge_idx
+        self._dragging_edge_is_label = is_label
+        self._dragging_edge_seg_index = seg_idx
+        self._dragging_edge_is_horiz = self._is_segment_horizontal(
+            polyline[seg_idx],
+            polyline[seg_idx + 1],
+        )
+        self._dragging_edge_start_x = cx
+        self._dragging_edge_start_y = cy
+        self._dragging_edge_work_polyline = None
+
+    def _add_edge_if_absent(
+        self,
+        from_id: str,
+        to_id: str,
+        from_port: FwsWorkflowPortEnum,
+        to_port: FwsWorkflowPortEnum,
+    ) -> None:
+        """
+        Summary:
+            同一 (from, to) ペアが存在しない場合のみエッジを新規追加します。
+        Description:
+            自己ループや未存在ノード参照を防ぎつつ、接続辺種別を正規化して格納します。
+        Args:
+            from_id: str - 起点ノードID。
+            to_id: str - 終点ノードID。
+            from_port: FwsWorkflowPortEnum - 起点側の接続辺種別。
+            to_port: FwsWorkflowPortEnum - 終点側の接続辺種別。
+        Returns:
+            None - 戻り値なし。
+        """
+        if from_id == to_id or from_id not in self._nodes or to_id not in self._nodes:
+            return
+        pair_exists: bool = any(
+            edge["from"] == from_id and edge["to"] == to_id
+            for edge in self._edges
+        )
+        if pair_exists:
+            return
+        self._edges.append({
+            "from": from_id,
+            "to": to_id,
+            "label": "",
+            "from_port": from_port.value,
+            "to_port": to_port.value,
+            "waypoints": [],
+            "label_t": None,
+        })
+
+    def _get_port_position(
+        self,
+        node: dict[str, Any],
+        port: FwsWorkflowPortEnum,
+    ) -> tuple[float, float]:
+        """
+        Summary:
+            ノード情報と接続辺種別からポート座標（辺中央）を算出します。
+        Description:
+            top/bottom/left/right は各辺中央、auto はノード中心座標を返却します。
+        Args:
+            node: dict[str, Any] - 対象ノード情報辞書。
+            port: FwsWorkflowPortEnum - 接続辺種別。
+        Returns:
+            tuple[float, float] - ポートのキャンバス論理座標 (x, y)。
+        """
+        nx: float = float(node["x"])
+        ny: float = float(node["y"])
+        nw: float = float(self._node_width)
+        nh: float = float(self._node_height)
+        if port == FwsWorkflowPortEnum.TOP:
+            return (nx + nw / 2, ny)
+        if port == FwsWorkflowPortEnum.BOTTOM:
+            return (nx + nw / 2, ny + nh)
+        if port == FwsWorkflowPortEnum.LEFT:
+            return (nx, ny + nh / 2)
+        if port == FwsWorkflowPortEnum.RIGHT:
+            return (nx + nw, ny + nh / 2)
+        return (nx + nw / 2, ny + nh / 2)
+
+    def _get_port_direction(self, port: FwsWorkflowPortEnum) -> tuple[float, float]:
+        """
+        Summary:
+            接続辺からノード外側へ向かう単位ベクトルを返却します。
+        Description:
+            top/bottom/left/right の外向き方向ベクトルを返し、auto はゼロベクトルを返します。
+        Args:
+            port: FwsWorkflowPortEnum - 接続辺種別。
+        Returns:
+            tuple[float, float] - 外向き単位ベクトル (dx, dy)。
+        """
+        if port == FwsWorkflowPortEnum.TOP:
+            return (0.0, -1.0)
+        if port == FwsWorkflowPortEnum.BOTTOM:
+            return (0.0, 1.0)
+        if port == FwsWorkflowPortEnum.LEFT:
+            return (-1.0, 0.0)
+        if port == FwsWorkflowPortEnum.RIGHT:
+            return (1.0, 0.0)
+        return (0.0, 0.0)
+
+    def _get_visible_port_node_ids(self) -> list[str]:
+        """
+        Summary:
+            現在4辺ポートハンドルを表示・判定対象とするノードID一覧を返却します。
+        Description:
+            接続作成モード中は全ノード、通常時は選択中ノードとホバー中ノードのみを返します。
+        Args:
+            なし
+        Returns:
+            list[str] - 重複を除いた表示対象ノードIDリスト。
+        """
+        if self._connecting_from_id is not None:
+            return list(self._node_order)
+        visible: list[str] = []
+        for candidate in (self._selected_node_id, self._hovered_node_id):
+            if candidate is not None and candidate in self._nodes and candidate not in visible:
+                visible.append(candidate)
+        return visible
+
+    def _find_port_at(
+        self,
+        canvas_x: float,
+        canvas_y: float,
+        target_node_ids: list[str] | None = None,
+    ) -> tuple[str, FwsWorkflowPortEnum] | None:
+        """
+        Summary:
+            指定キャンバス座標の近傍にある前面優先のポートハンドルを返却します。
+        Description:
+            描画順の逆順（前面優先）で対象ノードの4辺ポートを距離判定し、しきい値以内の最近傍を返します。
+        Args:
+            canvas_x: float - キャンバス論理X座標。
+            canvas_y: float - キャンバス論理Y座標。
+            target_node_ids: list[str] | None - 判定対象ノードID一覧（None時は全ノード）。
+        Returns:
+            tuple[str, FwsWorkflowPortEnum] | None - ヒットした (ノードID, ポート辺種別)。該当なし時は None。
+        """
+        allowed_ids: set[str] | None = set(target_node_ids) if target_node_ids is not None else None
+        for node_id in reversed(self._node_order):
+            if allowed_ids is not None and node_id not in allowed_ids:
+                continue
+            node: dict[str, Any] = self._nodes[node_id]
+            best_port: FwsWorkflowPortEnum | None = None
+            best_dist: float = self._PORT_HIT_RADIUS + 1.0
+            for port in self._DIRECTION_PORTS:
+                px, py = self._get_port_position(node, port)
+                dist: float = math.hypot(canvas_x - px, canvas_y - py)
+                if dist <= self._PORT_HIT_RADIUS and dist < best_dist:
+                    best_dist = dist
+                    best_port = port
+            if best_port is not None:
+                return (node_id, best_port)
+        return None
+
+    def _find_node_with_port_margin(self, canvas_x: float, canvas_y: float) -> str | None:
+        """
+        Summary:
+            ポート当たり判定余白を加味したノード領域上の最前面ノードIDを返却します。
+        Description:
+            通常ホバー時にノード辺上のポートハンドルへポインタを運ぶ間も表示を維持するための判定です。
+        Args:
+            canvas_x: float - キャンバス論理X座標。
+            canvas_y: float - キャンバス論理Y座標。
+        Returns:
+            str | None - 判定領域内のノードID（該当なし時は None）。
+        """
+        margin: float = self._PORT_HIT_RADIUS
+        for node_id in reversed(self._node_order):
+            node: dict[str, Any] = self._nodes[node_id]
+            nx0: float = float(node["x"]) - margin
+            ny0: float = float(node["y"]) - margin
+            nx1: float = float(node["x"]) + self._node_width + margin
+            ny1: float = float(node["y"]) + self._node_height + margin
+            if nx0 <= canvas_x <= nx1 and ny0 <= canvas_y <= ny1:
+                return node_id
+        return None
+
+    def _redraw_port_handles(self) -> None:
+        """
+        Summary:
+            表示対象ノードの4辺ポートハンドルのみを差分再描画します。
+        Description:
+            port_handles タグのみを削除・再生成し、接続起点およびホバー中ポートを強調表示します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.cvs_workflow.delete("port_handles")
+        palette: dict[str, str] = self._get_palette()
+        radius: float = self._PORT_RADIUS
+        for node_id in self._get_visible_port_node_ids():
+            node: dict[str, Any] | None = self._nodes.get(node_id)
+            if node is None:
+                continue
+            for port in self._DIRECTION_PORTS:
+                px, py = self._get_port_position(node, port)
+                is_highlighted: bool = (
+                    (
+                        self._connecting_from_id == node_id
+                        and self._connecting_from_port == port
+                    )
+                    or self._hovered_port == (node_id, port)
+                )
+                if is_highlighted:
+                    fill_color: str = palette["accent_bg"]
+                    outline_color: str = palette["input_bg"]
+                    line_width: float = 2.0
+                else:
+                    fill_color = palette["input_bg"]
+                    outline_color = palette["accent_bg"]
+                    line_width = 1.5
+                self.cvs_workflow.create_oval(
+                    px - radius,
+                    py - radius,
+                    px + radius,
+                    py + radius,
+                    fill=fill_color,
+                    outline=outline_color,
+                    width=line_width,
+                    tags="port_handles",
+                )
+
+    def _compute_edge_polyline(
+        self,
+        from_node: dict[str, Any],
+        to_node: dict[str, Any],
+        loopback_index: int,
+        from_port: FwsWorkflowPortEnum = FwsWorkflowPortEnum.AUTO,
+        to_port: FwsWorkflowPortEnum = FwsWorkflowPortEnum.AUTO,
+    ) -> tuple[list[tuple[float, float]], tuple[float, float], bool]:
+        """
+        Summary:
+            ノード間エッジの直角折れ線頂点リスト・ラベル配置中点・差し戻しフラグを算出します。
+        Description:
+            始点・終点ともに AUTO の場合は既存3段階ルーティング（下向き・横並び・右側迂回）で互換描画し、
+            少なくとも一方が指定辺の場合は汎用4ケース直角折れ線ルーティングを適用します。
+        Args:
+            from_node: dict[str, Any] - 起点ノード情報辞書。
+            to_node: dict[str, Any] - 終点ノード情報辞書。
+            loopback_index: int - 差し戻し・迂回矢印のレーン番号（0始まり）。
+            from_port: FwsWorkflowPortEnum - 起点側の接続辺種別。
+            to_port: FwsWorkflowPortEnum - 終点側の接続辺種別。
+        Returns:
+            tuple[list[tuple[float, float]], tuple[float, float], bool] - (折れ線頂点リスト, ラベル中点座標, 迂回フラグ)。
+        """
+        if from_port != FwsWorkflowPortEnum.AUTO or to_port != FwsWorkflowPortEnum.AUTO:
+            resolved_from: FwsWorkflowPortEnum = from_port
+            resolved_to: FwsWorkflowPortEnum = to_port
+            if resolved_from == FwsWorkflowPortEnum.AUTO:
+                fixed_to_pt: tuple[float, float] = self._get_port_position(to_node, resolved_to)
+                resolved_from = self._resolve_auto_port(from_node, fixed_to_pt, is_from=True)
+            if resolved_to == FwsWorkflowPortEnum.AUTO:
+                fixed_from_pt: tuple[float, float] = self._get_port_position(from_node, resolved_from)
+                resolved_to = self._resolve_auto_port(to_node, fixed_from_pt, is_from=False)
+            return self._route_between_ports(
+                from_node,
+                resolved_from,
+                to_node,
+                resolved_to,
+                loopback_index,
+            )
+
+        fx: float = float(from_node["x"])
+        fy: float = float(from_node["y"])
+        tx: float = float(to_node["x"])
+        ty: float = float(to_node["y"])
+        nw: float = float(self._node_width)
+        nh: float = float(self._node_height)
+
+        # 1. 下向き: 始点下辺中央 -> 中間Y -> 終点上辺中央
+        if fy + nh <= ty:
+            start_x: float = fx + nw / 2
+            start_y: float = fy + nh
+            end_x: float = tx + nw / 2
+            end_y: float = ty
+            if abs(start_x - end_x) < 1.0:
+                return (
+                    [(start_x, start_y), (end_x, end_y)],
+                    ((start_x + end_x) / 2, (start_y + end_y) / 2),
+                    False,
+                )
+            mid_y: float = (start_y + end_y) / 2
+            return (
+                [(start_x, start_y), (start_x, mid_y), (end_x, mid_y), (end_x, end_y)],
+                ((start_x + end_x) / 2, mid_y),
+                False,
+            )
+
+        # 2. 横並び（縦方向が重なり左右に分離）: 右辺・左辺中央同士を中間Xで接続する
+        if ty + nh > fy and (fx + nw <= tx or tx + nw <= fx):
+            if fx + nw <= tx:
+                start_x = fx + nw
+                end_x = tx
+            else:
+                start_x = fx
+                end_x = tx + nw
+            start_y = fy + nh / 2
+            end_y = ty + nh / 2
+            if abs(start_y - end_y) < 1.0:
+                return (
+                    [(start_x, start_y), (end_x, end_y)],
+                    ((start_x + end_x) / 2, (start_y + end_y) / 2),
+                    False,
+                )
+            mid_x: float = (start_x + end_x) / 2
+            return (
+                [(start_x, start_y), (mid_x, start_y), (mid_x, end_y), (end_x, end_y)],
+                (mid_x, (start_y + end_y) / 2),
+                False,
+            )
+
+        # 3. 差し戻し（上向き・重なり）: 右辺同士を右側迂回レーンで接続する
+        start_x = fx + nw
+        start_y = fy + nh / 2
+        end_x = tx + nw
+        end_y = ty + nh / 2
+        detour_x: float = (
+            max(fx, tx)
+            + nw
+            + self._LOOPBACK_BASE_OFFSET
+            + loopback_index * self._LOOPBACK_STEP_OFFSET
+        )
+        return (
+            [(start_x, start_y), (detour_x, start_y), (detour_x, end_y), (end_x, end_y)],
+            (detour_x, (start_y + end_y) / 2),
+            True,
+        )
+
+    def _resolve_auto_port(
+        self,
+        src_node: dict[str, Any],
+        fixed_point: tuple[float, float],
+        is_from: bool,
+    ) -> FwsWorkflowPortEnum:
+        """
+        Summary:
+            片側が AUTO の接続辺を、相手側の固定座標との相対位置から物理4辺のいずれかへ決定します。
+        Description:
+            ノードの縦横比による偏りを避けるため、中心からの差分を半幅・半高で正規化して方向を判定します。
+        Args:
+            src_node: dict[str, Any] - 辺を解決したい側（AUTO側）のノード情報辞書。
+            fixed_point: tuple[float, float] - 相手側ポートのキャンバス座標。
+            is_from: bool - 始点側を解決する場合は True、終点側は False。
+        Returns:
+            FwsWorkflowPortEnum - 解決後の物理接続辺（TOP/BOTTOM/LEFT/RIGHT）。
+        """
+        nw: float = float(self._node_width)
+        nh: float = float(self._node_height)
+        scx: float = float(src_node["x"]) + nw / 2
+        scy: float = float(src_node["y"]) + nh / 2
+        dx: float = fixed_point[0] - scx
+        dy: float = fixed_point[1] - scy
+        if abs(dx) < 1e-6 and abs(dy) < 1e-6:
+            return FwsWorkflowPortEnum.BOTTOM if is_from else FwsWorkflowPortEnum.TOP
+
+        # 矩形の縦横比に影響されないよう半幅・半高で正規化して主軸を判定する
+        norm_x: float = abs(dx) / max(1.0, nw / 2)
+        norm_y: float = abs(dy) / max(1.0, nh / 2)
+        if norm_y >= norm_x:
+            return FwsWorkflowPortEnum.BOTTOM if dy >= 0 else FwsWorkflowPortEnum.TOP
+        return FwsWorkflowPortEnum.RIGHT if dx >= 0 else FwsWorkflowPortEnum.LEFT
+
+    def _segment_intersects_rect(
+        self,
+        x1: float,
+        y1: float,
+        x2: float,
+        y2: float,
+        rect: tuple[float, float, float, float],
+    ) -> bool:
+        """
+        Summary:
+            水平または垂直の線分が指定矩形の内部と交差するかを判定します。
+        Description:
+            境界上のみを通る線分は許容し、矩形内部へ食い込む場合のみ True を返します。
+        Args:
+            x1: float - 線分始点X座標。
+            y1: float - 線分始点Y座標。
+            x2: float - 線分終点X座標。
+            y2: float - 線分終点Y座標。
+            rect: tuple[float, float, float, float] - 対象矩形 (x0, y0, x1, y1)。
+        Returns:
+            bool - 矩形内部と交差する場合は True。
+        """
+        rx0, ry0, rx1, ry1 = rect
+        eps: float = 1e-6
+        if abs(y1 - y2) < eps:
+            min_x: float = min(x1, x2)
+            max_x: float = max(x1, x2)
+            return ry0 + eps < y1 < ry1 - eps and max_x > rx0 + eps and min_x < rx1 - eps
+        if abs(x1 - x2) < eps:
+            min_y: float = min(y1, y2)
+            max_y: float = max(y1, y2)
+            return rx0 + eps < x1 < rx1 - eps and max_y > ry0 + eps and min_y < ry1 - eps
+        return False
+
+    def _path_intersects_nodes(
+        self,
+        points: list[tuple[float, float]],
+        from_rect: tuple[float, float, float, float],
+        to_rect: tuple[float, float, float, float],
+    ) -> bool:
+        """
+        Summary:
+            直角折れ線パスのいずれかの線分が始点・終点ノード内部に食い込むかを判定します。
+        Description:
+            隣接頂点ペアごとに矩形内部交差を検査します。
+        Args:
+            points: list[tuple[float, float]] - 折れ線頂点リスト。
+            from_rect: tuple[float, float, float, float] - 起点ノード矩形。
+            to_rect: tuple[float, float, float, float] - 終点ノード矩形。
+        Returns:
+            bool - いずれかのノード内部と交差する場合は True。
+        """
+        for idx in range(len(points) - 1):
+            x1, y1 = points[idx]
+            x2, y2 = points[idx + 1]
+            if self._segment_intersects_rect(x1, y1, x2, y2, from_rect):
+                return True
+            if self._segment_intersects_rect(x1, y1, x2, y2, to_rect):
+                return True
+        return False
+
+    def _simplify_polyline(
+        self,
+        points: list[tuple[float, float]],
+    ) -> list[tuple[float, float]]:
+        """
+        Summary:
+            折れ線頂点リストから連続重複点および同一直線上の中間点を除去します。
+        Description:
+            始点と終点を保持したまま、水平・垂直線分の冗長な中継点を削除します。
+        Args:
+            points: list[tuple[float, float]] - 元の折れ線頂点リスト。
+        Returns:
+            list[tuple[float, float]] - 正規化・簡約後の折れ線頂点リスト。
+        """
+        eps: float = 1e-6
+        deduped: list[tuple[float, float]] = []
+        for pt in points:
+            if not deduped or abs(pt[0] - deduped[-1][0]) >= eps or abs(pt[1] - deduped[-1][1]) >= eps:
+                deduped.append(pt)
+
+        if len(deduped) <= 2:
+            return deduped
+
+        simplified: list[tuple[float, float]] = [deduped[0]]
+        for idx in range(1, len(deduped) - 1):
+            prev_pt: tuple[float, float] = simplified[-1]
+            curr_pt: tuple[float, float] = deduped[idx]
+            next_pt: tuple[float, float] = deduped[idx + 1]
+            same_x: bool = abs(prev_pt[0] - curr_pt[0]) < eps and abs(curr_pt[0] - next_pt[0]) < eps
+            same_y: bool = abs(prev_pt[1] - curr_pt[1]) < eps and abs(curr_pt[1] - next_pt[1]) < eps
+            if same_x or same_y:
+                continue
+            simplified.append(curr_pt)
+        simplified.append(deduped[-1])
+        return simplified
+
+    def _compute_label_position(
+        self,
+        polyline: list[tuple[float, float]],
+    ) -> tuple[float, float]:
+        """
+        Summary:
+            簡約済み直角折れ線に対する矢印ラベル配置座標を算出します。
+        Description:
+            2〜3点時は最長セグメントの中点、4点以上時は中央セグメントの中点を返却します。
+        Args:
+            polyline: list[tuple[float, float]] - 折れ線頂点リスト。
+        Returns:
+            tuple[float, float] - ラベル配置座標 (x, y)。
+        """
+        if len(polyline) < 2:
+            return (0.0, 0.0)
+        if len(polyline) <= 3:
+            best_seg: int = 0
+            best_len: float = -1.0
+            for idx in range(len(polyline) - 1):
+                x1, y1 = polyline[idx]
+                x2, y2 = polyline[idx + 1]
+                seg_len: float = math.hypot(x2 - x1, y2 - y1)
+                if seg_len > best_len:
+                    best_len = seg_len
+                    best_seg = idx
+            p1, p2 = polyline[best_seg], polyline[best_seg + 1]
+            return ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2)
+
+        mid_seg: int = (len(polyline) - 1) // 2
+        p1, p2 = polyline[mid_seg], polyline[mid_seg + 1]
+        return ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2)
+
+    def _build_manual_polyline(
+        self,
+        from_node: dict[str, Any],
+        to_node: dict[str, Any],
+        from_port: FwsWorkflowPortEnum,
+        to_port: FwsWorkflowPortEnum,
+        waypoints: list[list[int]],
+    ) -> list[tuple[float, float]]:
+        """
+        Summary:
+            手動調整された中継座標（waypoints）と現在のノード位置から直交ポリラインを再構築します。
+        Description:
+            AUTO 指定の接続辺は先頭・末尾の中継座標との相対方向から解決し、
+            始点・終点ポートと隣接中継点の直交性が保たれるよう端点を追従させて簡約します。
+        Args:
+            from_node: dict[str, Any] - 起点ノード情報辞書。
+            to_node: dict[str, Any] - 終点ノード情報辞書。
+            from_port: FwsWorkflowPortEnum - 起点側の接続辺種別。
+            to_port: FwsWorkflowPortEnum - 終点側の接続辺種別。
+            waypoints: list[list[int]] - 非空の中継座標リスト。
+        Returns:
+            list[tuple[float, float]] - 簡約済みの直交ポリライン頂点リスト。
+        """
+        pts: list[tuple[float, float]] = [(float(pt[0]), float(pt[1])) for pt in waypoints]
+        eff_from: FwsWorkflowPortEnum = (
+            from_port
+            if from_port != FwsWorkflowPortEnum.AUTO
+            else self._resolve_auto_port(from_node, pts[0], is_from=True)
+        )
+        eff_to: FwsWorkflowPortEnum = (
+            to_port
+            if to_port != FwsWorkflowPortEnum.AUTO
+            else self._resolve_auto_port(to_node, pts[-1], is_from=False)
+        )
+        start_pt: tuple[float, float] = self._get_port_position(from_node, eff_from)
+        end_pt: tuple[float, float] = self._get_port_position(to_node, eff_to)
+        sx, sy = start_pt
+        ex, ey = end_pt
+
+        if len(pts) >= 2:
+            # 先頭更新後の値に引っ張られないよう、元の隣接中継座標同士で水平／垂直を判定する
+            start_seg_horiz: bool = self._is_segment_horizontal(pts[0], pts[1])
+            end_seg_horiz: bool = self._is_segment_horizontal(pts[-2], pts[-1])
+            pts[0] = (sx, pts[0][1]) if start_seg_horiz else (pts[0][0], sy)
+            pts[-1] = (ex, pts[-1][1]) if end_seg_horiz else (pts[-1][0], ey)
+            return self._simplify_polyline([start_pt, *pts, end_pt])
+
+        from_vert: bool = eff_from in (FwsWorkflowPortEnum.TOP, FwsWorkflowPortEnum.BOTTOM)
+        to_vert: bool = eff_to in (FwsWorkflowPortEnum.TOP, FwsWorkflowPortEnum.BOTTOM)
+        if from_vert and not to_vert:
+            return self._simplify_polyline([start_pt, (sx, ey), end_pt])
+        if not from_vert and to_vert:
+            return self._simplify_polyline([start_pt, (ex, sy), end_pt])
+        if from_vert and to_vert:
+            y_mid: float = pts[0][1]
+            return self._simplify_polyline([start_pt, (sx, y_mid), (ex, y_mid), end_pt])
+        x_mid: float = pts[0][0]
+        return self._simplify_polyline([start_pt, (x_mid, sy), (x_mid, ey), end_pt])
+
+    def _sample_polyline_point(
+        self,
+        polyline: list[tuple[float, float]],
+        t: float,
+    ) -> tuple[float, float]:
+        """
+        Summary:
+            折れ線全長に対する弧長比率 t（0.0〜1.0）の補間座標を算出します。
+        Description:
+            各線分長の累積値を用いて、指定比率に対応する線分上の線形補間点を返却します。
+        Args:
+            polyline: list[tuple[float, float]] - 折れ線頂点リスト。
+            t: float - 全長に対する弧長比率。
+        Returns:
+            tuple[float, float] - 補間されたキャンバス座標 (x, y)。
+        """
+        if not polyline:
+            return (0.0, 0.0)
+        if len(polyline) == 1:
+            return polyline[0]
+
+        seg_lens: list[float] = [
+            math.hypot(
+                polyline[idx + 1][0] - polyline[idx][0],
+                polyline[idx + 1][1] - polyline[idx][1],
+            )
+            for idx in range(len(polyline) - 1)
+        ]
+        total_len: float = sum(seg_lens)
+        if total_len <= 0.0:
+            return polyline[0]
+
+        target_dist: float = max(0.0, min(1.0, t)) * total_len
+        acc: float = 0.0
+        for idx, seg_len in enumerate(seg_lens):
+            if acc + seg_len >= target_dist:
+                p1, p2 = polyline[idx], polyline[idx + 1]
+                ratio: float = 0.0 if seg_len == 0.0 else (target_dist - acc) / seg_len
+                return (
+                    p1[0] + (p2[0] - p1[0]) * ratio,
+                    p1[1] + (p2[1] - p1[1]) * ratio,
+                )
+            acc += seg_len
+        return polyline[-1]
+
+    def _project_point_on_segment_t(
+        self,
+        polyline: list[tuple[float, float]],
+        seg_idx: int,
+        px: float,
+        py: float,
+    ) -> float:
+        """
+        Summary:
+            指定線分上へ点 (px, py) を正射影した位置の、折れ線全長に対する弧長比率 t を算出します。
+        Description:
+            折れ線全長が 0 の場合は 0.5 を返し、それ以外は [0.0, 1.0] へクランプした比率を返却します。
+        Args:
+            polyline: list[tuple[float, float]] - 折れ線頂点リスト。
+            seg_idx: int - 正射影対象の線分インデックス。
+            px: float - 射影元点のX座標。
+            py: float - 射影元点のY座標。
+        Returns:
+            float - 折れ線全長に対する正射影点の弧長比率（0.0〜1.0）。
+        """
+        if len(polyline) < 2 or seg_idx < 0 or seg_idx >= len(polyline) - 1:
+            return 0.5
+
+        seg_lens: list[float] = [
+            math.hypot(
+                polyline[idx + 1][0] - polyline[idx][0],
+                polyline[idx + 1][1] - polyline[idx][1],
+            )
+            for idx in range(len(polyline) - 1)
+        ]
+        total_len: float = sum(seg_lens)
+        if total_len <= 0.0:
+            return 0.5
+
+        p1, p2 = polyline[seg_idx], polyline[seg_idx + 1]
+        dx: float = p2[0] - p1[0]
+        dy: float = p2[1] - p1[1]
+        seg_len_sq: float = dx * dx + dy * dy
+        if seg_len_sq == 0.0:
+            local_t: float = 0.0
+        else:
+            local_t = max(0.0, min(1.0, ((px - p1[0]) * dx + (py - p1[1]) * dy) / seg_len_sq))
+
+        prefix_len: float = sum(seg_lens[:seg_idx])
+        proj_dist: float = prefix_len + local_t * math.sqrt(seg_len_sq)
+        return max(0.0, min(1.0, proj_dist / total_len))
+
+    def _is_segment_horizontal(
+        self,
+        p1: tuple[float, float],
+        p2: tuple[float, float],
+    ) -> bool:
+        """
+        Summary:
+            2点を結ぶ線分が水平優位かどうかを判定します。
+        Description:
+            X方向変位が Y方向変位以上であれば水平線分（True）とみなします。
+        Args:
+            p1: tuple[float, float] - 線分始点座標。
+            p2: tuple[float, float] - 線分終点座標。
+        Returns:
+            bool - 水平線分の場合は True、垂直線分の場合は False。
+        """
+        return abs(p1[0] - p2[0]) >= abs(p1[1] - p2[1])
+
+    def _find_closest_segment_index(
+        self,
+        polyline: list[tuple[float, float]],
+        px: float,
+        py: float,
+    ) -> int:
+        """
+        Summary:
+            折れ線内で指定点 (px, py) に最も近い線分インデックスを返却します。
+        Description:
+            各線分との最短距離を比較し、距離が最小となる線分のインデックスを返します。
+        Args:
+            polyline: list[tuple[float, float]] - 折れ線頂点リスト。
+            px: float - 基準点のX座標。
+            py: float - 基準点のY座標。
+        Returns:
+            int - 最近傍線分のインデックス（頂点不足時は -1）。
+        """
+        if len(polyline) < 2:
+            return -1
+        best_idx: int = 0
+        best_dist: float = math.inf
+        for seg_idx in range(len(polyline) - 1):
+            p1, p2 = polyline[seg_idx], polyline[seg_idx + 1]
+            dist: float = self._distance_to_segment(px, py, p1[0], p1[1], p2[0], p2[1])
+            if dist < best_dist:
+                best_dist = dist
+                best_idx = seg_idx
+        return best_idx
+
+    def _prepare_segment_drag(
+        self,
+        polyline: list[tuple[float, float]],
+        seg_idx: int,
+    ) -> tuple[list[tuple[float, float]], int, bool]:
+        """
+        Summary:
+            線分ドラッグ開始時に、端点を維持したまま直交変形できる作業用ポリラインへ展開します。
+        Description:
+            2点直線・始点接続線分・終点接続線分の場合は外向きスタブと重複頂点を挿入して
+            垂直／水平レッグが伸び縮みできるようにし、内部線分はそのまま返却します。
+        Args:
+            polyline: list[tuple[float, float]] - 現在の折れ線頂点リスト。
+            seg_idx: int - ドラッグ対象の線分インデックス。
+        Returns:
+            tuple[list[tuple[float, float]], int, bool] - (作業用折れ線, 移動対象セグメント番号, 水平フラグ)。
+        """
+        pts: list[tuple[float, float]] = list(polyline)
+        p1: tuple[float, float] = pts[seg_idx]
+        p2: tuple[float, float] = pts[seg_idx + 1]
+        is_horiz: bool = self._is_segment_horizontal(p1, p2)
+        seg_len: float = math.hypot(p2[0] - p1[0], p2[1] - p1[1])
+
+        # ケースA: 2点直線（両端にスタブと重複頂点を挿入し、中央セグメントを移動させる）
+        if len(pts) == 2:
+            stub: float = min(self._PORT_STUB_OFFSET, seg_len / 4.0)
+            if is_horiz:
+                sign: float = 1.0 if p2[0] >= p1[0] else -1.0
+                x_a: float = p1[0] + sign * stub
+                x_b: float = p2[0] - sign * stub
+                expanded: list[tuple[float, float]] = [
+                    p1,
+                    (x_a, p1[1]),
+                    (x_a, p1[1]),
+                    (x_b, p1[1]),
+                    (x_b, p1[1]),
+                    p2,
+                ]
+            else:
+                sign = 1.0 if p2[1] >= p1[1] else -1.0
+                y_a: float = p1[1] + sign * stub
+                y_b: float = p2[1] - sign * stub
+                expanded = [
+                    p1,
+                    (p1[0], y_a),
+                    (p1[0], y_a),
+                    (p1[0], y_b),
+                    (p1[0], y_b),
+                    p2,
+                ]
+            return (expanded, 2, is_horiz)
+
+        # ケースB: 始点接続セグメント（始点側にスタブと重複頂点を挿入し、後続の既存折れと直交接続する）
+        if seg_idx == 0:
+            stub = min(self._PORT_STUB_OFFSET, seg_len / 3.0)
+            if is_horiz:
+                x_s: float = p1[0] + stub if p2[0] >= p1[0] else p1[0] - stub
+                mid: tuple[float, float] = (x_s, p1[1])
+            else:
+                y_s: float = p1[1] + stub if p2[1] >= p1[1] else p1[1] - stub
+                mid = (p1[0], y_s)
+            return ([p1, mid, mid, *pts[1:]], 2, is_horiz)
+
+        # ケースC: 終点接続セグメント（終点側にスタブと重複頂点を挿入し、先行の既存折れと直交接続する）
+        if seg_idx == len(pts) - 2:
+            stub = min(self._PORT_STUB_OFFSET, seg_len / 3.0)
+            if is_horiz:
+                x_e: float = p2[0] - stub if p2[0] >= p1[0] else p2[0] + stub
+                mid = (x_e, p2[1])
+            else:
+                y_e: float = p2[1] - stub if p2[1] >= p1[1] else p2[1] + stub
+                mid = (p2[0], y_e)
+            return ([*pts[:-1], mid, mid, p2], seg_idx, is_horiz)
+
+        # ケースD: 内部セグメント
+        return (pts, seg_idx, is_horiz)
+
+    def _route_between_ports(
+        self,
+        from_node: dict[str, Any],
+        from_port: FwsWorkflowPortEnum,
+        to_node: dict[str, Any],
+        to_port: FwsWorkflowPortEnum,
+        loopback_index: int,
+    ) -> tuple[list[tuple[float, float]], tuple[float, float], bool]:
+        """
+        Summary:
+            指定された始点・終点ポート間を直角折れ線4ケース分類でルーティングします。
+        Description:
+            1. 同軸・対向かつ順方向（直線または4点Z字）
+            2. 同軸・同方向（外側レーン経由4点コの字）
+            3. 同軸・対向かつ逆方向（分離時中間線または外側迂回レーン経由6点）
+            4. 直交（水平×垂直、L字優先・不可時はスタブ＋ノード回避折れ線）
+        Args:
+            from_node: dict[str, Any] - 起点ノード情報辞書。
+            from_port: FwsWorkflowPortEnum - 解決済み起点ポート種別。
+            to_node: dict[str, Any] - 終点ノード情報辞書。
+            to_port: FwsWorkflowPortEnum - 解決済み終点ポート種別。
+            loopback_index: int - 迂回レーン番号（0始まり）。
+        Returns:
+            tuple[list[tuple[float, float]], tuple[float, float], bool] - (折れ線頂点リスト, ラベル中点座標, 迂回フラグ)。
+        """
+        fx: float = float(from_node["x"])
+        fy: float = float(from_node["y"])
+        tx: float = float(to_node["x"])
+        ty: float = float(to_node["y"])
+        nw: float = float(self._node_width)
+        nh: float = float(self._node_height)
+        from_rect: tuple[float, float, float, float] = (fx, fy, fx + nw, fy + nh)
+        to_rect: tuple[float, float, float, float] = (tx, ty, tx + nw, ty + nh)
+
+        start_pt: tuple[float, float] = self._get_port_position(from_node, from_port)
+        end_pt: tuple[float, float] = self._get_port_position(to_node, to_port)
+        sx, sy = start_pt
+        ex, ey = end_pt
+        dsx, dsy = self._get_port_direction(from_port)
+        dex, dey = self._get_port_direction(to_port)
+
+        min_coord: float = float(self._MIN_NODE_COORD)
+        stub: float = self._PORT_STUB_OFFSET
+        s1x: float = max(min_coord, sx + dsx * stub) if dsx < 0 else sx + dsx * stub
+        s1y: float = max(min_coord, sy + dsy * stub) if dsy < 0 else sy + dsy * stub
+        e1x: float = max(min_coord, ex + dex * stub) if dex < 0 else ex + dex * stub
+        e1y: float = max(min_coord, ey + dey * stub) if dey < 0 else ey + dey * stub
+        s1_pt: tuple[float, float] = (s1x, s1y)
+        e1_pt: tuple[float, float] = (e1x, e1y)
+
+        lane_offset: float = float(
+            self._LOOPBACK_BASE_OFFSET + loopback_index * self._LOOPBACK_STEP_OFFSET
+        )
+        margin: float = self._NODE_AVOID_MARGIN
+        is_detour: bool = False
+        raw_points: list[tuple[float, float]]
+
+        # ケース1・3: 同軸・対向
+        if dsx == -dex and dsy == -dey:
+            is_vertical: bool = abs(dsy) > 0.5
+            is_forward: bool = (
+                (from_port == FwsWorkflowPortEnum.BOTTOM and sy < ey)
+                or (from_port == FwsWorkflowPortEnum.TOP and sy > ey)
+                or (from_port == FwsWorkflowPortEnum.RIGHT and sx < ex)
+                or (from_port == FwsWorkflowPortEnum.LEFT and sx > ex)
+            )
+            if is_forward:
+                # ケース1: 順方向対向（ほぼ一直線なら2点、ズレていれば中間座標で4点Z字）
+                if is_vertical:
+                    if abs(sx - ex) < 1.0:
+                        raw_points = [start_pt, end_pt]
+                    else:
+                        mid_y: float = (sy + ey) / 2
+                        raw_points = [start_pt, (sx, mid_y), (ex, mid_y), end_pt]
+                else:
+                    if abs(sy - ey) < 1.0:
+                        raw_points = [start_pt, end_pt]
+                    else:
+                        mid_x: float = (sx + ex) / 2
+                        raw_points = [start_pt, (mid_x, sy), (mid_x, ey), end_pt]
+            elif is_vertical:
+                # ケース3（垂直対向・逆方向）: 左右分離なら中間縦線、重複時は右側迂回レーン
+                if fx + nw <= tx:
+                    mid_x = (fx + nw + tx) / 2
+                elif tx + nw <= fx:
+                    mid_x = (tx + nw + fx) / 2
+                else:
+                    mid_x = max(fx, tx) + nw + lane_offset
+                    is_detour = True
+                raw_points = [start_pt, (sx, s1y), (mid_x, s1y), (mid_x, e1y), (ex, e1y), end_pt]
+            else:
+                # ケース3（水平対向・逆方向）: 上下分離なら中間横線、重複時は下側迂回レーン
+                if fy + nh <= ty:
+                    mid_y = (fy + nh + ty) / 2
+                elif ty + nh <= fy:
+                    mid_y = (ty + nh + fy) / 2
+                else:
+                    mid_y = max(fy, ty) + nh + lane_offset
+                    is_detour = True
+                raw_points = [start_pt, (s1x, sy), (s1x, mid_y), (e1x, mid_y), (e1x, ey), end_pt]
+
+        # ケース2: 同軸・同方向（4点コの字）
+        elif dsx == dex and dsy == dey:
+            is_detour = True
+            if from_port == FwsWorkflowPortEnum.RIGHT:
+                detour_x: float = max(sx, ex) + lane_offset
+                raw_points = [start_pt, (detour_x, sy), (detour_x, ey), end_pt]
+            elif from_port == FwsWorkflowPortEnum.LEFT:
+                detour_x = max(min_coord, min(sx, ex) - lane_offset)
+                raw_points = [start_pt, (detour_x, sy), (detour_x, ey), end_pt]
+            elif from_port == FwsWorkflowPortEnum.BOTTOM:
+                detour_y: float = max(sy, ey) + lane_offset
+                raw_points = [start_pt, (sx, detour_y), (ex, detour_y), end_pt]
+            else:
+                detour_y = max(min_coord, min(sy, ey) - lane_offset)
+                raw_points = [start_pt, (sx, detour_y), (ex, detour_y), end_pt]
+
+        # ケース4: 直交（水平×垂直）
+        else:
+            is_s_horiz: bool = abs(dsx) > 0.5
+            top_y: float = max(min_coord, min(fy, ty) - margin)
+            bot_y: float = max(fy + nh, ty + nh) + margin
+            left_x: float = max(min_coord, min(fx, tx) - margin)
+            right_x: float = max(fx + nw, tx + nw) + margin
+
+            if is_s_horiz:
+                l_path: list[tuple[float, float]] = [start_pt, (ex, sy), end_pt]
+                # スタブ先端から見て進行方向・進入方向の符号が反転せず、両ノード内部へ食い込まない場合のみL字を採用する
+                l_valid: bool = (
+                    (ex - s1x) * dsx >= 0
+                    and (sy - e1y) * dey >= 0
+                    and not self._path_intersects_nodes(l_path, from_rect, to_rect)
+                )
+                if l_valid:
+                    raw_points = l_path
+                else:
+                    # フォールバック優先順: スタブ直結折れ -> 終点向きを優先した外側Y迂回 -> 始点向きを優先した外側X迂回
+                    y_order: tuple[float, float] = (top_y, bot_y) if dey < 0 else (bot_y, top_y)
+                    x_order: tuple[float, float] = (left_x, right_x) if dsx < 0 else (right_x, left_x)
+                    candidates: list[list[tuple[float, float]]] = [
+                        [start_pt, s1_pt, (s1x, e1y), e1_pt, end_pt],
+                        *[
+                            [start_pt, s1_pt, (s1x, cy), (ex, cy), e1_pt, end_pt]
+                            for cy in y_order
+                        ],
+                        *[
+                            [start_pt, s1_pt, (cx, sy), (cx, e1y), e1_pt, end_pt]
+                            for cx in x_order
+                        ],
+                    ]
+                    raw_points = candidates[-1]
+                    for cand in candidates:
+                        if not self._path_intersects_nodes(cand, from_rect, to_rect):
+                            raw_points = cand
+                            break
+            else:
+                l_path = [start_pt, (sx, ey), end_pt]
+                # 垂直起点×水平終点の対称判定（スタブ先端からの進行方向・進入方向符号とノード非交差）
+                l_valid = (
+                    (ey - s1y) * dsy >= 0
+                    and (sx - e1x) * dex >= 0
+                    and not self._path_intersects_nodes(l_path, from_rect, to_rect)
+                )
+                if l_valid:
+                    raw_points = l_path
+                else:
+                    # フォールバック優先順: スタブ直結折れ -> 終点向きを優先した外側X迂回 -> 始点向きを優先した外側Y迂回
+                    x_order = (left_x, right_x) if dex < 0 else (right_x, left_x)
+                    y_order = (top_y, bot_y) if dsy < 0 else (bot_y, top_y)
+                    candidates = [
+                        [start_pt, s1_pt, (e1x, s1y), e1_pt, end_pt],
+                        *[
+                            [start_pt, s1_pt, (cx, s1y), (cx, ey), e1_pt, end_pt]
+                            for cx in x_order
+                        ],
+                        *[
+                            [start_pt, s1_pt, (sx, cy), (e1x, cy), e1_pt, end_pt]
+                            for cy in y_order
+                        ],
+                    ]
+                    raw_points = candidates[-1]
+                    for cand in candidates:
+                        if not self._path_intersects_nodes(cand, from_rect, to_rect):
+                            raw_points = cand
+                            break
+
+        polyline: list[tuple[float, float]] = self._simplify_polyline(raw_points)
+        label_pos: tuple[float, float] = self._compute_label_position(polyline)
+        return (polyline, label_pos, is_detour)
+
+    def _find_node_at(self, canvas_x: float, canvas_y: float) -> str | None:
+        """
+        Summary:
+            指定キャンバス座標に重なる最前面のノードIDを返却します。
+        Description:
+            描画順の逆順（前面優先）で矩形当たり判定を行います。
+        Args:
+            canvas_x: float - キャンバス論理X座標。
+            canvas_y: float - キャンバス論理Y座標。
+        Returns:
+            str | None - 当たり判定内のノードID（該当なし時は None）。
+        """
+        for node_id in reversed(self._node_order):
+            node: dict[str, Any] = self._nodes[node_id]
+            nx0: float = float(node["x"])
+            ny0: float = float(node["y"])
+            if nx0 <= canvas_x <= nx0 + self._node_width and ny0 <= canvas_y <= ny0 + self._node_height:
+                return node_id
+        return None
+
+    def _find_edge_label_at(self, canvas_x: float, canvas_y: float) -> int | None:
+        """
+        Summary:
+            指定キャンバス座標に重なる最前面の矢印ラベルのエッジインデックスを返却します。
+        Description:
+            描画順の逆順（前面優先）でラベル背景矩形の当たり判定を行います。
+        Args:
+            canvas_x: float - キャンバス論理X座標。
+            canvas_y: float - キャンバス論理Y座標。
+        Returns:
+            int | None - 当たり判定内のエッジインデックス（該当なし時は None）。
+        """
+        for edge_idx, bbox in reversed(self._edge_label_bboxes):
+            rx0, ry0, rx1, ry1 = bbox
+            if rx0 <= canvas_x <= rx1 and ry0 <= canvas_y <= ry1:
+                return edge_idx
+        return None
+
+    def _find_edge_segment_at(
+        self,
+        canvas_x: float,
+        canvas_y: float,
+    ) -> tuple[int, int] | None:
+        """
+        Summary:
+            指定キャンバス座標に重なる最前面の矢印線分を判定し、(エッジ番号, 線分番号) を返却します。
+        Description:
+            描画順の逆順（前面優先）で各エッジ折れ線の線分距離をしきい値以内で判定します。
+        Args:
+            canvas_x: float - キャンバス論理X座標。
+            canvas_y: float - キャンバス論理Y座標。
+        Returns:
+            tuple[int, int] | None - 当たり判定内の (エッジインデックス, 線分インデックス)。該当なし時は None。
+        """
+        for edge_idx in range(len(self._edge_polylines) - 1, -1, -1):
+            polyline: list[tuple[float, float]] = self._edge_polylines[edge_idx]
+            for seg_idx in range(len(polyline) - 1):
+                x1, y1 = polyline[seg_idx]
+                x2, y2 = polyline[seg_idx + 1]
+                if self._distance_to_segment(canvas_x, canvas_y, x1, y1, x2, y2) <= self._EDGE_HIT_DISTANCE:
+                    return (edge_idx, seg_idx)
+        return None
+
+    def _find_edge_at(self, canvas_x: float, canvas_y: float) -> int | None:
+        """
+        Summary:
+            指定キャンバス座標に重なる矢印ラベルまたは矢印線分のインデックスを返却します。
+        Description:
+            ラベル矩形を優先判定した上で、未ヒット時は _find_edge_segment_at() で線分判定を行います。
+        Args:
+            canvas_x: float - キャンバス論理X座標。
+            canvas_y: float - キャンバス論理Y座標。
+        Returns:
+            int | None - 当たり判定内のエッジインデックス（該当なし時は None）。
+        """
+        hit_label_edge_idx: int | None = self._find_edge_label_at(canvas_x, canvas_y)
+        if hit_label_edge_idx is not None:
+            return hit_label_edge_idx
+
+        hit_segment: tuple[int, int] | None = self._find_edge_segment_at(canvas_x, canvas_y)
+        return hit_segment[0] if hit_segment is not None else None
+
+    def _distance_to_segment(
+        self,
+        px: float,
+        py: float,
+        x1: float,
+        y1: float,
+        x2: float,
+        y2: float,
+    ) -> float:
+        """
+        Summary:
+            点 (px, py) と線分 (x1, y1)-(x2, y2) の最短ユークリッド距離を算出します。
+        Description:
+            線分方向ベクトルへの正射影パラメータ t を [0, 1] へクランプして最近点との距離を返します。
+        Args:
+            px: float - 判定点のX座標。
+            py: float - 判定点のY座標。
+            x1: float - 線分始点のX座標。
+            y1: float - 線分始点のY座標。
+            x2: float - 線分終点のX座標。
+            y2: float - 線分終点のY座標。
+        Returns:
+            float - 点と線分の最短距離（ピクセル）。
+        """
+        dx: float = x2 - x1
+        dy: float = y2 - y1
+        seg_len_sq: float = dx * dx + dy * dy
+        if seg_len_sq == 0.0:
+            return math.hypot(px - x1, py - y1)
+        # 正射影パラメータを線分範囲 [0, 1] にクランプして最近点との距離を求める
+        t: float = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / seg_len_sq))
+        return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
+
+    def _on_left_press(self, event: tk.Event) -> None:
+        """
+        Summary:
+            左クリック時に接続確定・キャンセル、ポート接続開始、ノード選択・ドラッグ、ラベル／線分ドラッグ開始、または選択解除を行います。
+        Description:
+            接続モード中は全ノードのポート判定を優先し、別ノードのポートまたは本体クリックで矢印を確定します。
+            通常時は表示中ポート、ノード本体、矢印ラベル、矢印線分の順に判定し、
+            ラベル・線分ヒット時はノード選択状態を変えずにドラッグ準備状態へ遷移します（押下時点では waypoints を変更しません）。
+        Args:
+            event: tk.Event - 左ボタン押下イベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.cvs_workflow.focus_set()
+        cx: float = self.cvs_workflow.canvasx(event.x)
+        cy: float = self.cvs_workflow.canvasy(event.y)
+
+        # 接続作成モード中はドラッグへ入らず、ポート優先のエッジ確定または解除のみを行う
+        if self._connecting_from_id is not None:
+            self._clear_edge_drag_state()
+            from_id: str = self._connecting_from_id
+            from_port: FwsWorkflowPortEnum = self._connecting_from_port
+            hit_port: tuple[str, FwsWorkflowPortEnum] | None = self._find_port_at(cx, cy)
+            hit_node_id: str | None = self._find_node_at(cx, cy)
+            self._cancel_connect_mode()
+            if hit_port is not None and hit_port[0] != from_id:
+                self._add_edge_if_absent(from_id, hit_port[0], from_port, hit_port[1])
+            elif hit_node_id is not None and hit_node_id != from_id:
+                self._add_edge_if_absent(from_id, hit_node_id, from_port, FwsWorkflowPortEnum.AUTO)
+            self.redraw()
+            return
+
+        # 通常時は表示中ポートハンドルを最優先で判定し、ノード移動ではなく接続開始へ遷移する
+        hit_visible_port: tuple[str, FwsWorkflowPortEnum] | None = self._find_port_at(
+            cx,
+            cy,
+            self._get_visible_port_node_ids(),
+        )
+        if hit_visible_port is not None:
+            self._clear_edge_drag_state()
+            port_node_id, port_side = hit_visible_port
+            self._start_connect_mode(port_node_id, (cx, cy), from_port=port_side)
+            self._is_port_drag_connecting = True
+            return
+
+        hit_node_id = self._find_node_at(cx, cy)
+        if hit_node_id is not None:
+            self._clear_edge_drag_state()
+            self._selected_node_id = hit_node_id
+            node: dict[str, Any] = self._nodes[hit_node_id]
+            self._dragging_node_id = hit_node_id
+            self._drag_offset_x = float(node["x"]) - cx
+            self._drag_offset_y = float(node["y"]) - cy
+            self.redraw()
+            fws_gui_wgt_window.emit_event(self, self.EVENT_CVS_WORKFLOW_NODE_SELECT, self._selected_node_id, scope=self._event_scope)
+            return
+
+        # ノードが前面描画のためノード非ヒット時のみ矢印ラベル・線分ドラッグへ入り、選択状態は維持する
+        hit_label_edge_idx: int | None = self._find_edge_label_at(cx, cy)
+        if hit_label_edge_idx is not None:
+            polyline: list[tuple[float, float]] = self._edge_polylines[hit_label_edge_idx]
+            label_cx: float = cx
+            label_cy: float = cy
+            for b_edge_idx, bbox in reversed(self._edge_label_bboxes):
+                if b_edge_idx == hit_label_edge_idx:
+                    label_cx = (bbox[0] + bbox[2]) / 2
+                    label_cy = (bbox[1] + bbox[3]) / 2
+                    break
+            seg_idx: int = self._find_closest_segment_index(polyline, label_cx, label_cy)
+            if seg_idx >= 0:
+                self._begin_edge_drag(hit_label_edge_idx, True, seg_idx, cx, cy)
+                return
+
+        hit_segment: tuple[int, int] | None = self._find_edge_segment_at(cx, cy)
+        if hit_segment is not None:
+            edge_idx, seg_idx = hit_segment
+            self._begin_edge_drag(edge_idx, False, seg_idx, cx, cy)
+            return
+
+        self._dragging_node_id = None
+        self._clear_edge_drag_state()
+        if self._selected_node_id is None:
+            return
+        self._selected_node_id = None
+        self.redraw()
+        fws_gui_wgt_window.emit_event(self, self.EVENT_CVS_WORKFLOW_NODE_SELECT, self._selected_node_id, scope=self._event_scope)
+
+    def _on_left_drag(self, event: tk.Event) -> None:
+        """
+        Summary:
+            左ドラッグ中にポート接続プレビュー更新、矢印線分・ラベルの直交変形、または選択ノードの座標更新を行います。
+        Description:
+            ポートドラッグ接続中は終点候補ポートの強調とプレビュー線を更新し、
+            矢印ドラッグ中はしきい値超過時に作業用折れ線へ展開して対象線分を直交移動（ラベル起点時は label_t も追従）、
+            それ以外はノード座標を最小座標クランプして再描画します。
+        Args:
+            event: tk.Event - 左ドラッグ移動イベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        cx: float = self.cvs_workflow.canvasx(event.x)
+        cy: float = self.cvs_workflow.canvasy(event.y)
+        if self._is_port_drag_connecting:
+            hit_port: tuple[str, FwsWorkflowPortEnum] | None = self._find_port_at(cx, cy)
+            new_hovered_port: tuple[str, FwsWorkflowPortEnum] | None = (
+                hit_port
+                if hit_port is not None and hit_port[0] != self._connecting_from_id
+                else None
+            )
+            if new_hovered_port != self._hovered_port:
+                self._hovered_port = new_hovered_port
+                self._redraw_port_handles()
+            self._draw_connect_preview(cx, cy)
+            return
+
+        if self._dragging_edge_index is not None:
+            if self._dragging_edge_work_polyline is None:
+                # ダブルクリック編集や単クリックを阻害しないよう、一定移動量を超えるまで折れ線を展開しない
+                if (
+                    abs(cx - self._dragging_edge_start_x) < 1.0
+                    and abs(cy - self._dragging_edge_start_y) < 1.0
+                ):
+                    return
+                base_polyline: list[tuple[float, float]] = self._edge_polylines[
+                    self._dragging_edge_index
+                ]
+                work_poly, active_seg, is_horiz = self._prepare_segment_drag(
+                    base_polyline,
+                    self._dragging_edge_seg_index,
+                )
+                self._dragging_edge_work_polyline = work_poly
+                self._dragging_edge_seg_index = active_seg
+                self._dragging_edge_is_horiz = is_horiz
+
+            pts: list[tuple[float, float]] = self._dragging_edge_work_polyline
+            seg: int = self._dragging_edge_seg_index
+            p1: tuple[float, float] = pts[seg]
+            p2: tuple[float, float] = pts[seg + 1]
+            if self._dragging_edge_is_horiz:
+                new_y_f: float = float(max(self._MIN_NODE_COORD, int(round(cy))))
+                pts[seg] = (p1[0], new_y_f)
+                pts[seg + 1] = (p2[0], new_y_f)
+            else:
+                new_x_f: float = float(max(self._MIN_NODE_COORD, int(round(cx))))
+                pts[seg] = (new_x_f, p1[1])
+                pts[seg + 1] = (new_x_f, p2[1])
+
+            edge: dict[str, Any] = self._edges[self._dragging_edge_index]
+            new_waypoints: list[list[int]] = [
+                [int(round(px)), int(round(py))] for px, py in pts[1:-1]
+            ]
+            new_label_t: float | None = (
+                self._project_point_on_segment_t(pts, seg, cx, cy)
+                if self._dragging_edge_is_label
+                else edge["label_t"]
+            )
+            if edge["waypoints"] == new_waypoints and edge["label_t"] == new_label_t:
+                return
+            edge["waypoints"] = new_waypoints
+            edge["label_t"] = new_label_t
+            self.redraw()
+            return
+
+        if self._dragging_node_id is None:
+            return
+        new_x: int = max(self._MIN_NODE_COORD, int(round(cx + self._drag_offset_x)))
+        new_y: int = max(self._MIN_NODE_COORD, int(round(cy + self._drag_offset_y)))
+        node: dict[str, Any] = self._nodes[self._dragging_node_id]
+        if node["x"] == new_x and node["y"] == new_y:
+            return
+        node["x"] = new_x
+        node["y"] = new_y
+        self.redraw()
+
+    def _on_left_release(self, event: tk.Event) -> None:
+        """
+        Summary:
+            左ボタン解放時にポートドラッグ接続の確定・継続・解除、矢印変形経路の簡約確定、またはノードドラッグ終了を行います。
+        Description:
+            ポートドラッグ接続中は別ノードのポートまたは本体上で確定、起点ノード／起点ポート近傍での
+            クリック離しでは接続モードを継続し、余白上で離した場合はキャンセルします。
+            矢印ドラッグ中は作業用折れ線を簡約して waypoints を確定し、現在座標のカーソルを再評価します。
+        Args:
+            event: tk.Event - 左ボタン解放イベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._is_port_drag_connecting:
+            self._is_port_drag_connecting = False
+            from_id: str | None = self._connecting_from_id
+            from_port: FwsWorkflowPortEnum = self._connecting_from_port
+            if from_id is None:
+                return
+            cx: float = self.cvs_workflow.canvasx(event.x)
+            cy: float = self.cvs_workflow.canvasy(event.y)
+            hit_port: tuple[str, FwsWorkflowPortEnum] | None = self._find_port_at(cx, cy)
+            if hit_port is not None and hit_port[0] != from_id:
+                self._cancel_connect_mode()
+                self._add_edge_if_absent(from_id, hit_port[0], from_port, hit_port[1])
+                self.redraw()
+                return
+
+            hit_node_id: str | None = self._find_node_at(cx, cy)
+            if hit_node_id is not None and hit_node_id != from_id:
+                self._cancel_connect_mode()
+                self._add_edge_if_absent(from_id, hit_node_id, from_port, FwsWorkflowPortEnum.AUTO)
+                self.redraw()
+                return
+
+            # 起点ノードまたは起点ポート近傍で離した場合はワンクリック接続操作として継続する
+            start_node: dict[str, Any] | None = self._nodes.get(from_id)
+            near_start_port: bool = False
+            if start_node is not None and from_port != FwsWorkflowPortEnum.AUTO:
+                spx, spy = self._get_port_position(start_node, from_port)
+                near_start_port = math.hypot(cx - spx, cy - spy) <= self._PORT_HIT_RADIUS
+            if hit_node_id == from_id or near_start_port:
+                return
+
+            self._cancel_connect_mode()
+            self.redraw()
+            return
+
+        if self._dragging_edge_index is not None:
+            edge_idx: int = self._dragging_edge_index
+            work_polyline: list[tuple[float, float]] | None = self._dragging_edge_work_polyline
+            if work_polyline is not None and 0 <= edge_idx < len(self._edges):
+                simplified: list[tuple[float, float]] = self._simplify_polyline(work_polyline)
+                if len(simplified) <= 2:
+                    self._edges[edge_idx]["waypoints"] = []
+                else:
+                    self._edges[edge_idx]["waypoints"] = [
+                        [int(round(px)), int(round(py))]
+                        for px, py in simplified[1:-1]
+                    ]
+            cx = self.cvs_workflow.canvasx(event.x)
+            cy = self.cvs_workflow.canvasy(event.y)
+            self._clear_edge_drag_state()
+            self._hovered_node_id = self._find_node_with_port_margin(cx, cy)
+            self._hovered_port = self._find_port_at(cx, cy, self._get_visible_port_node_ids())
+            self.redraw()
+            self._update_hover_cursor(cx, cy)
+            return
+
+        self._dragging_node_id = None
+        self._clear_edge_drag_state()
+
+    def _update_hover_cursor(self, canvas_x: float, canvas_y: float) -> None:
+        """
+        Summary:
+            通常時のポインタ位置に応じてキャンバスカーソル形状を切り替えます。
+        Description:
+            ポート（crosshair）・ノード本体（既定）・矢印ラベル（fleur）・
+            水平線分（sb_v_double_arrow）・垂直線分（sb_h_double_arrow）の優先順で判定します。
+        Args:
+            canvas_x: float - キャンバス論理X座標。
+            canvas_y: float - キャンバス論理Y座標。
+        Returns:
+            None - 戻り値なし。
+        """
+        desired_cursor: str = ""
+        if self._hovered_port is not None:
+            desired_cursor = "crosshair"
+        elif self._find_node_at(canvas_x, canvas_y) is not None:
+            desired_cursor = ""
+        elif self._find_edge_label_at(canvas_x, canvas_y) is not None:
+            desired_cursor = "fleur"
+        else:
+            hit_seg: tuple[int, int] | None = self._find_edge_segment_at(canvas_x, canvas_y)
+            if hit_seg is not None:
+                edge_idx, seg_idx = hit_seg
+                polyline: list[tuple[float, float]] = self._edge_polylines[edge_idx]
+                if self._is_segment_horizontal(polyline[seg_idx], polyline[seg_idx + 1]):
+                    desired_cursor = "sb_v_double_arrow"
+                else:
+                    desired_cursor = "sb_h_double_arrow"
+        if self.cvs_workflow.cget("cursor") != desired_cursor:
+            self.cvs_workflow.configure(cursor=desired_cursor)
+
+    def _on_mouse_motion(self, event: tk.Event) -> None:
+        """
+        Summary:
+            マウス移動に合わせて接続プレビュー線およびポートハンドルのホバー状態を更新します。
+        Description:
+            接続作成モード中は他ノードポートの強調とプレビュー線を更新し、
+            通常時はホバー中ノード・ポートの変化に応じてハンドル再描画とカーソル切替を行います。
+        Args:
+            event: tk.Event - マウス移動イベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        cx: float = self.cvs_workflow.canvasx(event.x)
+        cy: float = self.cvs_workflow.canvasy(event.y)
+        if self._connecting_from_id is not None:
+            hit_port: tuple[str, FwsWorkflowPortEnum] | None = self._find_port_at(cx, cy)
+            new_hovered_port: tuple[str, FwsWorkflowPortEnum] | None = (
+                hit_port
+                if hit_port is not None and hit_port[0] != self._connecting_from_id
+                else None
+            )
+            if new_hovered_port != self._hovered_port:
+                self._hovered_port = new_hovered_port
+                self._redraw_port_handles()
+            self._draw_connect_preview(cx, cy)
+            return
+
+        prev_hovered_node_id: str | None = self._hovered_node_id
+        prev_hovered_port: tuple[str, FwsWorkflowPortEnum] | None = self._hovered_port
+        self._hovered_node_id = self._find_node_with_port_margin(cx, cy)
+        self._hovered_port = self._find_port_at(cx, cy, self._get_visible_port_node_ids())
+        if (
+            self._hovered_node_id != prev_hovered_node_id
+            or self._hovered_port != prev_hovered_port
+        ):
+            self._redraw_port_handles()
+
+        self._update_hover_cursor(cx, cy)
+
+    def _on_canvas_leave(self, _event: tk.Event) -> None:
+        """
+        Summary:
+            ポインタがキャンバス外へ出た際にホバー状態をクリアしてポート表示を更新します。
+        Description:
+            接続作成モード中・ノードドラッグ中・矢印ドラッグ中は操作状態を維持しつつ、ホバー状態のみ解除します。
+        Args:
+            _event: tk.Event - ポインタ退出イベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        changed: bool = self._hovered_node_id is not None or self._hovered_port is not None
+        self._hovered_node_id = None
+        self._hovered_port = None
+        if changed:
+            self._redraw_port_handles()
+        if (
+            self._connecting_from_id is None
+            and self._dragging_node_id is None
+            and self._dragging_edge_index is None
+            and self.cvs_workflow.cget("cursor") != ""
+        ):
+            self.cvs_workflow.configure(cursor="")
+
+    def _draw_connect_preview(self, target_x: float, target_y: float) -> None:
+        """
+        Summary:
+            接続起点から現在ポインタ位置（またはスナップ先ポート）までの破線プレビュー線のみを再描画します。
+        Description:
+            全体再描画によるちらつきを避けるため connect_preview タグのみを削除・再生成します。
+            起点ポートが指定辺なら固定し、他ノードのポートにホバー中なら終点をその座標へスナップします。
+        Args:
+            target_x: float - プレビュー終点のキャンバスX座標。
+            target_y: float - プレビュー終点のキャンバスY座標。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.cvs_workflow.delete("connect_preview")
+        if self._connecting_from_id is None:
+            return
+        from_node: dict[str, Any] | None = self._nodes.get(self._connecting_from_id)
+        if from_node is None:
+            return
+
+        if self._connecting_from_port != FwsWorkflowPortEnum.AUTO:
+            start_x, start_y = self._get_port_position(from_node, self._connecting_from_port)
+        else:
+            fx: float = float(from_node["x"])
+            fy: float = float(from_node["y"])
+            nw: float = float(self._node_width)
+            nh: float = float(self._node_height)
+            # ポインタの相対方向に応じて起点ノード矩形の4辺中央（矩形内は中心）を始点とする
+            if target_y > fy + nh:
+                start_x, start_y = (fx + nw / 2, fy + nh)
+            elif target_y < fy:
+                start_x, start_y = (fx + nw / 2, fy)
+            elif target_x > fx + nw:
+                start_x, start_y = (fx + nw, fy + nh / 2)
+            elif target_x < fx:
+                start_x, start_y = (fx, fy + nh / 2)
+            else:
+                start_x, start_y = (fx + nw / 2, fy + nh / 2)
+
+        end_x: float = target_x
+        end_y: float = target_y
+        if self._hovered_port is not None and self._hovered_port[0] != self._connecting_from_id:
+            target_node: dict[str, Any] | None = self._nodes.get(self._hovered_port[0])
+            if target_node is not None:
+                end_x, end_y = self._get_port_position(target_node, self._hovered_port[1])
+
+        palette: dict[str, str] = self._get_palette()
+        self.cvs_workflow.create_line(
+            start_x,
+            start_y,
+            end_x,
+            end_y,
+            fill=palette["accent_bg"],
+            width=2,
+            dash=(4, 3),
+            arrow=tk.LAST,
+            tags="connect_preview",
+        )
+
+    def _on_double_click(self, event: tk.Event) -> None:
+        """
+        Summary:
+            ポートまたはノードのダブルクリックで接続作成モードを開始し、矢印のダブルクリックでラベルを編集します。
+        Description:
+            表示中ポートにヒットした場合はその辺を起点辺として接続を開始し、
+            ノード本体ヒット時は AUTO で開始、矢印・ラベルヒット時はラベル編集ダイアログを開きます。
+        Args:
+            event: tk.Event - ダブルクリックイベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        cx: float = self.cvs_workflow.canvasx(event.x)
+        cy: float = self.cvs_workflow.canvasy(event.y)
+        hit_port: tuple[str, FwsWorkflowPortEnum] | None = self._find_port_at(
+            cx,
+            cy,
+            self._get_visible_port_node_ids(),
+        )
+        if hit_port is not None:
+            self._start_connect_mode(hit_port[0], (cx, cy), from_port=hit_port[1])
+            return
+        hit_node_id: str | None = self._find_node_at(cx, cy)
+        if hit_node_id is not None:
+            self._start_connect_mode(hit_node_id, (cx, cy), from_port=FwsWorkflowPortEnum.AUTO)
+            return
+        edge_idx: int | None = self._find_edge_at(cx, cy)
+        if edge_idx is not None:
+            self._edit_edge_label_by_index(edge_idx)
+
+    def _on_right_click(self, event: tk.Event) -> None:
+        """
+        Summary:
+            右クリック位置に応じてノード・矢印・余白の各コンテキストメニューを表示します。
+        Description:
+            矢印ヒット時は始点・終点の接続辺ラジオ選択状態とリセット項目の有効状態を同期した上でポップアップします。
+        Args:
+            event: tk.Event - 右クリックイベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        cx: float = self.cvs_workflow.canvasx(event.x)
+        cy: float = self.cvs_workflow.canvasy(event.y)
+        hit_node_id: str | None = self._find_node_at(cx, cy)
+        if hit_node_id is not None:
+            self._context_target_node_id = hit_node_id
+            self._context_target_edge_index = None
+            target_menu: tk.Menu = self.mnu_node
+        else:
+            hit_edge_idx: int | None = self._find_edge_at(cx, cy)
+            self._context_target_node_id = None
+            self._context_target_edge_index = hit_edge_idx
+            if hit_edge_idx is not None:
+                edge: dict[str, Any] = self._edges[hit_edge_idx]
+                self._var_edge_from_port.set(edge["from_port"])
+                self._var_edge_to_port.set(edge["to_port"])
+                can_reset: bool = bool(edge["waypoints"]) or edge["label_t"] is not None
+                self.mnu_edge.entryconfigure(
+                    self._MENU_LABEL_RESET_ROUTE,
+                    state=tk.NORMAL if can_reset else tk.DISABLED,
+                )
+                target_menu = self.mnu_edge
+            else:
+                target_menu = self.mnu_background
+
+        try:
+            target_menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            target_menu.grab_release()
+
+    def _on_escape_key(self, _event: tk.Event) -> None:
+        """
+        Summary:
+            Escape キー押下時に接続作成モードをキャンセルして通常状態へ戻します。
+        Description:
+            接続モード中の場合のみ起点IDとカーソルを解除して再描画します。
+        Args:
+            _event: tk.Event - Escape キーイベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._connecting_from_id is None:
+            return
+        self._cancel_connect_mode()
+        self.redraw()
+
+    def _on_mouse_wheel(self, event: tk.Event) -> None:
+        """
+        Summary:
+            マウスホイール操作でワークフローキャンバスを縦スクロールします。
+        Description:
+            Windows の標準ホイール刻み幅（120単位）をスクロールユニットへ換算します。
+        Args:
+            event: tk.Event - マウスホイールイベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.cvs_workflow.yview_scroll(-1 * (event.delta // 120), "units")
+
+    def _on_shift_mouse_wheel(self, event: tk.Event) -> None:
+        """
+        Summary:
+            Shift+マウスホイール操作でワークフローキャンバスを横スクロールします。
+        Description:
+            Windows の標準ホイール刻み幅（120単位）を横スクロールユニットへ換算します。
+        Args:
+            event: tk.Event - Shift+マウスホイールイベント。
+        Returns:
+            None - 戻り値なし。
+        """
+        self.cvs_workflow.xview_scroll(-1 * (event.delta // 120), "units")
+
+    def _start_connect_mode(
+        self,
+        node_id: str,
+        pointer_pos: tuple[float, float] | None = None,
+        from_port: FwsWorkflowPortEnum = FwsWorkflowPortEnum.AUTO,
+    ) -> None:
+        """
+        Summary:
+            指定ノード（および接続辺）を起点として接続作成モードを開始します。
+        Description:
+            ドラッグ状態を解除した上で起点ID・起点辺・クロスヘアカーソル・フォーカスを設定して再描画し、
+            ポインタ座標が渡された場合は初期プレビュー線を描画します。
+        Args:
+            node_id: str - 接続起点とするノードID。
+            pointer_pos: tuple[float, float] | None - 初期プレビュー線終点のキャンバス座標。
+            from_port: FwsWorkflowPortEnum - 接続起点の辺種別。既定値は AUTO。
+        Returns:
+            None - 戻り値なし。
+        """
+        if node_id not in self._nodes:
+            return
+        self._dragging_node_id = None
+        self._clear_edge_drag_state()
+        self._is_port_drag_connecting = False
+        self._connecting_from_id = node_id
+        self._connecting_from_port = from_port
+        self._hovered_port = None
+        self.cvs_workflow.configure(cursor="crosshair")
+        self.cvs_workflow.focus_set()
+        self.redraw()
+        if pointer_pos is not None:
+            self._draw_connect_preview(pointer_pos[0], pointer_pos[1])
+
+    def _start_connect_from_context(self) -> None:
+        """
+        Summary:
+            右クリック対象ノードを起点として接続作成モードを開始します。
+        Description:
+            退避した対象ノードIDを用いて共通の接続開始処理を呼び出します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._context_target_node_id is None:
+            return
+        self._start_connect_mode(self._context_target_node_id)
+
+    def _cancel_connect_mode(self) -> None:
+        """
+        Summary:
+            接続作成モードを解除し、プレビュー線とカーソル表示を通常状態へ戻します。
+        Description:
+            接続起点ノードID・起点ポート辺・ドラッグ接続フラグ・ホバーポートをリセットし、
+            仮接続プレビュー線を削除してカーソル設定を解除します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._connecting_from_id = None
+        self._connecting_from_port = FwsWorkflowPortEnum.AUTO
+        self._is_port_drag_connecting = False
+        self._hovered_port = None
+        self.cvs_workflow.delete("connect_preview")
+        self.cvs_workflow.configure(cursor="")
+
+    def _set_context_edge_port(self, is_from: bool, port: FwsWorkflowPortEnum) -> None:
+        """
+        Summary:
+            右クリック対象矢印の始点または終点接続辺を更新して再描画します。
+        Description:
+            退避された対象エッジインデックスが有効範囲内であれば from_port または to_port を更新し、
+            waypoints と label_t をリセットして再描画します。
+        Args:
+            is_from: bool - 始点辺を変更する場合は True、終点辺を変更する場合は False。
+            port: FwsWorkflowPortEnum - 設定する接続辺種別。
+        Returns:
+            None - 戻り値なし。
+        """
+        edge_idx: int | None = self._context_target_edge_index
+        if edge_idx is None or edge_idx < 0 or edge_idx >= len(self._edges):
+            return
+        key: str = "from_port" if is_from else "to_port"
+        edge: dict[str, Any] = self._edges[edge_idx]
+        edge[key] = port.value
+        edge["waypoints"] = []
+        edge["label_t"] = None
+        self.redraw()
+
+    def _edit_context_edge_label(self) -> None:
+        """
+        Summary:
+            右クリック対象矢印のラベル編集ダイアログを開きます。
+        Description:
+            退避された対象エッジインデックスが有効な場合にラベル編集処理を呼び出します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._context_target_edge_index is None:
+            return
+        self._edit_edge_label_by_index(self._context_target_edge_index)
+
+    def _edit_edge_label_by_index(self, edge_idx: int) -> None:
+        """
+        Summary:
+            指定インデックスの矢印ラベルをダイアログ入力で更新します。
+        Description:
+            fws_gui_util_dialog.ask_string() を用いてラベル入力を受け付け、
+            キャンセル（None）の場合は変更せず、空文字の場合はラベルを解除して再描画します。
+        Args:
+            edge_idx: int - 編集対象エッジのインデックス。
+        Returns:
+            None - 戻り値なし。
+        """
+        if edge_idx < 0 or edge_idx >= len(self._edges):
+            return
+        current_label: str = self._edges[edge_idx]["label"]
+        new_label: str | None = fws_gui_util_dialog.ask_string(
+            "矢印ラベル編集",
+            "ラベルを入力してください（空欄で解除）:",
+            initial_value=current_label,
+            allow_empty=True,
+            parent=self,
+        )
+        if new_label is None:
+            return
+        self._edges[edge_idx]["label"] = new_label
+        if not new_label.strip():
+            self._edges[edge_idx]["label_t"] = None
+        self.redraw()
+
+    def _reset_context_edge_route(self) -> None:
+        """
+        Summary:
+            右クリック対象矢印の手動経路とラベル位置を既定状態へリセットして再描画します。
+        Description:
+            退避された対象エッジインデックスが有効範囲内であれば waypoints を空、label_t を None に戻します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        edge_idx: int | None = self._context_target_edge_index
+        if edge_idx is None or edge_idx < 0 or edge_idx >= len(self._edges):
+            return
+        self._edges[edge_idx]["waypoints"] = []
+        self._edges[edge_idx]["label_t"] = None
+        self.redraw()
+
+    def _delete_context_edge(self) -> None:
+        """
+        Summary:
+            右クリック対象矢印をエッジ一覧から削除して再描画します。
+        Description:
+            退避された対象エッジインデックスが有効範囲内であれば削除し、参照位置をクリアします。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._clear_edge_drag_state()
+        edge_idx: int | None = self._context_target_edge_index
+        self._context_target_edge_index = None
+        if edge_idx is None or edge_idx < 0 or edge_idx >= len(self._edges):
+            return
+        self._edges.pop(edge_idx)
+        self.redraw()
+    #endregion
+#endregion
+<<<FWS_FILE_END path="gui/widgets/fws_gui_wgt_workflow_canvas.py" >>>

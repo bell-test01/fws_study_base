@@ -3,19 +3,24 @@ Summary:
     fws_sqlite 単体動作確認デモモジュール。
 Description:
     インメモリSQLite（":memory:"）を用いてテーブル作成・トランザクション登録・
-    execute_fetch_all 一覧取得・execute_scalar 件数取得を確認するデモUIを構築します。
+    execute_fetch_all 一覧取得・execute_scalar 件数取得を確認し、
+    ボタン押下時に一時ファイル上で initialize_database / execute_script_file を
+    検証するデモUIを構築します。
 Attachment:
-    fws_apps/tkinter/fws_dev_preview/docs_fws_dev_preview/implementation_plan.md
+    fws_tools/tkinter/fws_dev_preview/docs_fws_dev_preview/implementation_plan.md
 Version:
-    2.3.0.0
+    1.0.0.0
 """
 
 from collections.abc import Callable
 from functools import partial
+from pathlib import Path
 import sqlite3
+import tempfile
 import tkinter as tk
 from tkinter import ttk
 
+from fws_lib.constant import fws_const_lib
 from fws_lib.general import fws_sqlite
 
 
@@ -115,6 +120,47 @@ def _on_reload_click(
     log_callback("fws_sqlite", f"一覧を再取得しました (総件数={total_count})")
 
 
+def _on_verify_sql_file_click(
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        一時ディレクトリ上で initialize_database と execute_script_file の動作を検証します。
+    Description:
+        ボタン押下時のみ一時SQLファイルと一時DBを作成し、スキーマ初期化・初期データ投入・
+        件数取得を実行してイベントログへ結果を出力します。
+    Args:
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    with tempfile.TemporaryDirectory(prefix="fws_sqlite_demo_") as tmp_dir:
+        tmp_path: Path = Path(tmp_dir)
+        schema_sql_path: Path = tmp_path / "schema.sql"
+        seed_sql_path: Path = tmp_path / "seed.sql"
+        db_path: Path = tmp_path / "demo.db"
+
+        schema_sql_path.write_text(
+            "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);",
+            encoding=fws_const_lib.ENCODING_TYPE_UTF_8,
+        )
+        seed_sql_path.write_text(
+            "INSERT INTO items (name) VALUES ('alpha'), ('beta'), ('gamma');",
+            encoding=fws_const_lib.ENCODING_TYPE_UTF_8,
+        )
+
+        fws_sqlite.initialize_database(db_path, schema_sql_path)
+        with fws_sqlite.FwsSqlite(db_path) as fws_sqlite_tmp_obj:
+            fws_sqlite_tmp_obj.execute_script_file(seed_sql_path)
+            item_count: int = int(
+                fws_sqlite_tmp_obj.execute_scalar("SELECT COUNT(*) FROM items", default=0)
+            )
+    log_callback(
+        "fws_sqlite",
+        f"initialize_database / execute_script_file 検証完了: items={item_count} 件",
+    )
+
+
 def _on_container_destroy(
     container: ttk.Frame,
     fws_sqlite_obj: fws_sqlite.FwsSqlite,
@@ -151,6 +197,9 @@ def build_demo(
         log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
     Returns:
         None - 戻り値なし。
+    Example:
+        build_demo(frm_stage, log_callback)
+        # -> None (デモUIを指定フレーム内へ構築)
     """
     parent.columnconfigure(0, weight=1)
     parent.rowconfigure(0, weight=1)
@@ -223,6 +272,15 @@ def build_demo(
             lbl_count,
             log_callback,
         ),
+    )
+
+    btn_verify_sql_file: ttk.Button = ttk.Button(
+        frm_root,
+        text="SQLファイル初期化検証 (initialize_database / execute_script_file)",
+        command=partial(_on_verify_sql_file_click, log_callback),
+    )
+    btn_verify_sql_file.grid(
+        row=2, column=0, columnspan=5, pady=(6, 0), sticky=tk.W
     )
 
     _refresh_memo_list(fws_sqlite_obj, lst_memos, lbl_count)

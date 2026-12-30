@@ -2,20 +2,24 @@
 Summary:
     fws_exception_core 単体動作確認デモモジュール。
 Description:
-    format_exception_traceback / build_error_summary / record_exception_log の動作を
-    ボタン操作トリガーで確認するデモUIを構築します。
+    format_exception_traceback / build_error_summary / record_exception_log /
+    setup_global_exception_handler の動作をボタン操作トリガーで確認するデモUIを構築します
+    （初期構築時はグローバルフック登録や例外発生を行いません）。
 Attachment:
     なし
 Version:
-    5.8.0.0
+    1.0.0.0
 """
 #region imports
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
+import sys
 import tempfile
+import threading
 import tkinter as tk
 from tkinter import ttk
+from typing import Any
 
 from fws_lib.general import fws_exception_core
 from fws_lib.general import fws_log
@@ -153,6 +157,80 @@ def _on_record_log_click(
     log_callback("fws_exception_core", f"ログ記録完了 [{tag}]: {detail}")
 
 
+def _on_global_handler_test_click(
+    fws_logger_obj: fws_log.FwsLogger,
+    ent_message: ttk.Entry,
+    txt_result: tk.Text,
+    txt_log: tk.Text,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        setup_global_exception_handler を一時登録して sys / threading フック動作を確認します。
+    Description:
+        元の sys.excepthook / threading.excepthook を退避し、一時的な記録用ダミーハンドラを挟んだ上で
+        setup_global_exception_handler() を登録します。sys / threading 各フックへサンプル例外および
+        KeyboardInterrupt を直接渡して CRITICAL ログ出力・中断無視を確認後、finally で元のフックへ復元します。
+    Args:
+        fws_logger_obj: fws_log.FwsLogger - 出力先ロガーインスタンス。
+        ent_message: ttk.Entry - 例外メッセージ入力欄。
+        txt_result: tk.Text - 実行結果表示テキスト欄。
+        txt_log: tk.Text - ログプレビュー表示テキスト欄。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    detail: str = ent_message.get().strip() or "グローバル例外ハンドラ確認用エラー"
+    saved_sys_hook: Any = sys.excepthook
+    saved_threading_hook: Any = threading.excepthook
+    delegated_calls: list[str] = []
+
+    def _dummy_sys_hook(exc_type: type[BaseException], _val: BaseException, _tb: Any) -> None:
+        delegated_calls.append(f"sys:{exc_type.__name__}")
+
+    def _dummy_threading_hook(args: threading.ExceptHookArgs) -> None:
+        exc_name: str = args.exc_type.__name__ if args.exc_type is not None else "None"
+        delegated_calls.append(f"threading:{exc_name}")
+
+    try:
+        # 標準stderrへトレースバックを溢れさせず委譲確認するため一時ダミーを元ハンドラとして差し込む
+        sys.excepthook = _dummy_sys_hook
+        threading.excepthook = _dummy_threading_hook
+        fws_exception_core.setup_global_exception_handler(fws_logger_obj)
+
+        sample_sys_err: ValueError = _capture_sample_exception(f"[sys] {detail}")
+        sys.excepthook(type(sample_sys_err), sample_sys_err, sample_sys_err.__traceback__)
+        sys.excepthook(KeyboardInterrupt, KeyboardInterrupt(), None)
+
+        sample_thread_err: RuntimeError = RuntimeError(f"[thread] {detail}")
+        thread_args: threading.ExceptHookArgs = threading.ExceptHookArgs(
+            (type(sample_thread_err), sample_thread_err, None, threading.current_thread())
+        )
+        threading.excepthook(thread_args)
+    finally:
+        sys.excepthook = saved_sys_hook
+        threading.excepthook = saved_threading_hook
+
+    restored_ok: bool = (
+        sys.excepthook is saved_sys_hook
+        and threading.excepthook is saved_threading_hook
+    )
+    summary_text: str = (
+        "[setup_global_exception_handler 検証結果]\n"
+        f"委譲呼び出し: {delegated_calls}\n"
+        f"元ハンドラ復元: {restored_ok}\n"
+        "※ 下部ログプレビューで [CRITICAL] [UNCAUGHT_EXCEPTION] / "
+        "[UNCAUGHT_THREAD_EXCEPTION] を確認できます。"
+    )
+    txt_result.delete("1.0", tk.END)
+    txt_result.insert("1.0", summary_text)
+    _refresh_log_preview(txt_log)
+    log_callback(
+        "fws_exception_core",
+        f"setup_global_exception_handler 一時検証完了 (復元={restored_ok})",
+    )
+
+
 def _on_parent_destroy(
     parent: ttk.Frame,
     fws_logger_obj: fws_log.FwsLogger,
@@ -284,7 +362,21 @@ def build_demo(
             log_callback,
         ),
     )
-    btn_record.pack(side=tk.LEFT)
+    btn_record.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_global_hook: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="setup_global_exception_handler 検証",
+        command=partial(
+            _on_global_handler_test_click,
+            fws_logger_obj,
+            ent_message,
+            txt_result,
+            txt_log,
+            log_callback,
+        ),
+    )
+    btn_global_hook.pack(side=tk.LEFT)
 
     _refresh_log_preview(txt_log)
 #endregion

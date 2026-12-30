@@ -2,46 +2,92 @@
 Summary:
     fws_gui_wgt_hyperlink 単体動作確認デモモジュール。
 Description:
-    FwsHyperlink のクリック遷移コールバック差し替え、set_link によるURL/表示テキスト切替、
+    FwsHyperlink の @on_event によるクリックイベント通知、set_link によるURL/表示テキスト切替、
     ドラッグ選択コピー、水平スクロール動作、および refresh_theme() によるテーマ連動を確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    5.9.0.0
+    1.0.0.0
 """
-
+#region imports
 from collections.abc import Callable
 from functools import partial
 import tkinter as tk
 from tkinter import ttk
 
 from fws_lib.gui.widgets import fws_gui_wgt_hyperlink
+from fws_lib.gui.widgets import fws_gui_wgt_window
+#endregion
 
+#region constants
 _LONG_SAMPLE_URL: str = (
     "https://example.invalid/fws_lib/gui/widgets/fws_gui_wgt_hyperlink"
     "?mode=horizontal_scroll_check&drag_select=ctrl_c_copy_enabled"
 )
+#endregion
 
 
-def _on_link_click(
-    lbl_status: ttk.Label,
-    log_callback: Callable[[str, str], None],
-    url: str,
-) -> None:
+#region classes
+class FwsDemoHyperlinkEventHandler:
     """
     Summary:
-        ハイパーリンククリック時に外部ブラウザ起動を行わず遷移先URLをログ記録します。
+        FwsHyperlink のクリックイベントを受信してログ記録するハンドラクラス。
     Description:
-        set_callbacks() に登録されたデモ用ハンドラとして動作し、クリックされた URL を画面表示とログへ記録します。
-    Args:
-        lbl_status: ttk.Label - 状態表示ラベル。
-        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
-        url: str - クリックされた遷移先URL文字列。
-    Returns:
-        None - 戻り値なし。
+        @on_event で EVENT_TXT_HYPERLINK_CLICK を購読し、
+        デモでは外部ブラウザ起動を行わずにラベル表示とログ出力を行います。
+    Example:
+        fws_demo_hyperlink_event_handler_obj = FwsDemoHyperlinkEventHandler(lbl_status, log_callback)
+        # -> <FwsDemoHyperlinkEventHandler object>
     """
-    lbl_status.configure(text=f"クリック通知受信: {url}")
-    log_callback("FwsHyperlink", f"リンククリック検知: {url}")
+
+    #region Constructor
+    def __init__(
+        self,
+        lbl_status: ttk.Label,
+        log_callback: Callable[[str, str], None],
+    ) -> None:
+        """
+        Summary:
+            状態表示ラベルとログコールバックを保持して初期化します。
+        Args:
+            lbl_status: ttk.Label - 状態表示ラベル。
+            log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_demo_hyperlink_event_handler_obj = FwsDemoHyperlinkEventHandler(lbl_status, log_callback)
+            # -> <FwsDemoHyperlinkEventHandler object>
+        """
+        self._lbl_status: ttk.Label = lbl_status
+        """ttk.Label - 状態表示ラベル"""
+        self._log_callback: Callable[[str, str], None] = log_callback
+        """Callable[[str, str], None] - イベントログ追記コールバック"""
+    #endregion
+
+    #region Public Methods
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_hyperlink.FwsHyperlink.EVENT_TXT_HYPERLINK_CLICK
+    )
+    def txt_hyperlink_click(self, url: str) -> None:
+        """
+        Summary:
+            ハイパーリンククリックイベント受信時に外部ブラウザ起動を行わず遷移先URLをログ記録します。
+        Description:
+            EVENT_TXT_HYPERLINK_CLICK 受信時にクリックされた URL を画面表示とログへ記録します。
+        Args:
+            url: str - クリックされた遷移先URL文字列。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ハイパーリンククリック - 外部ブラウザは起動せず、遷移先URLが表示・ログ出力される。
+        """
+        self._lbl_status.configure(text=f"クリック通知受信: {url}")
+        self._log_callback("FwsHyperlink", f"リンククリック検知: {url}")
+    #endregion
+#endregion
+
+
+#region Private Functions
 
 
 def _on_apply_link_click(
@@ -155,6 +201,10 @@ def _on_refresh_theme_click(
     log_callback("FwsHyperlink", "refresh_theme() 実行完了")
 
 
+#endregion
+
+
+#region Public Functions
 def build_demo(
     parent: ttk.Frame,
     log_callback: Callable[[str, str], None],
@@ -163,7 +213,7 @@ def build_demo(
     Summary:
         FwsHyperlink の単体動作確認ステージを構築します。
     Description:
-        外部ブラウザ起動を抑止したコールバック付き FwsHyperlink と、
+        外部ブラウザ起動を抑止する @on_event ハンドラを登録した FwsHyperlink と、
         set_link / 長文URL設定 / クリアを操作できるデモUIを構築します。
     Args:
         parent: ttk.Frame - デモウィジェット配置先の親フレーム。
@@ -184,7 +234,7 @@ def build_demo(
     lbl_guide: ttk.Label = ttk.Label(
         frm_root,
         text=(
-            "短押しクリックでコールバック発火、ドラッグ選択＋Ctrl+Cで文字列コピーができます"
+            "短押しクリックで @on_event 通知発火、ドラッグ選択＋Ctrl+Cで文字列コピーができます"
             "（デモでは外部起動を抑止しログ出力します）。"
         ),
         wraplength=680,
@@ -223,9 +273,15 @@ def build_demo(
     lbl_status: ttk.Label = ttk.Label(frm_root, text="状態: 初期リンク設定済み")
     lbl_status.grid(row=5, column=0, columnspan=2, pady=(4, 0), sticky=tk.W)
 
-    fws_hyperlink_obj.set_callbacks(
-        partial(_on_link_click, lbl_status, log_callback)
+    fws_demo_hyperlink_event_handler_obj: FwsDemoHyperlinkEventHandler = (
+        FwsDemoHyperlinkEventHandler(lbl_status, log_callback)
     )
+    top_window: tk.Misc = parent.winfo_toplevel()
+    if isinstance(
+        top_window,
+        (fws_gui_wgt_window.FwsTk, fws_gui_wgt_window.FwsToplevel),
+    ):
+        top_window.set_event_handler(fws_demo_hyperlink_event_handler_obj)
 
     btn_apply: ttk.Button = ttk.Button(
         frm_buttons,
@@ -280,3 +336,4 @@ def build_demo(
         ),
     )
     btn_refresh_theme.pack(side=tk.LEFT)
+#endregion

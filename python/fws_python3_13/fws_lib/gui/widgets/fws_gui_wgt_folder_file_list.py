@@ -4,15 +4,14 @@ Summary:
 Description:
     ttk.Frame を継承し、内部に tk.Listbox と縦・横 ttk.Scrollbar を配置して、
     指定フォルダ直下の通常ファイルのみをファイル名単一列で一覧表示し、
-    行のダブルクリックでOS標準アプリケーション（または指定コールバック）を起動する
+    行のダブルクリックで @on_event ハンドラ通知（未登録時は OS標準アプリケーション起動）を行う
     シンプルな汎用ウィジェットを提供します。
 Attachment:
     なし
 Version:
-    5.8.0.0
+    1.0.0.0
 """
 #region imports
-from collections.abc import Callable
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
@@ -20,6 +19,8 @@ from typing import Any
 
 from fws_lib.general import fws_process
 from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.utils import fws_gui_util_widget
+from fws_lib.gui.widgets import fws_gui_wgt_window
 #endregion
 
 
@@ -30,13 +31,17 @@ class FwsFolderFileList(ttk.Frame):
         指定フォルダ直下のファイル名一覧表示・ダブルクリック起動ウィジェットクラス。
     Description:
         階層表示や親フォルダ列を持たず、指定されたフォルダ直下のファイルのみをファイル名で一覧表示します。
-        縦横スクロールバーを備え、リスト項目のダブルクリック時にOS関連付けアプリケーション
-        （fws_process.open_by_os）または差し替えられたコールバックへ実ファイルパスを通知します。
+        縦横スクロールバーを備え、リスト項目のダブルクリック時に親ウィンドウへ
+        EVENT_LST_FOLDER_FILE_DOUBLE_CLICK ハンドラが登録されていれば emit_event() で通知し、
+        未登録時は OS関連付けアプリケーション（fws_process.open_by_os）を起動します。
     Example:
         fws_folder_file_list_obj = FwsFolderFileList(parent_frame, folder_path="C:/work/docs")
         fws_folder_file_list_obj.get_file_names()
         # -> ['manual.pdf', 'readme.txt']
     """
+
+    EVENT_LST_FOLDER_FILE_DOUBLE_CLICK: str = "lst_folder_file_double_click"
+    """str - ファイル行ダブルクリック時に送出するイベント名"""
 
     #region Constructor
     def __init__(
@@ -45,7 +50,7 @@ class FwsFolderFileList(ttk.Frame):
         folder_path: str = "",
         height: int = 3,
         ignore_prefixes: tuple[str, ...] = ("~$",),
-        on_file_double_click: Callable[[str], None] | None = None,
+        event_scope: str = "",
         **kwargs: Any,
     ) -> None:
         """
@@ -59,7 +64,7 @@ class FwsFolderFileList(ttk.Frame):
             folder_path: str - 表示対象のフォルダパス（デフォルト ""）。
             height: int - Listbox の表示行数（デフォルト 3）。
             ignore_prefixes: tuple[str, ...] - 除外するファイル名先頭プレフィックス群（デフォルト ("~$",)）。
-            on_file_double_click: Callable[[str], None] | None - ダブルクリック時コールバック（省略時は OS標準アプリで起動）。
+            event_scope: str - 同一イベントを役割別に振り分けるスコープ名（デフォルト ""）。
             **kwargs: Any - ttk.Frame に渡す追加オプション。
         Returns:
             None - 戻り値なし。
@@ -72,36 +77,36 @@ class FwsFolderFileList(ttk.Frame):
         """str - 現在対象としているフォルダパス"""
         self._ignore_prefixes: tuple[str, ...] = tuple(ignore_prefixes)
         """tuple[str, ...] - 一覧から除外するファイル名先頭プレフィックス群"""
+        self._event_scope: str = event_scope
+        """str - イベント送出時に付与するスコープ名"""
         self._file_paths: list[str] = []
         """list[str] - Listbox 各行に対応する実ファイルパスリスト"""
         self._is_disabled: bool = False
         """bool - 非活性状態フラグ"""
-        self._on_file_double_click: Callable[[str], None] | None = on_file_double_click
-        """Callable[[str], None] | None - ファイルダブルクリック時起動コールバック（None時はOS標準アプリで起動）"""
 
         self.rowconfigure(0, weight=1)
         self.columnconfigure(0, weight=1)
 
-        self.scb_v: ttk.Scrollbar = ttk.Scrollbar(self, orient=tk.VERTICAL)
-        """ttk.Scrollbar - 垂直スクロールバー"""
-        self.scb_h: ttk.Scrollbar = ttk.Scrollbar(self, orient=tk.HORIZONTAL)
-        """ttk.Scrollbar - 水平スクロールバー"""
         self.lst_files: tk.Listbox = tk.Listbox(
             self,
             height=height,
             selectmode=tk.SINGLE,
             # 別ウィジェットへフォーカスが移っても選択状態を保持する
             exportselection=False,
-            yscrollcommand=self.scb_v.set,
-            xscrollcommand=self.scb_h.set,
         )
         """tk.Listbox - ファイル名一覧表示用リストボックス"""
-        self.scb_v.configure(command=self.lst_files.yview)
-        self.scb_h.configure(command=self.lst_files.xview)
-
         self.lst_files.grid(row=0, column=0, sticky=tk.NSEW)
-        self.scb_v.grid(row=0, column=1, sticky=tk.NS)
-        self.scb_h.grid(row=1, column=0, sticky=tk.EW)
+
+        self.scb_v: ttk.Scrollbar | None
+        """ttk.Scrollbar | None - 垂直スクロールバー"""
+        self.scb_h: ttk.Scrollbar | None
+        """ttk.Scrollbar | None - 水平スクロールバー"""
+        self.scb_v, self.scb_h = fws_gui_util_widget.attach_scrollbars(
+            self,
+            self.lst_files,
+            enable_vertical=True,
+            enable_horizontal=True,
+        )
 
         self.lst_files.bind("<Double-1>", self._on_double_click)
         fws_gui_util_style.apply_widget_theme(self)
@@ -109,23 +114,6 @@ class FwsFolderFileList(ttk.Frame):
     #endregion
 
     #region Public Methods
-    def set_callbacks(self, on_file_double_click: Callable[[str], None] | None) -> None:
-        """
-        Summary:
-            ファイルダブルクリック時の起動コールバックを設定します。
-        Description:
-            コールバックが指定された場合はその関数を、None が指定された場合は
-            既定の OS関連付け起動（fws_process.open_by_os）を使用します。
-        Args:
-            on_file_double_click: Callable[[str], None] | None - 実ファイルパスを受け取るコールバック関数。
-        Returns:
-            None - 戻り値なし。
-        Example:
-            fws_folder_file_list_obj.set_callbacks(on_open_file)
-            # -> None (ダブルクリック時の起動先をカスタムコールバックへ設定)
-        """
-        self._on_file_double_click = on_file_double_click
-
     def set_folder_path(self, folder_path: str) -> None:
         """
         Summary:
@@ -289,10 +277,12 @@ class FwsFolderFileList(ttk.Frame):
     def _on_double_click(self, event: tk.Event) -> None:
         """
         Summary:
-            リスト行ダブルクリック時に該当ファイルの起動コールバックを呼び出します。
+            リスト行ダブルクリック時にイベント通知または OS関連付け起動を行います。
         Description:
             非活性状態、空一覧、およびアイテム領域外の余白ダブルクリックを除外し、
-            クリック座標が実際に行の描画矩形（bbox）内に含まれる場合のみ対象ファイルパスを通知します。
+            クリック座標が実際に行の描画矩形（bbox）内に含まれる場合のみ処理します。
+            最上位ウィンドウに EVENT_LST_FOLDER_FILE_DOUBLE_CLICK ハンドラが登録済みの場合は
+            emit_event() で通知し、未登録時は既定の OS標準アプリケーションで起動します。
         Args:
             event: tk.Event - ダブルクリックイベントオブジェクト。
         Returns:
@@ -308,9 +298,18 @@ class FwsFolderFileList(ttk.Frame):
         if bbox is None or not (bbox[1] <= event.y < bbox[1] + bbox[3]):
             return
         file_path: str = self._file_paths[index]
-        # 外部コールバック優先、未指定時はOS標準アプリケーションで起動する
-        if self._on_file_double_click is not None:
-            self._on_file_double_click(file_path)
+        # 登録済みハンドラを優先し、未登録時のみOS標準アプリケーションで起動する
+        if fws_gui_wgt_window.has_event_handler(
+            self,
+            self.EVENT_LST_FOLDER_FILE_DOUBLE_CLICK,
+            scope=self._event_scope,
+        ):
+            fws_gui_wgt_window.emit_event(
+                self,
+                self.EVENT_LST_FOLDER_FILE_DOUBLE_CLICK,
+                file_path,
+                scope=self._event_scope,
+            )
         else:
             fws_process.open_by_os(file_path)
     #endregion

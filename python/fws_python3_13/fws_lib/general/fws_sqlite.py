@@ -2,11 +2,12 @@
 Summary:
     SQLite データベース操作モジュール。
 Description:
-    SQLite の接続管理、トランザクション制御、および基本CRUD処理を行います。
+    SQLite の接続管理、トランザクション制御、基本CRUD処理、
+    および SQL ファイル実行・DB 初期化ヘルパーを提供します。
 Attachment:
     なし
 Version:
-    2.5.0.1
+    1.0.0.0
 """
 #region imports
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -14,6 +15,9 @@ from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
 from typing import Any, Self
+
+from fws_lib.constant import fws_const_lib
+from fws_lib.general import fws_file
 #endregion
 
 #region Type
@@ -119,6 +123,7 @@ class FwsSqlite:
         Summary:
             アタッチ対象DBをアタッチします。
         Description:
+            ファイルDBの場合は親ディレクトリを自動作成した上で、
             指定されたエイリアス名とDBパスの組に対して ATTACH DATABASE を実行します。
         Args:
             attache_db_paths: dict[str, str | Path] - アタッチ対象DBのエイリアス名とDBパスの辞書。
@@ -128,6 +133,8 @@ class FwsSqlite:
         # 別DBファイルを別名スキーマとして同一コネクションへ統合し、DB間JOIN等を実行可能にする
         sql_text: str = "ATTACH DATABASE ? AS ?"
         for schema_name, db_path in attache_db_paths.items():
+            if str(db_path) != ":memory:":
+                Path(db_path).resolve().parent.mkdir(parents=True, exist_ok=True)
             self.execute_non_query(sql_text, (str(db_path), schema_name))
     #endregion
 
@@ -403,6 +410,29 @@ class FwsSqlite:
             # -> None
         """
         self._get_connection().executescript(sql_text)
+
+    def execute_script_file(
+        self,
+        sql_path: str | Path,
+        encoding: fws_file.EncodingType = fws_const_lib.ENCODING_TYPE_UTF_8,
+    ) -> None:
+        """
+        Summary:
+            SQLファイルを読み込んでスクリプトを一括実行します。
+        Description:
+            fws_file.read_text_all で指定ファイルの全テキストを読み込み、
+            execute_script を用いてSQL文を一括実行します。
+        Args:
+            sql_path: str | Path - 実行するSQLファイルのパス。
+            encoding: fws_file.EncodingType - ファイルの文字エンコーディング（既定値は fws_const_lib.ENCODING_TYPE_UTF_8）。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_sqlite_obj.execute_script_file("data/init_schema.sql")
+            # -> None（SQLファイルの内容を一括実行）
+        """
+        sql_text: str = fws_file.read_text_all(sql_path, encoding)
+        self.execute_script(sql_text)
     #endregion
 
     #region Private Methods
@@ -421,4 +451,36 @@ class FwsSqlite:
             raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
         return self._connection_obj
     #endregion
+#endregion
+
+
+#region Public Functions
+def initialize_database(
+    db_path: str | Path,
+    sql_paths: str | Path | Sequence[str | Path],
+    encoding: fws_file.EncodingType = fws_const_lib.ENCODING_TYPE_UTF_8,
+) -> None:
+    """
+    Summary:
+        指定されたSQLファイル群を順次実行してSQLiteデータベースを初期化します。
+    Description:
+        単一パス（str または Path）およびパス列（Sequence）の双方を受け付け、
+        with FwsSqlite(db_path) 内で各SQLファイルを順番に execute_script_file で実行します。
+    Args:
+        db_path: str | Path - 初期化対象のSQLiteデータベースファイルパス。
+        sql_paths: str | Path | Sequence[str | Path] - 実行するSQLファイルパスまたはそのシーケンス。
+        encoding: fws_file.EncodingType - SQLファイルの文字エンコーディング（既定値は fws_const_lib.ENCODING_TYPE_UTF_8）。
+    Returns:
+        None - 戻り値なし。
+    Example:
+        initialize_database("data/app.db", ["data/schema.sql", "data/seed.sql"])
+        # -> None（指定SQLファイルを順次実行してDBを初期化）
+    """
+    # 単一 str が Sequence として1文字ずつイテレートされる事故を防ぐためタプルへ正規化する
+    target_paths: Sequence[str | Path] = (
+        (sql_paths,) if isinstance(sql_paths, (str, Path)) else sql_paths
+    )
+    with FwsSqlite(db_path) as fws_sqlite_obj:
+        for sql_path in target_paths:
+            fws_sqlite_obj.execute_script_file(sql_path, encoding)
 #endregion

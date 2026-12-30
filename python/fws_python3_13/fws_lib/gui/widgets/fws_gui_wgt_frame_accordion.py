@@ -7,12 +7,14 @@ Description:
 Attachment:
     なし
 Version:
-    2.5.0.1
+    1.0.0.0
 """
 #region imports
 import tkinter as tk
 from tkinter import ttk
 from typing import Any
+
+from fws_lib.gui.widgets import fws_gui_wgt_window
 #endregion
 
 #region classes
@@ -22,12 +24,16 @@ class FwsFrameAccordion(ttk.Frame):
         アコーディオンブロッククラス。
     Description:
         ttk.Frame を継承し、ヘッダー（タイトルラベル、トグルボタン）とコンテンツコンテナを配置して、
-        トグルボタン押下によるコンテンツ領域の表示・非表示を自律制御します。
+        トグルボタン押下によるコンテンツ領域の表示・非表示を自律制御し、
+        開閉状態変化時に EVENT_FRM_ACCORDION_CHANGE を emit_event() で通知します。
     Example:
         fws_frame_accordion_obj = FwsFrameAccordion(parent_frame, title="詳細設定")
         fws_frame_accordion_obj.get_title()
         # -> '詳細設定'
     """
+
+    EVENT_FRM_ACCORDION_CHANGE: str = "frm_accordion_change"
+    """str - アコーディオンの開閉状態変化時に送出するイベント名"""
 
     #region Constructor
     def __init__(
@@ -35,6 +41,7 @@ class FwsFrameAccordion(ttk.Frame):
         parent: Any,
         title: str = "",
         is_expanded: bool = True,
+        event_scope: str = "",
         **kwargs: Any,
     ) -> None:
         """
@@ -46,6 +53,7 @@ class FwsFrameAccordion(ttk.Frame):
             parent: Any - 親ウィジェット。
             title: str - ヘッダーに表示するタイトル文字列（デフォルト ""）。
             is_expanded: bool - 初期展開状態フラグ（デフォルト True）。
+            event_scope: str - 同一イベントを役割別に振り分けるスコープ名（デフォルト ""）。
             **kwargs: Any - ttk.Frame に渡す追加オプション。
         Returns:
             None - 戻り値なし。
@@ -54,6 +62,8 @@ class FwsFrameAccordion(ttk.Frame):
             # -> <FwsFrameAccordion object>
         """
         super().__init__(parent, style="Border.TFrame", **kwargs)
+        self._event_scope: str = event_scope
+        """str - イベント送出時に付与するスコープ名"""
         self.frm_header: ttk.Frame
         """ttk.Frame - ヘッダーフレーム"""
         self.frm_header_actions: ttk.Frame
@@ -109,7 +119,8 @@ class FwsFrameAccordion(ttk.Frame):
             アコーディオンを展開してコンテンツコンテナを表示します。
         Description:
             既に展開中の場合は何もせず終了します。
-            折りたたみ中の場合はコンテナを表示し、トグルボタン表記を「▼」へ更新して <<AccordionToggled>> 仮想イベントを発行します。
+            折りたたみ中の場合はコンテナを表示し、トグルボタン表記を「▼」へ更新して
+            EVENT_FRM_ACCORDION_CHANGE イベント（引数 True）を emit_event() で通知します。
         Args:
             なし
         Returns:
@@ -119,14 +130,19 @@ class FwsFrameAccordion(ttk.Frame):
             fws_frame_accordion_obj.is_expanded
             # -> True
         """
-        # 既に展開済みなら仮想イベントの重複発火を防ぐため早期リターン
+        # 既に展開済みならイベントの重複発火を防ぐため早期リターン
         if self.is_expanded:
             return
         self.container.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=2, pady=2)
         self.btn_toggle.configure(text="▼")
         self.is_expanded = True
-        # 親側のスクロール領域追従等を促すため状態変更後に仮想イベントを発行
-        self.event_generate("<<AccordionToggled>>")
+        # 親側のスクロール領域追従等を促すため状態変更後にイベントを通知
+        fws_gui_wgt_window.emit_event(
+            self,
+            self.EVENT_FRM_ACCORDION_CHANGE,
+            True,
+            scope=self._event_scope,
+        )
 
     def collapse(self) -> None:
         """
@@ -134,7 +150,8 @@ class FwsFrameAccordion(ttk.Frame):
             アコーディオンを折りたたんでコンテンツコンテナを非表示にします。
         Description:
             既に折りたたみ中の場合は何もせず終了します。
-            展開中の場合はコンテナを非表示にし、トグルボタン表記を「▶」へ更新して <<AccordionToggled>> 仮想イベントを発行します。
+            展開中の場合はコンテナを非表示にし、トグルボタン表記を「▶」へ更新して
+            EVENT_FRM_ACCORDION_CHANGE イベント（引数 False）を emit_event() で通知します。
         Args:
             なし
         Returns:
@@ -144,15 +161,20 @@ class FwsFrameAccordion(ttk.Frame):
             fws_frame_accordion_obj.is_expanded
             # -> False
         """
-        # 既に折りたたみ済みなら仮想イベントの重複発火を防ぐため早期リターン
+        # 既に折りたたみ済みならイベントの重複発火を防ぐため早期リターン
         if not self.is_expanded:
             return
         # 内部ウィジェットの状態を保持したまま非表示化するため pack_forget() を使用する
         self.container.pack_forget()
         self.btn_toggle.configure(text="▶")
         self.is_expanded = False
-        # 親側のスクロール領域追従等を促すため状態変更後に仮想イベントを発行
-        self.event_generate("<<AccordionToggled>>")
+        # 親側のスクロール領域追従等を促すため状態変更後にイベントを通知
+        fws_gui_wgt_window.emit_event(
+            self,
+            self.EVENT_FRM_ACCORDION_CHANGE,
+            False,
+            scope=self._event_scope,
+        )
 
     def toggle(self) -> None:
         """

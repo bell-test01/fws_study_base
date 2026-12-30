@@ -6,16 +6,20 @@ Description:
 Attachment:
     なし
 Version:
-    5.6.0.0
+    1.0.0.0
 """
 from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from datetime import datetime
 import fnmatch
 import os
 from pathlib import Path
 import re
 import shutil
-from typing import Literal
+import tempfile
+from typing import Literal, TextIO
+
+from fws_lib.constant import fws_const_lib
 
 EncodingType = Literal[
     "utf-8",
@@ -200,25 +204,58 @@ def move_file(source_file_path:str|Path,destination_file_path:str|Path)-> None:
     """
     shutil.move(source_file_path, destination_file_path)
 
-def execute_file_or_dir_for_win(target_file_path: str | Path) -> bool:
+@contextmanager
+def open_atomic_write(
+    target_path: str | Path,
+    encoding: str = fws_const_lib.ENCODING_TYPE_UTF_8,
+    newline: str | None = None,
+) -> Iterator[TextIO]:
     """
     Summary:
-        OSの関連付けに従ってファイルを既定のアプリケーションで実行（オープン）する
+        同一ディレクトリ一時ファイルと os.replace() によるアトミック書き込みコンテキストを提供します。
     Description:
-        対象パスが存在する場合に Windows の os.startfile を用いて既定アプリまたはエクスプローラーで開きます。
+        保存先パスを解決し、親ディレクトリが存在しない場合は自動作成した上で、
+        同一ディレクトリに一時ファイル（.<stem>_*.tmp）を作成して yield します。
+        with ブロックが正常終了した際は flush()・os.fsync() を実行し、
+        クローズ確定後に os.replace() で本番ファイルへ置換することで書き込み途中の破損を防止します。
+        例外が発生した場合は一時ファイルを削除し、本来の例外をそのまま再送出します。
     Args:
-        target_file_path: str|Path - 対象のファイルパス（文字列またはPathオブジェクト）
+        target_path: str | Path - 最終的な保存先ファイルパス。
+        encoding: str - テキスト出力時の文字コード（デフォルト: fws_const_lib.ENCODING_TYPE_UTF_8）。
+        newline: str | None - 改行コード制御（CSV出力時は "" を指定）。デフォルトは None。
     Returns:
-        bool - True(ファイル実行を試みる)/False(実行失敗)
+        Iterator[TextIO] - 書き込み用の一時ファイルオブジェクト。
+    Raises:
+        OSError - ディレクトリ作成・一時ファイル書き込み・置換（PermissionError 等を含む）に失敗した場合。
     Example:
-        execute_file_or_dir_for_win("data/report.pdf")
-        # -> True
+        with open_atomic_write("data/config.json") as tmp_file:
+            tmp_file.write("{}")
+        # -> None (クローズ後に data/config.json へアトミック置換)
     """
-    if not is_exists_path(target_file_path):
-        return False
-
-    os.startfile(get_absolute_path(target_file_path))
-    return True
+    resolved_path: Path = Path(target_path).resolve()
+    tmp_path: Path | None = None
+    try:
+        resolved_path.parent.mkdir(parents=True, exist_ok=True)
+        # 同一ファイルシステム上で原子置換(os.replace)を行うため、保存先と同階層に一時ファイルを生成する
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding=encoding,
+            newline=newline,
+            dir=resolved_path.parent,
+            prefix=f".{resolved_path.stem}_",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp_file:
+            tmp_path = Path(tmp_file.name)
+            yield tmp_file
+            tmp_file.flush()
+            os.fsync(tmp_file.fileno())
+        # Windows環境でファイルロック競合を防ぐため、withブロックを抜けてクローズ確定後に置換する
+        os.replace(tmp_path, resolved_path)
+    except Exception:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 def create_dir(target_dir_path:str|Path,is_create_parents:bool=True,is_exist_ok:bool = True)-> None:
     """

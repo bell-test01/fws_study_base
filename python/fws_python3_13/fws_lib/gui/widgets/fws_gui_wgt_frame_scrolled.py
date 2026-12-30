@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.5.0.1
+    1.0.0.0
 """
 #region imports
 import tkinter as tk
@@ -56,8 +56,8 @@ class FwsFrameScrolled(ttk.Frame):
         """ttk.Frame - 外部ウィジェット配置用コンテンツフレーム"""
         self._cvs_scroll: tk.Canvas
         """tk.Canvas - 内部スクロールキャンバス"""
-        self._scb_v: ttk.Scrollbar
-        """ttk.Scrollbar - 垂直スクロールバー"""
+        self._scb_v: ttk.Scrollbar | None
+        """ttk.Scrollbar | None - 垂直スクロールバー"""
         self._cvs_window_id: int
         """int - キャンバス内に作成したコンテンツフレームのウィンドウID"""
         self._last_canvas_width: int = -1
@@ -86,16 +86,14 @@ class FwsFrameScrolled(ttk.Frame):
         self.rowconfigure(0, weight=1)
         self.columnconfigure(0, weight=1)
 
-        self._scb_v = ttk.Scrollbar(self, orient=tk.VERTICAL)
-        self._cvs_scroll = tk.Canvas(
-            self,
-            highlightthickness=0,
-            yscrollcommand=self._scb_v.set,
-        )
-        self._scb_v.configure(command=self._cvs_scroll.yview)
-
+        self._cvs_scroll = tk.Canvas(self, highlightthickness=0)
         self._cvs_scroll.grid(row=0, column=0, sticky="nsew")
-        self._scb_v.grid(row=0, column=1, sticky="ns")
+        self._scb_v, _ = fws_gui_util_widget.attach_scrollbars(
+            self,
+            self._cvs_scroll,
+            enable_vertical=True,
+            enable_horizontal=False,
+        )
 
         self.content_frame = ttk.Frame(self._cvs_scroll)
         self._cvs_window_id = self._cvs_scroll.create_window(

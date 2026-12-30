@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.3.0.0
+    1.0.0.0
 """
 
 from collections.abc import Callable

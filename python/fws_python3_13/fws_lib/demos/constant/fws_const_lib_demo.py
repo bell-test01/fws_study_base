@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    4.0.0.0
+    1.0.0.0
 """
 
 from collections.abc import Callable
@@ -20,9 +20,7 @@ from fws_lib.constant import fws_const_lib
 
 _CONSTANT_NAMES: tuple[str, ...] = (
     "APP_VERSION",
-    "LIB_VERSION",
     "ENCODING_TYPE_UTF_8",
-    "DEFAULT_ENCODING",
     "ERROR_PREFIX",
     "DIR_NAME_DATA",
     "DIR_NAME_OUTPUT",
@@ -32,6 +30,7 @@ _CONSTANT_NAMES: tuple[str, ...] = (
     "FILE_NAME_SESSION",
     "DB_NAME_MASTER_COMMON",
     "FILE_NAME_MASTER_COMMON_DB",
+    "FILE_NAME_INIT_DB_SQL",
 )
 
 
@@ -119,7 +118,7 @@ def build_demo(
     btn_log_all.pack(side=tk.RIGHT)
 
     trv_constants: ttk.Treeview = ttk.Treeview(
-        frm_root, columns=("name", "type", "value"), show="headings", height=13
+        frm_root, columns=("name", "type", "value"), show="headings", height=14
     )
     trv_constants.heading("name", text="定数名")
     trv_constants.heading("type", text="型")

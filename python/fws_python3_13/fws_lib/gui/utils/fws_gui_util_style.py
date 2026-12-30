@@ -7,10 +7,11 @@ Description:
 Attachment:
     なし
 Version:
-    5.9.0.0
+    1.0.0.0
 """
 
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import ttk
 from typing import Any
 
@@ -362,6 +363,30 @@ def _configure_ttk_styles(style: ttk.Style, palette: dict[str, str]) -> None:
         bordercolor=[("focus", palette["accent_bg"])],
     )
 
+    style.configure(
+        "TSpinbox",
+        fieldbackground=palette["input_bg"],
+        background=palette["button_bg"],
+        foreground=palette["fg"],
+        arrowcolor=palette["fg"],
+        bordercolor=palette["border"],
+        insertcolor=palette["fg"],
+        selectbackground=palette["select_bg"],
+        selectforeground=palette["select_fg"],
+    )
+    style.map(
+        "TSpinbox",
+        fieldbackground=[("disabled", palette["disabled_bg"]), ("readonly", palette["input_bg"])],
+        background=[
+            ("disabled", palette["disabled_bg"]),
+            ("pressed", palette["accent_bg"]),
+            ("active", palette["hover_bg"]),
+        ],
+        foreground=[("disabled", palette["disabled_fg"])],
+        arrowcolor=[("disabled", palette["disabled_fg"]), ("pressed", palette["select_fg"])],
+        bordercolor=[("focus", palette["accent_bg"])],
+    )
+
     style.configure("TNotebook", background=palette["root_bg"], bordercolor=palette["border"])
     style.configure(
         "TNotebook.Tab",
@@ -536,24 +561,130 @@ def _configure_ttk_styles(style: ttk.Style, palette: dict[str, str]) -> None:
     )
 
 
+def _resolve_named_font(root: tk.Misc, font_spec: Any) -> tkfont.Font | None:
+    """
+    Summary:
+        フォント指定から tkfont.Font オブジェクトを解決します。
+    Description:
+        font_spec が tkfont.Font の場合はそのまま返却し、名前付きフォント名
+        （文字列または Tcl オブジェクト）として登録済みの場合は nametofont で解決して返却します。
+    Args:
+        root: tk.Misc - フォント名解決の基準ウィジェット。
+        font_spec: Any - tkfont.Font インスタンスまたはフォント名指定。
+    Returns:
+        tkfont.Font | None - 解決された名前付きフォント。解決できない場合は None。
+    """
+    if isinstance(font_spec, tkfont.Font):
+        return font_spec
+    if font_spec is None:
+        return None
+    font_name: str = str(font_spec)
+    if font_name in tkfont.names(root):
+        return tkfont.nametofont(font_name, root=root)
+    return None
+
+
+def get_font_size(root: tk.Misc) -> int:
+    """
+    Summary:
+        アプリケーションの現在の基準フォントサイズ（pt）を取得します。
+    Description:
+        ルートウィンドウの ttk.Style(".") に設定されたフォントを解決してサイズを返し、
+        未設定または解決不可の場合は TkDefaultFont のサイズを正の整数で返却します。
+    Args:
+        root: tk.Misc - 基準ウィジェット。
+    Returns:
+        int - 現在の基準フォントサイズ（絶対値）。
+    Example:
+        current_size = get_font_size(root)
+        print(current_size)
+        # -> 9
+    """
+    top_root: tk.Misc = root.nametowidget(".")
+    style: ttk.Style = ttk.Style(top_root)
+    font_obj: tkfont.Font | None = _resolve_named_font(top_root, style.configure(".", "font"))
+    if font_obj is None:
+        font_obj = tkfont.nametofont("TkDefaultFont", root=top_root)
+    return abs(int(font_obj.cget("size")))
+
+
+def apply_font_size(
+    root: tk.Misc,
+    font_size: int,
+    font_family: str | None = None,
+) -> tkfont.Font:
+    """
+    Summary:
+        アプリケーション全体のフォントサイズ（および任意でファミリ）を一括適用します。
+    Description:
+        ルートウィンドウの ttk.Style(".") フォントと Tk 標準の名前付きフォント群を更新し、
+        Treeview の行高（rowheight）も同期します。
+        等幅フォントのファミリ保護のため、TkFixedFont はサイズのみ更新します。
+    Args:
+        root: tk.Misc - 基準ウィジェット。
+        font_size: int - 適用するフォントサイズ（pt）。
+        font_family: str | None - 適用するフォントファミリ名。省略または空文字時はサイズのみ更新。
+    Returns:
+        tkfont.Font - 更新後の基準フォントオブジェクト。
+    Example:
+        updated_font = apply_font_size(root, 11)
+        # -> <tkinter.font.Font object>（アプリ全体の文字サイズを 11 に更新し Treeview 行高を同期）
+    """
+    top_root: tk.Misc = root.nametowidget(".")
+    style: ttk.Style = ttk.Style(top_root)
+    target_font: tkfont.Font | None = _resolve_named_font(top_root, style.configure(".", "font"))
+    # スタイル側に名前付きフォントが未登録の場合は TkDefaultFont を基準フォントとして割り当てる
+    if target_font is None:
+        target_font = tkfont.nametofont("TkDefaultFont", root=top_root)
+        top_root.option_add("*Font", target_font)
+        style.configure(".", font=target_font)
+        style.configure("Treeview.Heading", font=target_font)
+
+    if font_family:
+        target_font.configure(size=font_size, family=font_family)
+    else:
+        target_font.configure(size=font_size)
+
+    named_fonts: set[str] = set(tkfont.names(top_root))
+    for font_name in (
+        "TkDefaultFont",
+        "TkTextFont",
+        "TkFixedFont",
+        "TkMenuFont",
+        "TkHeadingFont",
+    ):
+        if font_name not in named_fonts:
+            continue
+        std_font: tkfont.Font = tkfont.nametofont(font_name, root=top_root)
+        # TkFixedFont は等幅レイアウトを崩さないためサイズのみ同期する
+        if font_family and font_name != "TkFixedFont":
+            std_font.configure(size=font_size, family=font_family)
+        else:
+            std_font.configure(size=font_size)
+
+    sync_treeview_rowheight(top_root, target_font)
+    return target_font
+
+
 def sync_treeview_rowheight(root: tk.Misc, app_font: Any) -> None:
     """
     Summary:
         フォントサイズに合わせて Treeview の行高（rowheight）を同期します。
     Description:
-        app_font が metrics メソッドを持つ場合に linespace を計測し、
+        app_font を名前付きフォントとして解決し、linespace を計測して
         適切な余白を加えた行高を ttk.Style の Treeview スタイルへ設定します。
     Args:
         root: tk.Misc - スタイル適用対象のルートウィンドウまたは基準ウィジェット。
-        app_font: Any - 行高計測対象の名前付きフォントオブジェクト。
+        app_font: Any - 行高計測対象の名前付きフォントオブジェクトまたはフォント名。
     Returns:
         None - 戻り値なし。
     Example:
         sync_treeview_rowheight(root, app_font)
         # -> None（フォントの linespace に合わせて Treeview の rowheight を更新）
     """
-    if hasattr(app_font, "metrics"):
-        rowheight: int = max(int(app_font.metrics("linespace")) + 6, 20)
+    resolved_font: tkfont.Font | None = _resolve_named_font(root, app_font)
+    if resolved_font is not None:
+        rowheight: int = max(int(resolved_font.metrics("linespace")) + 6, 20)
         ttk.Style(root).configure("Treeview", rowheight=rowheight)
 
 
@@ -600,48 +731,4 @@ def apply_color_mode(root: tk.Misc, is_dark: bool, app_font: Any = None) -> None
     root.option_add("*TCombobox*Listbox.selectForeground", palette["select_fg"])
 
     apply_widget_theme(root)
-
-
-def apply_default_font(font_name: str = "Meiryo UI", font_size: int = 9) -> None:
-    """
-    Summary:
-        アプリケーション全体のデフォルトフォントを設定します。
-    Description:
-        ttk.Styleを使用して、すべてのttkウィジェットの標準フォントを一括で変更します。
-        ルートウィンドウ作成後に呼び出してください。
-    Args:
-        font_name: str - フォント名。デフォルトは "Meiryo UI"。
-        font_size: int - フォントサイズ。デフォルトは 9。
-    Returns:
-        None - 戻り値なし。
-    Example:
-        apply_default_font("Meiryo UI", 10)
-        # -> None（標準フォントを Meiryo UI 10pt に設定）
-    """
-    style: ttk.Style = ttk.Style()
-    default_font: tuple[str, int] = (font_name, font_size)
-    
-    # 標準設定として適用
-    style.configure(".", font=default_font)
-
-def apply_theme(theme_name: str) -> bool:
-    """
-    Summary:
-        ttkのテーマを変更します。
-    Description:
-        利用可能なテーマ（"clam", "alt", "default", "classic"など）をアプリ全体に適用します。
-    Args:
-        theme_name: str - 適用するテーマ名。
-    Returns:
-        bool - テーマの適用に成功した場合は True、テーマが存在しない場合は False。
-    Example:
-        applied = apply_theme("clam")
-        print(applied)
-        # -> True
-    """
-    style: ttk.Style = ttk.Style()
-    if theme_name in style.theme_names():
-        style.theme_use(theme_name)
-        return True
-    return False
 

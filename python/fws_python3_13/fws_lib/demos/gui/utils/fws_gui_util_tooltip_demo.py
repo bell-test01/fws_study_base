@@ -6,9 +6,9 @@ Description:
     ホバー表示、ボタン押下時のログ連動、同一ウィジェットへの動的文言更新（二重表示防止）、
     および画面端での反転表示確認用サンプルを確認するデモUIを構築します。
 Attachment:
-    fws_apps/tkinter/fws_dev_preview/docs_fws_dev_preview/implementation_plan.md
+    fws_tools/tkinter/fws_dev_preview/docs_fws_dev_preview/implementation_plan.md
 Version:
-    2.6.0.0
+    1.0.0.0
 """
 
 from collections.abc import Callable

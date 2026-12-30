@@ -5,9 +5,9 @@ Description:
     FwsFrameScrolled の縦横スクロールバー・マウスホイール連動、および
     scroll_to_top / scroll_to_bottom 操作を確認するデモUIを構築します。
 Attachment:
-    fws_apps/tkinter/fws_dev_preview/docs_fws_dev_preview/implementation_plan.md
+    fws_tools/tkinter/fws_dev_preview/docs_fws_dev_preview/implementation_plan.md
 Version:
-    2.3.0.0
+    1.0.0.0
 """
 
 from collections.abc import Callable

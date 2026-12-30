@@ -3,13 +3,13 @@ Summary:
     fws_gui_wgt_window_control_bar 単体動作確認デモモジュール。
 Description:
     本体メインウィンドウを保護するため、ボタン押下で開く専用の検証用 Toplevel に
-    FwsWindowControlBar を配置し、最前面固定・透過度設定・上端の1px線バー
-    （ホバー時の色変化なし）へマウスを乗せている間だけ不透明（100%）に一時復帰し
+    FwsWindowControlBar を配置し、最前面固定・透過度設定・ダークモード切替・文字サイズ設定・
+    上端の1px線バー（ホバー時の色変化なし）へマウスを乗せている間だけ不透明（100%）に一時復帰し
     下のスライダー操作行では透過度がそのまま反映される挙動・状態取得を安全に確認できるデモUIを構築します。
 Attachment:
     なし
 Version:
-    4.1.0.0
+    1.0.0.0
 """
 
 #region imports
@@ -86,6 +86,27 @@ def build_demo(
         command=partial(_on_toggle_topmost_click, demo_state, lbl_status, log_callback),
     )
     btn_toggle_topmost.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_toggle_dark_mode: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="ダークモードを切替",
+        command=partial(_on_toggle_dark_mode_click, demo_state, lbl_status, log_callback),
+    )
+    btn_toggle_dark_mode.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_font_size_12: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="文字サイズを 12 に設定",
+        command=partial(_on_set_font_size_click, 12, demo_state, lbl_status, log_callback),
+    )
+    btn_font_size_12.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_set_state: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="一括設定 (set_state)",
+        command=partial(_on_set_state_click, demo_state, lbl_status, log_callback),
+    )
+    btn_set_state.pack(side=tk.LEFT, padx=(0, 6))
 
     btn_get_state: ttk.Button = ttk.Button(
         frm_buttons,
@@ -203,7 +224,7 @@ def _on_open_test_window_click(
     win_test: tk.Toplevel = tk.Toplevel(parent_top)
     win_test.title("FwsWindowControlBar 検証用 Toplevel")
     fws_gui_util_window.setup_child_window(
-        win_test, parent_frame, "440x210", default_width=440, default_height=210
+        win_test, parent_frame, "640x230", default_width=640, default_height=230
     )
     fws_gui_util_window.bind_escape_to_close(win_test)
 
@@ -229,7 +250,7 @@ def _on_open_test_window_click(
         text=(
             "上端の1px線バー（ホバー時の色変化なし）へマウスを乗せている間だけ\n"
             "不透明（100%）に一時復帰し、下のスライダー操作行では透過度がそのまま反映されます。\n"
-            "（最前面固定と透過度を調整できます）"
+            "（最前面固定・透過度・ダークモード・文字サイズを調整できます）"
         ),
         justify=tk.LEFT,
     )
@@ -273,13 +294,19 @@ def _on_set_alpha_click(
     if fws_window_control_bar_obj is None:
         return
     fws_window_control_bar_obj.set_alpha(alpha)
+    is_dark_mode: bool = fws_window_control_bar_obj.get_dark_mode()
+    font_size: int = fws_window_control_bar_obj.get_font_size()
     lbl_status.configure(
         text=(
             f"テストウィンドウ状態: topmost={fws_window_control_bar_obj.get_topmost()}, "
-            f"alpha={round(fws_window_control_bar_obj.get_alpha() * 100)}%"
+            f"alpha={round(fws_window_control_bar_obj.get_alpha() * 100)}%, "
+            f"dark_mode={is_dark_mode}, font_size={font_size}"
         )
     )
-    log_callback("fws_gui_wgt_window_control_bar", f"set_alpha({alpha}) 実行")
+    log_callback(
+        "fws_gui_wgt_window_control_bar",
+        f"set_alpha({alpha}) 実行（dark_mode={is_dark_mode}, font_size={font_size}）",
+    )
 
 
 def _on_toggle_topmost_click(
@@ -306,25 +333,31 @@ def _on_toggle_topmost_click(
         return
     next_topmost: bool = not fws_window_control_bar_obj.get_topmost()
     fws_window_control_bar_obj.set_topmost(next_topmost)
+    is_dark_mode: bool = fws_window_control_bar_obj.get_dark_mode()
+    font_size: int = fws_window_control_bar_obj.get_font_size()
     lbl_status.configure(
         text=(
             f"テストウィンドウ状態: topmost={fws_window_control_bar_obj.get_topmost()}, "
-            f"alpha={round(fws_window_control_bar_obj.get_alpha() * 100)}%"
+            f"alpha={round(fws_window_control_bar_obj.get_alpha() * 100)}%, "
+            f"dark_mode={is_dark_mode}, font_size={font_size}"
         )
     )
-    log_callback("fws_gui_wgt_window_control_bar", f"set_topmost({next_topmost}) 実行")
+    log_callback(
+        "fws_gui_wgt_window_control_bar",
+        f"set_topmost({next_topmost}) 実行（dark_mode={is_dark_mode}, font_size={font_size}）",
+    )
 
 
-def _on_get_state_click(
+def _on_toggle_dark_mode_click(
     demo_state: dict[str, Any],
     lbl_status: ttk.Label,
     log_callback: Callable[[str, str], None],
 ) -> None:
     """
     Summary:
-        検証用制御バーの現在状態を取得して表示します。
+        検証用制御バーのダークモード状態を反転します。
     Description:
-        get_topmost および get_alpha の戻り値を状態ラベルとログへ出力します。
+        起動中の制御バーに対して get_dark_mode / set_dark_mode を呼び出し、状態ラベルとログを更新します。
     Args:
         demo_state: dict[str, Any] - テストウィンドウと制御バー参照を保持する辞書。
         lbl_status: ttk.Label - 状態表示ラベル。
@@ -337,13 +370,137 @@ def _on_get_state_click(
     )
     if fws_window_control_bar_obj is None:
         return
-    is_topmost: bool = fws_window_control_bar_obj.get_topmost()
-    alpha: float = fws_window_control_bar_obj.get_alpha()
+    next_dark_mode: bool = not fws_window_control_bar_obj.get_dark_mode()
+    fws_window_control_bar_obj.set_dark_mode(next_dark_mode)
+    is_dark_mode: bool = fws_window_control_bar_obj.get_dark_mode()
+    font_size: int = fws_window_control_bar_obj.get_font_size()
     lbl_status.configure(
-        text=f"テストウィンドウ状態: topmost={is_topmost}, alpha={round(alpha * 100)}%"
+        text=(
+            f"テストウィンドウ状態: topmost={fws_window_control_bar_obj.get_topmost()}, "
+            f"alpha={round(fws_window_control_bar_obj.get_alpha() * 100)}%, "
+            f"dark_mode={is_dark_mode}, font_size={font_size}"
+        )
     )
     log_callback(
         "fws_gui_wgt_window_control_bar",
-        f"現在状態取得: topmost={is_topmost}, alpha={alpha:.2f}",
+        f"set_dark_mode({next_dark_mode}) 実行（dark_mode={is_dark_mode}, font_size={font_size}）",
+    )
+
+
+def _on_set_font_size_click(
+    font_size: int,
+    demo_state: dict[str, Any],
+    lbl_status: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        検証用制御バーの文字サイズを設定します。
+    Description:
+        起動中の制御バーに対して set_font_size を呼び出し、状態ラベルとログを更新します。
+    Args:
+        font_size: int - 設定する文字サイズ（pt）。
+        demo_state: dict[str, Any] - テストウィンドウと制御バー参照を保持する辞書。
+        lbl_status: ttk.Label - 状態表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    fws_window_control_bar_obj: fws_gui_wgt_window_control_bar.FwsWindowControlBar | None = (
+        _get_active_control_bar(demo_state, lbl_status, log_callback)
+    )
+    if fws_window_control_bar_obj is None:
+        return
+    fws_window_control_bar_obj.set_font_size(font_size)
+    is_dark_mode: bool = fws_window_control_bar_obj.get_dark_mode()
+    applied_font_size: int = fws_window_control_bar_obj.get_font_size()
+    lbl_status.configure(
+        text=(
+            f"テストウィンドウ状態: topmost={fws_window_control_bar_obj.get_topmost()}, "
+            f"alpha={round(fws_window_control_bar_obj.get_alpha() * 100)}%, "
+            f"dark_mode={is_dark_mode}, font_size={applied_font_size}"
+        )
+    )
+    log_callback(
+        "fws_gui_wgt_window_control_bar",
+        f"set_font_size({font_size}) 実行（dark_mode={is_dark_mode}, font_size={applied_font_size}）",
+    )
+
+
+def _on_set_state_click(
+    demo_state: dict[str, Any],
+    lbl_status: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        検証用制御バーへ set_state で一括状態を設定します。
+    Description:
+        dark_mode=True, topmost=True, alpha=0.8, font_size=11 を一括適用し、状態ラベルとログを更新します。
+    Args:
+        demo_state: dict[str, Any] - テストウィンドウと制御バー参照を保持する辞書。
+        lbl_status: ttk.Label - 状態表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    fws_window_control_bar_obj: fws_gui_wgt_window_control_bar.FwsWindowControlBar | None = (
+        _get_active_control_bar(demo_state, lbl_status, log_callback)
+    )
+    if fws_window_control_bar_obj is None:
+        return
+    fws_window_control_bar_obj.set_state(
+        dark_mode=True,
+        topmost=True,
+        alpha=0.8,
+        font_size=11,
+    )
+    state: dict[str, Any] = fws_window_control_bar_obj.get_state()
+    lbl_status.configure(
+        text=(
+            f"テストウィンドウ状態: topmost={state['topmost']}, "
+            f"alpha={round(state['alpha'] * 100)}%, dark_mode={state['dark_mode']}, "
+            f"font_size={state['font_size']}"
+        )
+    )
+    log_callback(
+        "fws_gui_wgt_window_control_bar",
+        f"set_state(dark_mode=True, topmost=True, alpha=0.8, font_size=11) 実行 -> {state}",
+    )
+
+
+def _on_get_state_click(
+    demo_state: dict[str, Any],
+    lbl_status: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        検証用制御バーの現在状態を一括取得して表示します。
+    Description:
+        get_state() の戻り値辞書を状態ラベルとログへ出力します。
+    Args:
+        demo_state: dict[str, Any] - テストウィンドウと制御バー参照を保持する辞書。
+        lbl_status: ttk.Label - 状態表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    fws_window_control_bar_obj: fws_gui_wgt_window_control_bar.FwsWindowControlBar | None = (
+        _get_active_control_bar(demo_state, lbl_status, log_callback)
+    )
+    if fws_window_control_bar_obj is None:
+        return
+    state: dict[str, Any] = fws_window_control_bar_obj.get_state()
+    lbl_status.configure(
+        text=(
+            f"テストウィンドウ状態: topmost={state['topmost']}, "
+            f"alpha={round(state['alpha'] * 100)}%, dark_mode={state['dark_mode']}, "
+            f"font_size={state['font_size']}"
+        )
+    )
+    log_callback(
+        "fws_gui_wgt_window_control_bar",
+        f"get_state() -> {state}",
     )
 #endregion

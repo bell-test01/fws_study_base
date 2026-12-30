@@ -4,13 +4,13 @@ Summary:
 Description:
     FwsFolderFileList のフォルダ直下ファイル一覧表示、set_folder_path / refresh /
     set_disabled 操作、選択パス取得（get_selected_file_path）、
-    およびダブルクリックコールバックを確認するデモUIを構築します。
+    および @on_event によるダブルクリックイベント通知を確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    2.6.0.0
+    1.0.0.0
 """
-
+#region imports
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -18,6 +18,72 @@ import tkinter as tk
 from tkinter import ttk
 
 from fws_lib.gui.widgets import fws_gui_wgt_folder_file_list
+from fws_lib.gui.widgets import fws_gui_wgt_window
+#endregion
+
+
+#region classes
+class FwsDemoFolderFileListEventHandler:
+    """
+    Summary:
+        FwsFolderFileList のダブルクリックイベントを受信してログ記録するハンドラクラス。
+    Description:
+        @on_event で EVENT_LST_FOLDER_FILE_DOUBLE_CLICK を購読し、
+        デモでは OS標準アプリ起動を行わずにラベル表示とログ出力を行います。
+    Example:
+        fws_demo_folder_file_list_event_handler_obj = FwsDemoFolderFileListEventHandler(lbl_selected, log_callback)
+        # -> <FwsDemoFolderFileListEventHandler object>
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        lbl_selected: ttk.Label,
+        log_callback: Callable[[str, str], None],
+    ) -> None:
+        """
+        Summary:
+            表示更新先ラベルとログコールバックを保持して初期化します。
+        Args:
+            lbl_selected: ttk.Label - 選択結果表示ラベル。
+            log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_demo_folder_file_list_event_handler_obj = FwsDemoFolderFileListEventHandler(lbl_selected, log_callback)
+            # -> <FwsDemoFolderFileListEventHandler object>
+        """
+        self._lbl_selected: ttk.Label = lbl_selected
+        """ttk.Label - 選択結果表示ラベル"""
+        self._log_callback: Callable[[str, str], None] = log_callback
+        """Callable[[str, str], None] - イベントログ追記コールバック"""
+    #endregion
+
+    #region Public Methods
+    @fws_gui_wgt_window.on_event(
+        fws_gui_wgt_folder_file_list.FwsFolderFileList.EVENT_LST_FOLDER_FILE_DOUBLE_CLICK
+    )
+    def lst_folder_file_double_click(self, file_path: str) -> None:
+        """
+        Summary:
+            ダブルクリックイベント受信時に外部起動の代わりに選択パスをログ記録します。
+        Description:
+            EVENT_LST_FOLDER_FILE_DOUBLE_CLICK 受信時に OS標準アプリ起動を行わず、
+            ラベル表示とログ出力を行います。
+        Args:
+            file_path: str - ダブルクリックされたファイルの実パス。
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            ファイル行ダブルクリック - 外部アプリは起動せず、通知されたファイルパスが表示・ログ出力される。
+        """
+        self._lbl_selected.configure(text=f"ダブルクリック通知: {file_path}")
+        self._log_callback("FwsFolderFileList", f"ダブルクリック検知: {file_path}")
+    #endregion
+#endregion
+
+
+#region Private Functions
 
 
 def _on_apply_folder_click(
@@ -195,27 +261,10 @@ def _on_list_select(
     log_callback("FwsFolderFileList", f"項目選択: {Path(selected_path).name}")
 
 
-def _on_file_double_click(
-    lbl_selected: ttk.Label,
-    log_callback: Callable[[str, str], None],
-    file_path: str,
-) -> None:
-    """
-    Summary:
-        ダブルクリック時コールバックで外部起動の代わりに選択パスをログ記録します。
-    Description:
-        on_file_double_click コールバックとして動作し、OS標準アプリ起動を行わずラベル表示とログ出力を行います。
-    Args:
-        lbl_selected: ttk.Label - 選択結果表示ラベル。
-        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
-        file_path: str - ダブルクリックされたファイルの実パス。
-    Returns:
-        None - 戻り値なし。
-    """
-    lbl_selected.configure(text=f"ダブルクリック通知: {file_path}")
-    log_callback("FwsFolderFileList", f"ダブルクリック検知: {file_path}")
+#endregion
 
 
+#region Public Functions
 def build_demo(
     parent: ttk.Frame,
     log_callback: Callable[[str, str], None],
@@ -258,18 +307,25 @@ def build_demo(
 
     lbl_selected: ttk.Label = ttk.Label(
         frm_root,
-        text="行の選択またはダブルクリックでコールバック通知を確認できます（外部起動は抑止済み）。",
+        text="行の選択またはダブルクリックで @on_event 通知を確認できます（外部起動は抑止済み）。",
     )
     lbl_selected.grid(row=3, column=0, columnspan=3, pady=(6, 0), sticky=tk.W)
+
+    fws_demo_folder_file_list_event_handler_obj: FwsDemoFolderFileListEventHandler = (
+        FwsDemoFolderFileListEventHandler(lbl_selected, log_callback)
+    )
+    top_window: tk.Misc = parent.winfo_toplevel()
+    if isinstance(
+        top_window,
+        (fws_gui_wgt_window.FwsTk, fws_gui_wgt_window.FwsToplevel),
+    ):
+        top_window.set_event_handler(fws_demo_folder_file_list_event_handler_obj)
 
     fws_folder_file_list_obj: fws_gui_wgt_folder_file_list.FwsFolderFileList = (
         fws_gui_wgt_folder_file_list.FwsFolderFileList(
             frm_root,
             folder_path=str(initial_dir),
             height=8,
-            on_file_double_click=partial(
-                _on_file_double_click, lbl_selected, log_callback
-            ),
         )
     )
     fws_folder_file_list_obj.grid(row=2, column=0, columnspan=3, sticky=tk.NSEW)
@@ -353,3 +409,4 @@ def build_demo(
         ),
     )
     chk_disabled.pack(side=tk.LEFT)
+#endregion

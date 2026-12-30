@@ -1,61 +1,109 @@
 """
 Summary:
-    fws_const_chat_template 定数定義および初期設定モジュール。
+    チャットテンプレートアプリの定数定義および初期化モジュール。
 Description:
-    fws_chat_template アプリ全体で使用する定数、パス管理変数、およびロガー・セッション・メッセージ・固定値（master_code_value）マスタの初期設定関数を提供します。
+    アプリケーションバージョン、ツールID、パス解決、ロガー生成、Tkinter グローバル例外ハンドラ登録、
+    session.json キー定数、共通マスタDB（メッセージ・固定値・画面定数）の初期化・再読込・取得窓口を
+    一元管理します。
 Attachment:
-    docs_fws_chat_template/implementation_plan.md
-todo:
-    initDBの機能は別ツールとして単独起動できるようにしたい。
+    なし
 Version:
-    0.69.1.0
+    1.1.0.0
 """
+
 #region imports
 from pathlib import Path
-from typing import Any
 
-from fws_lib.general import (
-    fws_common_master,
-    fws_file,
-    fws_json,
-    fws_log,
-    fws_sqlite,
-)
-from fws_lib.gui.utils import fws_gui_util_event_exception
+from fws_lib.constant import fws_const_lib
+from fws_lib.general import fws_app_paths
+from fws_lib.general import fws_common_master
+from fws_lib.general import fws_log
+from fws_lib.gui.utils import fws_gui_util_exception_handler
 #endregion
 
-
-#------------------------------------------------------------------------------
+#region constants
+# -----------------------------------------------------------------------------
 # アプリケーション管理値
-#------------------------------------------------------------------------------
-APP_VERSION: str = "0.69.1.0"
+# -----------------------------------------------------------------------------
+APP_VERSION: str = "1.1.0.0"
 """str - アプリケーションバージョン"""
+
+APP_TOOL_ID: str = "T0004"
+"""str - 共通マスタ上の自アプリツールID"""
+
+WINDOW_TITLE: str = "FWS チャットテンプレート作成ツール"
+"""str - メインウィンドウおよびダイアログのタイトル文字列"""
+
 APP_NAME_ENGLISH: str = "fws_chat_template"
 """str - アプリケーション英語名称"""
-APP_TOOL_ID: str = "T0003"
-"""str - 共通マスタ上の自アプリツールID"""
-APP_FONT_NAME: str = ""
-"""str - アプリケーション標準フォント名"""
-TICKET_URL_TEMPLATE: str = ""
-"""str - チケット番号埋め込み用URLテンプレート"""
-ONSITE_BEHAVIOR_NOTICE_URL: str = ""
-"""str - 現地対応行動注意事項参照URL"""
-WORK_FOLDER_ROOT_PATH: str = ""
-"""str - 作業フォルダ検索起点パス"""
-MANUAL_FOLDER_ROOT_PATH: str = ""
-"""str - 手順書フォルダ検索起点パス"""
-CHECKSHEET_FOLDER_ROOT_PATH: str = ""
-"""str - チェックシートフォルダ検索起点パス"""
-DEVICE_NOTES_FOLDER_ROOT_PATH: str = ""
-"""str - 機種注意事項画像フォルダ検索起点パス"""
-DEVICE_NOTE_IMAGE_EXTENSIONS: tuple[str, ...] = ()
-"""tuple[str, ...] - 機種注意事項画像として読み込む対応拡張子"""
-CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE: str = ""
-"""str - 機種名を検索条件に埋め込んだチェックシートフォルダパス固定テンプレート"""
 
-#------------------------------------------------------------------------------
-# 固定値マスタ（master_code_value）グループ・コードID定数
-#------------------------------------------------------------------------------
+DB_NAME_MASTER_R: str = "fws_master_r"
+"""str - マスタデータベース名称（兼ATTACHスキーマエイリアス名）"""
+
+FWS_APP_PATHS: fws_app_paths.FwsAppPaths
+"""fws_app_paths.FwsAppPaths - アプリケーション共通パス解決オブジェクト"""
+
+PATH_MASTER_R_DB_FILE: Path = Path()
+"""Path - マスタDB（fws_master_r.db）ファイルパス"""
+
+ATTACHE_DB_PATHS: dict[str, str | Path] = {}
+"""dict[str, str | Path] - メインDB接続時のATTACHデータベースパス辞書"""
+
+APP_LOGGER: fws_log.FwsLogger
+"""fws_log.FwsLogger - アプリケーション共通ロガーインスタンス"""
+
+# -----------------------------------------------------------------------------
+# 共通定数（業務）
+# -----------------------------------------------------------------------------
+URGENCY_LEVELS: tuple[str, ...] = ("Low", "high1", "high2", "critical")
+"""tuple[str, ...] - 緊急度判定対象の正規表記一覧"""
+
+CIRCLED_NUMBERS: str = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
+"""str - ブロック連番等に用いる丸数字文字集合"""
+
+# -----------------------------------------------------------------------------
+# session.json セクション・キー定数
+# -----------------------------------------------------------------------------
+SESSION_SECTION_MAIN: str = "main"
+"""str - セッションJSON上のメイン画面セクション名"""
+
+SESSION_KEY_WINDOW_WIDTH: str = "window_width"
+"""str - セッションJSON上のウィンドウ幅キー"""
+
+SESSION_KEY_WINDOW_HEIGHT: str = "window_height"
+"""str - セッションJSON上のウィンドウ高さキー"""
+
+SESSION_KEY_TOPMOST: str = "topmost"
+"""str - セッションJSON上の最前面固定フラグキー"""
+
+SESSION_KEY_ALPHA: str = "alpha"
+"""str - セッションJSON上の透過度キー"""
+
+SESSION_KEY_DARK_MODE: str = "dark_mode"
+"""str - セッションJSON上のダークモードフラグキー"""
+
+SESSION_KEY_FONT_SIZE: str = "font_size"
+"""str - セッションJSON上のフォントサイズキー"""
+
+SESSION_KEY_MAIN_SASH_POSITIONS: str = "main_sash_positions"
+"""str - セッションJSON上のメイン左右分割サッシュ位置キー"""
+
+SESSION_KEY_TIMELINE_SASH_POSITIONS: str = "timeline_sash_positions"
+"""str - セッションJSON上の時系列上下分割サッシュ位置キー"""
+
+SESSION_KEY_DESC_SASH_POSITIONS: str = "desc_sash_positions"
+"""str - セッションJSON上のDescription領域サッシュ位置キー"""
+
+SESSION_KEY_DEVICE_SASH_POSITIONS: str = "device_sash_positions"
+"""str - セッションJSON上の機器領域サッシュ位置キー"""
+
+SESSION_KEY_WORKSPACE_SASH_POSITIONS: str = "workspace_sash_positions"
+"""str - セッションJSON上のワークスペース領域サッシュ位置キー"""
+
+# -----------------------------------------------------------------------------
+# 共通マスタ（master_code_value）コードグループ・コードID定数
+# code_id は init_db.sql と完全一致（ツール内一意採番）
+# -----------------------------------------------------------------------------
 CODE_GROUP_APP_FONT: str = "APP_FONT"
 """str - 共通UIフォント設定コードグループID"""
 CODE_ID_FONT_NAME: str = "FONT_NAME"
@@ -66,466 +114,133 @@ CODE_ID_MIN_FONT_SIZE: str = "MIN_FONT_SIZE"
 """str - 最小フォントサイズコードID"""
 CODE_ID_MAX_FONT_SIZE: str = "MAX_FONT_SIZE"
 """str - 最大フォントサイズコードID"""
+
+CODE_GROUP_DESCRIPTION_IMPORT: str = "GC0001"
+"""str - Description取込設定の固定値グループID"""
+CODE_ID_TICKET_PREFIX: str = "C0001"
+"""str - チケット番号プレフィックスの固定値コードID"""
+CODE_ID_TICKET_LENGTH: str = "C0002"
+"""str - チケット番号文字数の固定値コードID"""
+CODE_ID_START_MARKER: str = "C0003"
+"""str - 取込開始文字列の固定値コードID"""
+CODE_ID_EOF_MARKER: str = "C0004"
+"""str - 取込終了文字列の固定値コードID"""
+
 CODE_GROUP_UI_SETTINGS: str = "UI_SETTINGS"
 """str - UI設定コードグループID"""
-CODE_ID_DEFAULT_MAIN_GEOMETRY: str = "DEFAULT_MAIN_GEOMETRY"
-"""str - メイン画面デフォルトジオメトリコードID"""
+CODE_ID_DEFAULT_WINDOW_WIDTH: str = "C0101"
+"""str - メイン画面初期幅コードID"""
+CODE_ID_DEFAULT_WINDOW_HEIGHT: str = "C0102"
+"""str - メイン画面初期高さコードID"""
+CODE_ID_MIN_WINDOW_WIDTH: str = "C0103"
+"""str - メイン画面最小幅コードID"""
+CODE_ID_MIN_WINDOW_HEIGHT: str = "C0104"
+"""str - メイン画面最小高さコードID"""
+CODE_ID_DEFAULT_DESC_IMPORT_WIDTH: str = "C0105"
+"""str - Description取込子画面初期幅コードID"""
+CODE_ID_DEFAULT_DESC_IMPORT_HEIGHT: str = "C0106"
+"""str - Description取込子画面初期高さコードID"""
+CODE_ID_MIN_DESC_IMPORT_WIDTH: str = "C0107"
+"""str - Description取込子画面最小幅コードID"""
+CODE_ID_MIN_DESC_IMPORT_HEIGHT: str = "C0108"
+"""str - Description取込子画面最小高さコードID"""
+CODE_ID_DEFAULT_FOLDER_SELECT_WIDTH: str = "C0109"
+"""str - 作業フォルダ選択子画面初期幅コードID"""
+CODE_ID_DEFAULT_FOLDER_SELECT_HEIGHT: str = "C0110"
+"""str - 作業フォルダ選択子画面初期高さコードID"""
+CODE_ID_DEFAULT_MAIN_SASH_RATIO: str = "C0111"
+"""str - メイン左右分割初期サッシュ比率コードID"""
+CODE_ID_DEFAULT_TIMELINE_SASH_RATIO: str = "C0112"
+"""str - 時系列上下分割初期サッシュ比率コードID"""
+CODE_ID_DEFAULT_DESC_SASH_RATIO: str = "C0113"
+"""str - Description領域初期サッシュ比率コードID"""
+CODE_ID_DEFAULT_DEVICE_SASH_RATIO: str = "C0114"
+"""str - 機器領域初期サッシュ比率コードID"""
+CODE_ID_DEFAULT_WORKSPACE_SASH_RATIO: str = "C0115"
+"""str - ワークスペース領域初期サッシュ比率コードID"""
+
 CODE_GROUP_APP_SETTINGS: str = "APP_SETTINGS"
 """str - アプリ設定コードグループID"""
-CODE_ID_TICKET_URL_TEMPLATE: str = "TICKET_URL_TEMPLATE"
+CODE_ID_TICKET_URL_TEMPLATE: str = "C0201"
 """str - チケット番号埋め込み用URLテンプレートコードID"""
-CODE_ID_ONSITE_BEHAVIOR_NOTICE_URL: str = "ONSITE_BEHAVIOR_NOTICE_URL"
+CODE_ID_ONSITE_BEHAVIOR_NOTICE_URL: str = "C0202"
 """str - 現地対応行動注意事項参照URLコードID"""
-CODE_ID_WORK_FOLDER_ROOT_PATH: str = "WORK_FOLDER_ROOT_PATH"
+CODE_ID_WORK_FOLDER_ROOT_PATH: str = "C0203"
 """str - 作業フォルダ検索起点パスコードID"""
-CODE_ID_MANUAL_FOLDER_ROOT_PATH: str = "MANUAL_FOLDER_ROOT_PATH"
+CODE_ID_MANUAL_FOLDER_ROOT_PATH: str = "C0204"
 """str - 手順書フォルダ検索起点パスコードID"""
-CODE_ID_CHECKSHEET_FOLDER_ROOT_PATH: str = "CHECKSHEET_FOLDER_ROOT_PATH"
+CODE_ID_CHECKSHEET_FOLDER_ROOT_PATH: str = "C0205"
 """str - チェックシートフォルダ検索起点パスコードID"""
-CODE_ID_DEVICE_NOTES_FOLDER_ROOT_PATH: str = "DEVICE_NOTES_FOLDER_ROOT_PATH"
+CODE_ID_DEVICE_NOTES_FOLDER_ROOT_PATH: str = "C0206"
 """str - 機種注意事項画像フォルダ検索起点パスコードID"""
-CODE_ID_DEFAULT_WINMERGE_PATH: str = "DEFAULT_WINMERGE_PATH"
-"""str - 64bit WinMergeデフォルトパスコードID"""
-CODE_ID_DEFAULT_WINMERGE_PATH_X86: str = "DEFAULT_WINMERGE_PATH_X86"
-"""str - 32bit WinMergeデフォルトパスコードID"""
+
 CODE_GROUP_DEVICE_NOTE_IMAGE_EXTENSIONS: str = "DEVICE_NOTE_IMAGE_EXTENSIONS"
 """str - 機種注意事項画像対応拡張子コードグループID"""
+
 CODE_GROUP_CODE_CONST: str = "CODE_CONST"
 """str - 画面定数・表示文言コードグループID"""
 
+# -----------------------------------------------------------------------------
+# 実行時設定変数（reload_master_values で共通マスタから読込）
+# -----------------------------------------------------------------------------
+APP_FONT_NAME: str
+"""str - アプリケーション標準フォント名"""
+APP_FONT_SIZE: int
+"""int - アプリケーション標準フォントサイズ"""
+MIN_FONT_SIZE: int
+"""int - アプリケーション最小フォントサイズ"""
+MAX_FONT_SIZE: int
+"""int - アプリケーション最大フォントサイズ"""
+DEFAULT_WINDOW_WIDTH: int
+"""int - メインウィンドウの初期幅（px）"""
+DEFAULT_WINDOW_HEIGHT: int
+"""int - メインウィンドウの初期高さ（px）"""
+MIN_WINDOW_WIDTH: int
+"""int - メインウィンドウの最小幅（px）"""
+MIN_WINDOW_HEIGHT: int
+"""int - メインウィンドウの最小高さ（px）"""
+DEFAULT_DESC_IMPORT_WIDTH: int
+"""int - Description取込子画面の初期幅（px）"""
+DEFAULT_DESC_IMPORT_HEIGHT: int
+"""int - Description取込子画面の初期高さ（px）"""
+MIN_DESC_IMPORT_WIDTH: int
+"""int - Description取込子画面の最小幅（px）"""
+MIN_DESC_IMPORT_HEIGHT: int
+"""int - Description取込子画面の最小高さ（px）"""
+DEFAULT_FOLDER_SELECT_WIDTH: int
+"""int - 作業フォルダ選択子画面の初期幅（px）"""
+DEFAULT_FOLDER_SELECT_HEIGHT: int
+"""int - 作業フォルダ選択子画面の初期高さ（px）"""
+DEFAULT_MAIN_SASH_RATIO: float
+"""float - メイン左右分割初期サッシュ比率"""
+DEFAULT_TIMELINE_SASH_RATIO: float
+"""float - 時系列上下分割初期サッシュ比率"""
+DEFAULT_DESC_SASH_RATIO: float
+"""float - Description領域初期サッシュ比率"""
+DEFAULT_DEVICE_SASH_RATIO: float
+"""float - 機器領域初期サッシュ比率"""
+DEFAULT_WORKSPACE_SASH_RATIO: float
+"""float - ワークスペース領域初期サッシュ比率"""
+TICKET_URL_TEMPLATE: str
+"""str - チケット番号埋め込み用URLテンプレート"""
+ONSITE_BEHAVIOR_NOTICE_URL: str
+"""str - 現地対応行動注意事項参照URL"""
+WORK_FOLDER_ROOT_PATH: str
+"""str - 作業フォルダ検索起点パス"""
+MANUAL_FOLDER_ROOT_PATH: str
+"""str - 手順書フォルダ検索起点パス"""
+CHECKSHEET_FOLDER_ROOT_PATH: str
+"""str - チェックシートフォルダ検索起点パス"""
+DEVICE_NOTES_FOLDER_ROOT_PATH: str
+"""str - 機種注意事項画像フォルダ検索起点パス"""
+DEVICE_NOTE_IMAGE_EXTENSIONS: tuple[str, ...]
+"""tuple[str, ...] - 機種注意事項画像として読み込む対応拡張子"""
+CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE: str
+"""str - 機種名を検索条件に埋め込んだチェックシートフォルダパス固定テンプレート"""
 
-def resolve_checksheet_folder_path(model_name: str) -> str:
-    """
-    Summary:
-        機種名を埋め込んだチェックシートフォルダパス固定文字列を解決します。
-    Description:
-        model_name の前後空白を除去し、非空の場合は CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE へ
-        機種名を埋め込んだフォルダパス文字列を返却します。空文字の場合は空文字列を返却します。
-    Args:
-        model_name: str - 検索対象の機種名。
-    Returns:
-        str - 解決されたチェックシートフォルダパス文字列。
-    """
-    trimmed_model: str = model_name.strip()
-    if not trimmed_model:
-        return ""
-    return CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE.format(model_name=trimmed_model)
-
-
-def initialize_application(project_dir: Path, app_dir: Path) -> None:
-    """
-    Summary:
-        アプリケーションの全体初期化を実行します。
-    Description:
-        ルートディレクトリ設定、ロギング設定、イベント例外ハンドラ設定、セッションファイル読み込み、
-        データベース初期化、共通メッセージマスタ読み込み、および固定値（master_code_value）マスタ読み込みを順次実行します。
-    Args:
-        project_dir: Path - プロジェクトのルートディレクトリパス。
-        app_dir: Path - アプリケーションのルートディレクトリパス。
-    Returns:
-        None - 戻り値なし。
-    """
-    _setup_app_dir(project_dir, app_dir)
-    _setup_logger()
-    _setup_event_exception()
-    _setup_session_file_data()
-    _create_init_db_file()
-    _setup_messages()
-    _setup_code_values()
-
-#region PathSetting
-#region Setting
-#------------------------------------------------------------------------------
-# パス管理変数
-#------------------------------------------------------------------------------
-#--------------------------------------
-#プロジェクト関連パス
-#--------------------------------------
-DIR_PROJECT: Path = Path()
-"""Path - プロジェクトルートディレクトリ"""
-
-#--------------------------------------
-#アプリルート関連パス
-#--------------------------------------
-DIR_APP: Path = Path()
-"""Path - アプリケーションルートディレクトリ"""
-DIR_APP_DATA: Path = Path()
-"""Path - アプリケーションデータディレクトリ"""
-PATH_APP_SESSION_FILE: Path = Path()
-"""Path - セッション設定ファイルパス"""
-DIR_APP_OUTPUT: Path = Path()
-"""Path - アプリケーション出力ディレクトリ"""
-DIR_APP_TMP: Path = Path()
-"""Path - アプリケーション一時ファイルディレクトリ"""
-DIR_APP_LOG: Path = Path()
-"""Path - アプリケーションログディレクトリ"""
-PATH_APP_LOG_FILE: Path = Path()
-"""Path - アプリケーション専用ログファイルパス"""
-
-#--------------------------------------
-#DB関連パス
-#--------------------------------------
-DIR_DB: Path = Path()
-"""Path - データベース共通ディレクトリ"""
-PATH_APP_DB_FILE: Path = Path()
-"""Path - アプリケーション専用DBファイルパス"""
-PATH_MASTER_R_DB_FILE: Path = Path()
-"""Path - マスタDBファイルパス"""
-DB_NAME_MASTER_R: str = "fws_master_r"
-"""str - マスタデータベース名称（兼ATTACHスキーマエイリアス名）"""
-PATH_MASTER_COMMON_DB_FILE: Path = Path()
-"""Path - 共通マスタDBファイルパス"""
-DB_NAME_MASTER_COMMON: str = "fws_master_common"
-"""str - 共通マスタデータベース名称（兼ATTACHスキーマエイリアス名）"""
-PATH_INIT_MASTER_COMMON_SQL: Path = Path()
-"""Path - 共通マスタDBスキーマ初期化SQLファイルパス"""
-ATTACHE_DB_PATHS: dict[str, str | Path] = {}
-"""dict[str, str | Path] - アタッチデータベースパス辞書"""
-
-def _setup_app_dir(project_dir: Path, app_dir: Path) -> None:
-    """
-    Summary:
-        アプリケーションのルートディレクトリおよび関連パスを設定します。
-    Description:
-        エントリーポイントから渡されたパスを基に各ディレクトリやファイルのパス管理変数を設定します。
-    Args:
-        project_dir: Path - プロジェクトのルートディレクトリパス。
-        app_dir: Path - アプリケーションのルートディレクトリパス。
-    Returns:
-        None - 戻り値なし。
-    """
-    global DIR_PROJECT \
-        ,DIR_APP \
-        ,DIR_DB \
-        ,PATH_APP_DB_FILE \
-        ,PATH_MASTER_R_DB_FILE \
-        ,PATH_MASTER_COMMON_DB_FILE \
-        ,PATH_INIT_MASTER_COMMON_SQL \
-        ,ATTACHE_DB_PATHS \
-        ,DIR_APP_DATA \
-        ,PATH_APP_SESSION_FILE \
-        ,DIR_APP_OUTPUT,DIR_APP_TMP,DIR_APP_LOG \
-        ,PATH_APP_LOG_FILE
-    #--------------------------------------------------------------------------
-    #パス設定
-    #--------------------------------------------------------------------------
-    #----------------------------------
-    #プロジェクト関連パス
-    #----------------------------------
-    #プロジェクトルート
-    DIR_PROJECT = project_dir
-
-    #----------------------------------
-    #アプリルート関連パス
-    #----------------------------------
-    #アプリルート
-    DIR_APP = app_dir
-    DIR_APP_DATA = DIR_APP / "data"
-    PATH_APP_SESSION_FILE = DIR_APP_DATA / "session.json"
-    DIR_APP_OUTPUT = DIR_APP / "output"
-    DIR_APP_TMP = DIR_APP_OUTPUT / "tmp"
-    DIR_APP_LOG = DIR_APP / "log"
-    PATH_APP_LOG_FILE = DIR_APP_LOG / f"{APP_NAME_ENGLISH}.log"
-
-    #----------------------------------
-    #DB関連パス
-    #----------------------------------
-    #DBルート
-    DIR_DB = DIR_APP.parent.parent / "DB"
-    #DBファイルパス
-    PATH_APP_DB_FILE = DIR_DB / f"{APP_NAME_ENGLISH}.db"
-    PATH_MASTER_R_DB_FILE = DIR_DB / f"{DB_NAME_MASTER_R}.db"
-    PATH_MASTER_COMMON_DB_FILE = DIR_DB / f"{DB_NAME_MASTER_COMMON}.db"
-    PATH_INIT_MASTER_COMMON_SQL = (
-        DIR_PROJECT / "fws_lib" / "general" / "sql" / "init_master_common.sql"
-    )
-    # メインDB接続時にマスタDB群を自動ATTACHするためのエイリアス定義
-    ATTACHE_DB_PATHS = {
-        DB_NAME_MASTER_R: PATH_MASTER_R_DB_FILE,
-        DB_NAME_MASTER_COMMON: PATH_MASTER_COMMON_DB_FILE,
-    }
-#endregion
-#endregion
-
-#region LoggerSetting
-#region Setting
-APP_LOGGER: fws_log.FwsLogger
-"""fws_log.FwsLogger - アプリケーション共通ロガーインスタンス"""
-
-def _setup_logger() -> None:
-    """
-    Summary:
-        ロガーの初期設定を実行します。
-    Description:
-        ログディレクトリを作成し、アプリケーション用の共通ロガーを設定します。
-    Args:
-        なし
-    Returns:
-        None - 戻り値なし。
-    """
-    global APP_LOGGER
-    APP_LOGGER = fws_log.FwsLogger(
-        logger_name=APP_NAME_ENGLISH,
-        log_file_path=PATH_APP_LOG_FILE,
-        log_level=fws_log.FwsLogLevelEnum.INFO,
-        is_enable_console=True,
-    )
-
-#endregion
-#endregion
-
-#region EventExceptionSetting
-#region Setting
-APP_EVENT_EXCEPTION: fws_gui_util_event_exception.FwsEventException
-"""fws_gui_util_event_exception.FwsEventException - イベント例外ハンドリングデコレータインスタンス"""
-
-def _setup_event_exception() -> None:
-    """
-    Summary:
-        イベント例外ハンドラの初期設定を実行します。
-    Description:
-        ロガーとアプリケーション名をイベント例外ハンドラに紐付けます。
-    Args:
-        なし
-    Returns:
-        None - 戻り値なし。
-    """
-    global APP_EVENT_EXCEPTION
-    APP_EVENT_EXCEPTION = fws_gui_util_event_exception.FwsEventException(
-        fws_logger_obj=APP_LOGGER,
-    )
-
-#endregion
-#endregion
-
-#region SessionDataSetting
-#region Setting
-SESSION_DATA: dict[str, Any] = {}
-"""dict[str, Any] - セッションデータメモリ保持用辞書"""
-SESSION_KEY_GEOMETRY: str = "geometry"
-"""str - ウィンドウジオメトリのキー"""
-DEFAULT_MAIN_GEOMETRY: str = ""
-"""str - メイン画面デフォルトジオメトリ"""
-SESSION_KEY_FONT_SIZE: str = "font_size"
-"""str - 画面フォントサイズのセッションキー"""
-SESSION_KEY_DARK_MODE: str = "dark_mode"
-"""str - ダークモード有効状態のセッションキー"""
-SESSION_KEY_WINMERGE_PATH: str = "winmerge_path"
-"""str - WinMerge実行ファイルパスのセッションキー"""
-DEFAULT_WINMERGE_PATH: str = ""
-"""str - 64bit WinMergeデフォルトパス"""
-DEFAULT_WINMERGE_PATH_X86: str = ""
-"""str - 32bit WinMergeデフォルトパス"""
-DEFAULT_APP_FONT_SIZE: int = 0
-"""int - アプリケーション標準フォントサイズ（デフォルト値）"""
-MIN_APP_FONT_SIZE: int = 0
-"""int - アプリケーション標準フォントサイズ（最小値）"""
-MAX_APP_FONT_SIZE: int = 0
-"""int - アプリケーション標準フォントサイズ（最大値）"""
-VIEW_NAME_FWS_VIEW_CHAT_TEMPLATE: str = "fws_view_chat_template"
-"""str - メイン画面ビュー識別名"""
-VIEW_NAME_FWS_VIEW_CHAT_TEMPLATE_WORK_FOLDER_SELECT: str = "fws_view_chat_template_work_folder_select"
-"""str - 作業フォルダ選択ダイアログビュー識別名"""
-
-
-def _setup_session_file_data() -> None:
-    """
-    Summary:
-        セッション設定ファイルを読み込みます。
-    Description:
-        session.json を読み込み、メモリ上の SESSION_DATA に展開します。
-        ファイルが存在しない場合は空のファイルを作成します。
-    Args:
-        なし
-    Returns:
-        None - 戻り値なし。
-    """
-    global SESSION_DATA
-    if not fws_file.is_file(PATH_APP_SESSION_FILE):
-        fws_json.save_json(PATH_APP_SESSION_FILE, {})
-    SESSION_DATA = fws_json.load_json(PATH_APP_SESSION_FILE)
-#endregion
-#region PublicMethod
-def load_window_geometry(window_key: str, default_geometry: str = "") -> str:
-    """
-    Summary:
-        ウィンドウサイズをセッションデータから取得します。
-    Description:
-        指定された画面キーのサイズを取得し、未設定の場合は default_geometry
-        （空文字の場合は初期化後の DEFAULT_MAIN_GEOMETRY）を返却します。
-    Args:
-        window_key: str - 画面識別キー。
-        default_geometry: str - 未設定時のデフォルトジオメトリ文字列（空文字時は DEFAULT_MAIN_GEOMETRY）。
-    Returns:
-        str - 復元対象のジオメトリ文字列。
-    """
-    geometry_dict: dict[str, Any] = SESSION_DATA.get(SESSION_KEY_GEOMETRY, {})
-    resolved_default: str = default_geometry or DEFAULT_MAIN_GEOMETRY
-    return str(geometry_dict.get(window_key, resolved_default))
-
-def save_window_geometry(window_key: str, window_width: int, window_height: int) -> None:
-    """
-    Summary:
-        ウィンドウサイズをセッションファイルへ保存します。
-    Description:
-        指定された画面キーに対応するウィンドウサイズ（幅x高さ）をセッションデータに記録し、session.json を更新します。
-    Args:
-        window_key: str - 画面識別キー。
-        window_width: int - ウィンドウの幅。
-        window_height: int - ウィンドウの高さ。
-    Returns:
-        None - 戻り値なし。
-    """
-    if SESSION_KEY_GEOMETRY not in SESSION_DATA:
-        SESSION_DATA[SESSION_KEY_GEOMETRY] = {}
-    SESSION_DATA[SESSION_KEY_GEOMETRY][window_key] = f"{window_width}x{window_height}"
-    _save_session_file_data()
-
-def load_font_size() -> int:
-    """
-    Summary:
-        セッションデータから画面フォントサイズを取得します。
-    Description:
-        session.json に保存されている font_size を取得します。
-        未設定または正の範囲外（MIN_APP_FONT_SIZE未満またはMAX_APP_FONT_SIZE超過）の場合はデフォルト値を返却します。
-    Args:
-        なし
-    Returns:
-        int - フォントサイズ。
-    """
-    raw_size: Any = SESSION_DATA.get(SESSION_KEY_FONT_SIZE)
-    if raw_size is not None:
-        try:
-            size_int: int = int(raw_size)
-            if MIN_APP_FONT_SIZE <= size_int <= MAX_APP_FONT_SIZE:
-                return size_int
-        except (ValueError, TypeError):
-            pass
-    return DEFAULT_APP_FONT_SIZE
-
-def save_font_size(font_size: int) -> None:
-    """
-    Summary:
-        フォントサイズをセッションファイルへ保存します。
-    Description:
-        指定されたフォントサイズをセッションデータに記録し、session.json を更新します。
-    Args:
-        font_size: int - 保存するフォントサイズ。
-    Returns:
-        None - 戻り値なし。
-    """
-    SESSION_DATA[SESSION_KEY_FONT_SIZE] = font_size
-    _save_session_file_data()
-
-def load_dark_mode() -> bool:
-    """
-    Summary:
-        セッションデータからダークモード有効状態を取得します。
-    Description:
-        session.json に保存されている dark_mode を取得します。
-        未設定の場合はデフォルト値（False）を返却します。
-    Args:
-        なし
-    Returns:
-        bool - ダークモード有効状態（True: 有効、False: 無効）。
-    """
-    return bool(SESSION_DATA.get(SESSION_KEY_DARK_MODE, False))
-
-def save_dark_mode(is_dark: bool) -> None:
-    """
-    Summary:
-        ダークモード有効状態をセッションファイルへ保存します。
-    Description:
-        指定されたダークモード有効状態をセッションデータに記録し、session.json を更新します。
-    Args:
-        is_dark: bool - 保存するダークモード有効状態。
-    Returns:
-        None - 戻り値なし。
-    """
-    SESSION_DATA[SESSION_KEY_DARK_MODE] = is_dark
-    _save_session_file_data()
-
-def save_winmerge_path(winmerge_path: str) -> None:
-    """
-    Summary:
-        WinMergeの実行ファイルパスをセッションファイルへ保存します。
-    Description:
-        指定されたWinMergeパス文字列をセッションデータに記録し、session.json を更新します。
-    Args:
-        winmerge_path: str - 保存するWinMerge実行ファイルパス。
-    Returns:
-        None - 戻り値なし。
-    """
-    SESSION_DATA[SESSION_KEY_WINMERGE_PATH] = winmerge_path.strip()
-    _save_session_file_data()
-
-def load_winmerge_path() -> str:
-    """
-    Summary:
-        セッションデータからWinMerge実行ファイルパスを取得します。
-    Description:
-        session.json に保存されている winmerge_path を取得します。
-        未設定または空文字の場合はデフォルトパス（DEFAULT_WINMERGE_PATH）を返却します。
-    Args:
-        なし
-    Returns:
-        str - WinMerge実行ファイルパス。
-    """
-    saved_path: str = str(SESSION_DATA.get(SESSION_KEY_WINMERGE_PATH, "")).strip()
-    return saved_path if saved_path else DEFAULT_WINMERGE_PATH
-
-def get_winmerge_path() -> Path:
-    """
-    Summary:
-        WinMergeの実行ファイルパスを取得します。
-    Description:
-        session.json に保存されている winmerge_path を最優先で取得します。
-        未設定または存在しない場合は、標準の64bitインストール先、次いで32bitインストール先を確認し、
-        実在するパスを返却します。いずれも見つからない場合はデフォルトパスを返却します。
-    Args:
-        なし
-    Returns:
-        Path - WinMerge実行ファイルのパス。
-    """
-    # 探索優先順位: ユーザー設定パス → 64bit標準 → 32bit標準
-    saved_path_str: str = str(SESSION_DATA.get(SESSION_KEY_WINMERGE_PATH, "")).strip()
-    if saved_path_str:
-        saved_path: Path = Path(saved_path_str)
-        if fws_file.is_file(saved_path):
-            return saved_path
-
-    path_64: Path = Path(DEFAULT_WINMERGE_PATH)
-    if fws_file.is_file(path_64):
-        return path_64
-
-    path_x86: Path = Path(DEFAULT_WINMERGE_PATH_X86)
-    if fws_file.is_file(path_x86):
-        return path_x86
-
-    return path_64
-
-#endregion
-#region PrivateMethod
-def _save_session_file_data() -> None:
-    """
-    Summary:
-        現在のセッションデータをファイルへ保存します。
-    Description:
-        メモリ上に保持されている SESSION_DATA の辞書内容を session.json ファイルへ書き出します。
-    Args:
-        なし
-    Returns:
-        None - 戻り値なし。
-    """
-    fws_json.save_json(PATH_APP_SESSION_FILE, SESSION_DATA)
-#endregion
-#endregion
-
-#region MsgSetting
-#region Setting
-#------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 # メッセージID・語句ID定数
-#------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 MSG_INFO_READY: str = "I001"
 """str - 待機中ステータスメッセージID"""
 MSG_INFO_LAUNCHED: str = "I002"
@@ -536,8 +251,6 @@ MSG_INFO_TASK_UNCOMPLETED: str = "I004"
 """str - タスク作業完了解除メッセージID"""
 MSG_INFO_UNLOCKED_AND_CLEARED: str = "I005"
 """str - ロック解除・クリア完了メッセージID"""
-MSG_INFO_COLOR_MODE_SWITCHED: str = "I007"
-"""str - 設定切替完了メッセージID"""
 MSG_INFO_CANDIDATES_FILTERED: str = "I008"
 """str - チケット候補絞り込み完了メッセージID"""
 MSG_INFO_UPDATED: str = "I009"
@@ -545,10 +258,6 @@ MSG_INFO_UPDATED: str = "I009"
 MSG_INFO_TARGET_LOADED: str = "I010"
 """str - 対象読み込み完了メッセージID"""
 
-MSG_WARN_REQUIRED: str = "W001"
-"""str - 必須入力チェック警告メッセージID"""
-MSG_WARN_REQUIRED_NOT_IDENTIFIED: str = "W002"
-"""str - 必須入力（未特定）警告メッセージID"""
 MSG_WARN_NOT_LOCKED: str = "W003"
 """str - 未確定・未ロック警告メッセージID"""
 MSG_WARN_NOT_LOCKED_SAVE_FIRST: str = "W004"
@@ -560,10 +269,6 @@ MSG_WARN_TARGET_NOT_EXISTS: str = "W006"
 MSG_WARN_CONFIRM_DELETE_TICKET: str = "W007"
 """str - チケット削除確認ダイアログ本文メッセージID"""
 
-MSG_ERR_WINMERGE_NOT_FOUND: str = "E001"
-"""str - WinMerge未検出エラーメッセージID"""
-MSG_ERR_COMPARE_NO_DB_RECORD: str = "E002"
-"""str - 比較対象DBレコード未存在エラーメッセージID"""
 MSG_ERR_INVALID_FONT_SIZE: str = "E003"
 """str - 不正フォントサイズ入力エラーメッセージID"""
 
@@ -571,12 +276,8 @@ MSG_PARAM_TICKET: str = "P001"
 """str - 埋め込み語句ID（チケット）"""
 MSG_PARAM_TASK: str = "P002"
 """str - 埋め込み語句ID（タスク）"""
-MSG_PARAM_TICKET_KEYS: str = "P003"
-"""str - 埋め込み語句ID（チケット番号・県域・ビル名）"""
 MSG_PARAM_SAVE: str = "P004"
 """str - 埋め込み語句ID（保存）"""
-MSG_PARAM_UPDATE: str = "P005"
-"""str - 埋め込み語句ID（更新）"""
 MSG_PARAM_DELETE: str = "P006"
 """str - 埋め込み語句ID（削除）"""
 MSG_PARAM_ADD_TO_TIMELINE: str = "P007"
@@ -585,61 +286,14 @@ MSG_PARAM_COMPLETE_WORK: str = "P008"
 """str - 埋め込み語句ID（作業完了に）"""
 MSG_PARAM_CONFIRM_DELETE_TITLE: str = "P009"
 """str - 埋め込み語句ID（削除確認）"""
-MSG_PARAM_WINMERGE: str = "P010"
-"""str - 埋め込み語句ID（WinMerge）"""
-MSG_PARAM_COLOR_MODE: str = "P011"
-"""str - 埋め込み語句ID（カラーモード）"""
-MSG_PARAM_DARK_MODE: str = "P012"
-"""str - 埋め込み語句ID（ダークモード）"""
-MSG_PARAM_LIGHT_MODE: str = "P013"
-"""str - 埋め込み語句ID（ライトモード）"""
 MSG_PARAM_TIMELINE_CARD_ORDER: str = "P014"
 """str - 埋め込み語句ID（時系列カードの並び順）"""
 
-def _setup_messages() -> None:
-    """
-    Summary:
-        共通メッセージ・語句マスタをデータベースから読み込みます。
-    Description:
-        fws_common_master.initialize() を呼び出し、共通（T0000）および自アプリ（APP_TOOL_ID）の
-        有効世代メッセージを共通マスタキャッシュへ読み込みます。
-    Args:
-        なし
-    Returns:
-        None - 戻り値なし。
-    """
-    fws_common_master.initialize(PATH_MASTER_COMMON_DB_FILE, APP_TOOL_ID)
-#endregion
-#region PublicMethod
-def get_message(message_id: str, params: list[Any] | tuple[Any, ...] | None = None) -> str:
-    """
-    Summary:
-        メッセージIDに対応する文言を取得し、プレースホルダーを置換します。
-    Description:
-        fws_common_master.get_message() へ処理を委譲し、共通マスタキャッシュから
-        メッセージ文言の取得およびパラメータ置換を行います。
-    Args:
-        message_id: str - メッセージIDまたは語句ID。
-        params: list[Any] | tuple[Any, ...] | None - プレースホルダー置換用パラメータ（省略時はNone）。
-    Returns:
-        str - 整形済みメッセージ文言。
-    Example:
-        msg = get_message("I007", ["P011", "P012"])
-        # -> "カラーモードを [ダークモード] に切り替えました。"
-    """
-    return fws_common_master.get_message(message_id, params)
-#endregion
-#endregion
-
-#region CodeConstSetting
-#region Setting
-#------------------------------------------------------------------------------
-# 画面定数・表示文言コード定数
-#------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
+# 画面定数・表示文言コード定数（CODE_CONST）
+# -----------------------------------------------------------------------------
 CODE_CONST_C0000_SKIP_CHECK_LABEL: str = "C0000_001"
 """str - 共通 セクションスキップチェックラベルコード"""
-CODE_CONST_C0000_FALLBACK_TITLE: str = "C0000_002"
-"""str - 共通 未定義テンプレート案内ラベルコード"""
 CODE_CONST_C0000_FALLBACK_TITLE_WITH_ID: str = "C0000_003"
 """str - 共通 ID付き未定義テンプレート案内ラベルコード"""
 
@@ -678,8 +332,6 @@ CODE_CONST_T0007_REPORT_DONE_LABEL: str = "T0007_002"
 """str - T0007 保守員報告完了チェックラベルコード"""
 CODE_CONST_T0007_REPORT_DONE_MEMO: str = "T0007_003"
 """str - T0007 保守員報告完了メモテンプレートコード"""
-CODE_CONST_T0007_FIELD_CHECK: str = "T0007_004"
-"""str - T0007 保守員報告テーブル 確認事項項目名コード"""
 CODE_CONST_T0007_CHK_DC_BUILDING: str = "T0007_005"
 """str - T0007 作業ビルはDC？チェックラベルコード"""
 CODE_CONST_T0007_FIELD_REPORT: str = "T0007_006"
@@ -705,10 +357,6 @@ CODE_CONST_T0014_DONE_MEMO: str = "T0014_003"
 """str - T0014 事前ブリーフィング完了メモテンプレートコード"""
 CODE_CONST_T0014_CONFIRMER_LABEL: str = "T0014_004"
 """str - T0014 確認者項目名コード"""
-CODE_CONST_T0014_CONFIRM_HEADING: str = "T0014_005"
-"""str - T0014 ブリーフィング内容確認見出しコード"""
-CODE_CONST_T0014_CONFIRMER_HEADING: str = "T0014_007"
-"""str - T0014 確認者グリッド見出しコード"""
 CODE_CONST_T0014_DETAIL_HEADING: str = "T0014_008"
 """str - T0014 ブリーフィング明細グリッド見出しコード"""
 CODE_CONST_T0014_CONFIRM_ITEM_LABEL: str = "T0014_009"
@@ -730,14 +378,8 @@ CODE_CONST_T0013_ENTRY_REPORT_ARRIVED: str = "T0013_008"
 """str - T0013 入局連絡報告文（宿舎前到着のみ）コード"""
 CODE_CONST_T0013_ENTRY_REPORT_ENTERED: str = "T0013_009"
 """str - T0013 入局連絡報告文（入局完了のみ）コード"""
-CODE_CONST_T0013_ENTRY_FIELD_ARRIVED: str = "T0013_049"
-"""str - T0013 宿舎前到着項目名コード"""
-CODE_CONST_T0013_ENTRY_FIELD_ENTERED: str = "T0013_050"
-"""str - T0013 入局項目名コード"""
 CODE_CONST_T0013_ENTRY_FIELD_REPORT: str = "T0013_051"
 """str - T0013 報告内容項目名コード"""
-CODE_CONST_T0013_ENTRY_FORM_TITLE: str = "T0013_064"
-"""str - T0013 入局連絡フォーム見出しコード"""
 
 CODE_CONST_T0013_PRE_MEETING_TITLE: str = "T0013_010"
 """str - T0013 事前打ち合わせセクション見出しコード"""
@@ -763,22 +405,8 @@ CODE_CONST_T0013_PRE_MEETING_DEVICE_NOTES_NONE: str = "T0013_020"
 """str - T0013 機種注意事項なし案内ラベルコード"""
 CODE_CONST_T0013_PRE_MEETING_CHK_DEVICE_NOTES: str = "T0013_021"
 """str - T0013 機種注意事項確認完了チェックラベルコード"""
-CODE_CONST_T0013_PRE_MEETING_FIELD_NO_CHANGE: str = "T0013_052"
-"""str - T0013 事前打ち合わせ 入局者変更項目名コード"""
-CODE_CONST_T0013_PRE_MEETING_FIELD_SCHEDULE: str = "T0013_053"
-"""str - T0013 事前打ち合わせ 工程確認項目名コード"""
-CODE_CONST_T0013_PRE_MEETING_FIELD_MARKING: str = "T0013_054"
-"""str - T0013 事前打ち合わせ マーキング項目名コード"""
 CODE_CONST_T0013_PRE_MEETING_FIELD_REF_URL: str = "T0013_055"
 """str - T0013 事前打ち合わせ 参照URL項目名コード"""
-CODE_CONST_T0013_PRE_MEETING_FIELD_BEHAVIOR_SHARED: str = "T0013_056"
-"""str - T0013 事前打ち合わせ 共有完了項目名コード"""
-CODE_CONST_T0013_PRE_MEETING_FIELD_DEVICE_NOTES: str = "T0013_057"
-"""str - T0013 事前打ち合わせ 機種注意事項画像項目名コード"""
-CODE_CONST_T0013_PRE_MEETING_FIELD_NOTES_CONFIRMED: str = "T0013_058"
-"""str - T0013 事前打ち合わせ 機種注意事項確認完了項目名コード"""
-CODE_CONST_T0013_PRE_MEETING_BASIC_TITLE: str = "T0013_065"
-"""str - T0013 事前打ち合わせ 基本確認フォーム見出しコード"""
 
 CODE_CONST_T0013_PREP_TITLE: str = "T0013_022"
 """str - T0013 事前準備セクション見出しコード"""
@@ -822,29 +450,14 @@ CODE_CONST_T0013_PREP_LED_REPORT_HOST_LABEL: str = "T0013_043"
 """str - T0013 LED情報報告 ホスト見出しコード"""
 CODE_CONST_T0013_PREP_LED_REPORT_STATUS_LABEL: str = "T0013_044"
 """str - T0013 LED情報報告 LED状態見出しコード"""
-
 CODE_CONST_T0013_PREP_SPARE_GRID_TITLE: str = "T0013_045"
 """str - T0013 予備機確認グリッド見出しコード"""
 CODE_CONST_T0013_LED_CHECKSHEET_LABEL: str = "T0013_046"
 """str - T0013 LED確認箇所 チェックシート見出しラベルコード"""
-CODE_CONST_T0013_LED_CHECKSHEET_DIALOG_TITLE: str = "T0013_047"
-"""str - T0013 チェックシートフォルダ複数候補ダイアログタイトルコード"""
-CODE_CONST_T0013_LED_CHECKSHEET_DIALOG_MSG: str = "T0013_048"
-"""str - T0013 チェックシートフォルダ複数候補ダイアログ本文コード"""
-CODE_CONST_T0013_PREP_FIELD_NEED_LED: str = "T0013_059"
-"""str - T0013 事前準備 事前LED確認項目名コード"""
-CODE_CONST_T0013_PREP_FIELD_IMPORT_CURRENT: str = "T0013_060"
-"""str - T0013 事前準備 現行機確認取込項目名コード"""
 CODE_CONST_T0013_PREP_FIELD_REPORT_DEVICE: str = "T0013_061"
 """str - T0013 事前準備 対象機器報告項目名コード"""
-CODE_CONST_T0013_PREP_FIELD_IMPORT_LED: str = "T0013_062"
-"""str - T0013 事前準備 LED確認箇所取込項目名コード"""
 CODE_CONST_T0013_PREP_FIELD_REPORT_LED: str = "T0013_063"
 """str - T0013 事前準備 LED情報報告項目名コード"""
-CODE_CONST_T0013_PREP_NEED_LED_TITLE: str = "T0013_066"
-"""str - T0013 事前準備 事前LED確認要否フォーム見出しコード"""
-CODE_CONST_T0013_PREP_PART_GRID_TITLE: str = "T0013_067"
-"""str - T0013 事前準備 交換予定パーツ子グリッド見出しコード"""
 CODE_CONST_T0013_LED_ITEM_GRID_TITLE: str = "T0013_068"
 """str - T0013 事前準備 LED確認明細子グリッド見出しコード"""
 
@@ -864,10 +477,6 @@ CODE_CONST_T0015_WORK_REMOVAL_POWER_CABLE: str = "T0015_008"
 """str - T0015 抜去対象種別名（電源ケーブル）コード"""
 CODE_CONST_T0015_WORK_REMOVAL_COMM_CABLE: str = "T0015_009"
 """str - T0015 抜去対象種別名（通信ケーブル）コード"""
-CODE_CONST_T0015_WORK_TYPE_HEADING: str = "T0015_010"
-"""str - T0015 作業種類選択見出しコード"""
-CODE_CONST_T0015_WORK_CONTENT_HEADING: str = "T0015_011"
-"""str - T0015 作業内容入力見出しコード"""
 CODE_CONST_T0015_WORK_CHK_HAS_BRANCH: str = "T0015_012"
 """str - T0015 作業枝番有無チェックラベルコード"""
 CODE_CONST_T0015_WORK_CHK_NEED_REMOVAL: str = "T0015_013"
@@ -912,7 +521,6 @@ CODE_CONST_T0015_WORK_END_PARTS_INTRO: str = "T0015_033"
 """str - T0015 作業完了報告 交換パーツ冒頭案内文言コード"""
 CODE_CONST_T0015_WORK_END_PART_TEMPLATE: str = "T0015_034"
 """str - T0015 作業完了報告 交換パーツ明細テンプレートコード"""
-
 CODE_CONST_T0015_COMPLETE_TITLE: str = "T0015_035"
 """str - T0015 作業完了セクション見出しコード"""
 CODE_CONST_T0015_COMPLETE_DONE_LABEL: str = "T0015_036"
@@ -920,34 +528,23 @@ CODE_CONST_T0015_COMPLETE_DONE_LABEL: str = "T0015_036"
 CODE_CONST_T0015_COMPLETE_DONE_MEMO: str = "T0015_037"
 """str - T0015 退局完了メモテンプレートコード"""
 CODE_CONST_T0015_COMPLETE_RESULT_HEADING: str = "T0015_038"
-"""str - T0015 対応結果受領内容見出しコード"""
+"""str - T0015 対応結果受領内容項目名コード"""
 CODE_CONST_T0015_COMPLETE_LEAVING_HEADING: str = "T0015_039"
-"""str - T0015 退局指示報告見出しコード"""
+"""str - T0015 退局指示報告項目名コード"""
 CODE_CONST_T0015_COMPLETE_LEAVING_DEFAULT: str = "T0015_040"
 """str - T0015 退局指示報告初期文言コード"""
-
 CODE_CONST_T0015_WORK_REPLACE_REMOVED_HEADING: str = "T0015_043"
 """str - T0015 交換パーツ 抜去品情報見出しコード"""
 CODE_CONST_T0015_WORK_FIELD_WORK_TYPE: str = "T0015_049"
 """str - T0015 作業種別項目名コード"""
 CODE_CONST_T0015_WORK_FIELD_WORK_CONTENT: str = "T0015_050"
 """str - T0015 作業内容項目名コード"""
-CODE_CONST_T0015_WORK_FIELD_HAS_BRANCH: str = "T0015_051"
-"""str - T0015 作業枝番有無項目名コード"""
 CODE_CONST_T0015_WORK_FIELD_BRANCH_DETAIL: str = "T0015_052"
 """str - T0015 作業枝番詳細項目名コード"""
-CODE_CONST_T0015_WORK_FIELD_REPORT_TEXT: str = "T0015_054"
-"""str - T0015 報告内容項目名コード"""
-CODE_CONST_T0015_WORK_FIELD_CONFIRM_DONE: str = "T0015_055"
-"""str - T0015 完了確認項目名コード"""
-CODE_CONST_T0015_WORK_FIELD_COMPLETE_DONE: str = "T0015_056"
-"""str - T0015 完了報告項目名コード"""
 CODE_CONST_T0015_WORK_REMOVAL_GRID_TITLE: str = "T0015_057"
 """str - T0015 抜去作業開始報告グリッド見出しテンプレートコード"""
 CODE_CONST_T0015_WORK_REPLACE_GRID_TITLE: str = "T0015_058"
 """str - T0015 交換パーツグリッド見出しコード"""
-CODE_CONST_T0015_COMPLETE_FORM_TITLE: str = "T0015_059"
-"""str - T0015 作業完了フォーム見出しコード"""
 CODE_CONST_T0015_WORK_CHK_FINAL_STEP: str = "T0015_061"
 """str - T0015 現地最終工程完了チェックラベルコード"""
 CODE_CONST_T0015_WORK_END_FINAL_HEADER_SUFFIX: str = "T0015_062"
@@ -956,105 +553,180 @@ CODE_CONST_T0015_COMPLETE_FIELD_RESULT: str = "T0015_063"
 """str - T0015 対応結果項目名コード"""
 CODE_CONST_T0015_COMPLETE_DONE_PREPEND_MEMO: str = "T0015_064"
 """str - T0015 退局完了先頭メモテンプレートコード"""
-CODE_CONST_T0015_WORK_FIELD_CONFIRM_ITEM: str = "T0015_065"
-"""str - T0015 確認事項項目名コード"""
+#endregion
 
-def _setup_code_values() -> None:
+#region Public Functions
+def initialize_application(project_dir: Path, app_dir: Path) -> None:
     """
     Summary:
-        固定値マスタ（master_code_value）を共通マスタキャッシュからモジュール定数へ反映します。
+        アプリケーションのパス情報、共通マスタDB、自アプリDB、ロガー、および例外ハンドラを初期化します。
     Description:
-        fws_common_master.initialize() 実行後に呼び出し、共通（T0000）および自アプリ（APP_TOOL_ID）の
-        固定値設定値を取得して各モジュールグローバル変数へ代入します。
+        エントリポイントから受け取ったプロジェクトルート・アプリルートを基にパス一式と
+        ATTACH対象DB辞書を構築し、fws_common_master.setup_and_initialize() でスキーマ作成・
+        初期データ投入・キャッシュ読込を一括実行します。続けて実行時設定読込、ロガー生成、
+        および Tkinter グローバル例外ハンドラ登録を行います。
+    Args:
+        project_dir: Path - プロジェクトルートディレクトリパス（fws_python3_13）。
+        app_dir: Path - アプリケーションルートディレクトリパス。
+    Returns:
+        None - 戻り値なし。
+    Example:
+        initialize_application(
+            Path("fws_python3_13"),
+            Path("fws_python3_13/fws_apps/tkinter/fws_chat_template"),
+        )
+        # -> None（パス・DB・キャッシュ・ロガー・例外ハンドラを初期化）
+    """
+    global FWS_APP_PATHS, PATH_MASTER_R_DB_FILE, ATTACHE_DB_PATHS, APP_LOGGER
+    FWS_APP_PATHS = fws_app_paths.create_app_paths(project_dir, app_dir, APP_NAME_ENGLISH)
+    PATH_MASTER_R_DB_FILE = FWS_APP_PATHS.dir_db / f"{DB_NAME_MASTER_R}.db"
+    ATTACHE_DB_PATHS = {
+        DB_NAME_MASTER_R: PATH_MASTER_R_DB_FILE,
+        fws_const_lib.DB_NAME_MASTER_COMMON: FWS_APP_PATHS.path_master_common_db,
+    }
+    fws_common_master.setup_and_initialize(
+        FWS_APP_PATHS.path_master_common_db,
+        FWS_APP_PATHS.dir_app_data / fws_const_lib.FILE_NAME_INIT_DB_SQL,
+        APP_TOOL_ID,
+        app_db_path=FWS_APP_PATHS.path_app_db_file,
+        attach_db_paths={DB_NAME_MASTER_R: PATH_MASTER_R_DB_FILE},
+    )
+    reload_master_values()
+    APP_LOGGER = fws_log.FwsLogger(APP_NAME_ENGLISH, FWS_APP_PATHS.path_app_log_file)
+    fws_gui_util_exception_handler.setup_tkinter_exception_handler(
+        APP_LOGGER,
+        error_dialog_title=WINDOW_TITLE,
+    )
+
+
+def reload_master_values() -> None:
+    """
+    Summary:
+        共通マスタキャッシュから実行時設定値を再読み込みしてモジュール変数へ反映します。
+    Description:
+        フォント設定・UI設定・アプリ設定・画像拡張子一覧を fws_common_master.get_code_value() から
+        取得し、各モジュールグローバル変数へ反映します。
     Args:
         なし
     Returns:
         None - 戻り値なし。
+    Raises:
+        KeyError: 共通マスタに必須のコードグループまたはコードIDが未登録の場合。
+    Example:
+        reload_master_values()
+        print(DEFAULT_WINDOW_WIDTH)
+        # -> 1280
     """
-    global APP_FONT_NAME \
-        , TICKET_URL_TEMPLATE \
-        , ONSITE_BEHAVIOR_NOTICE_URL \
-        , WORK_FOLDER_ROOT_PATH \
-        , MANUAL_FOLDER_ROOT_PATH \
-        , CHECKSHEET_FOLDER_ROOT_PATH \
-        , DEVICE_NOTES_FOLDER_ROOT_PATH \
-        , DEVICE_NOTE_IMAGE_EXTENSIONS \
-        , CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE \
-        , DEFAULT_MAIN_GEOMETRY \
-        , DEFAULT_WINMERGE_PATH \
-        , DEFAULT_WINMERGE_PATH_X86 \
-        , DEFAULT_APP_FONT_SIZE \
-        , MIN_APP_FONT_SIZE \
-        , MAX_APP_FONT_SIZE
-    APP_FONT_NAME = str(
-        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_FONT_NAME)
+    global APP_FONT_NAME, APP_FONT_SIZE, MIN_FONT_SIZE, MAX_FONT_SIZE
+    global DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT
+    global DEFAULT_DESC_IMPORT_WIDTH, DEFAULT_DESC_IMPORT_HEIGHT
+    global MIN_DESC_IMPORT_WIDTH, MIN_DESC_IMPORT_HEIGHT
+    global DEFAULT_FOLDER_SELECT_WIDTH, DEFAULT_FOLDER_SELECT_HEIGHT
+    global DEFAULT_MAIN_SASH_RATIO, DEFAULT_TIMELINE_SASH_RATIO, DEFAULT_DESC_SASH_RATIO
+    global DEFAULT_DEVICE_SASH_RATIO, DEFAULT_WORKSPACE_SASH_RATIO
+    global TICKET_URL_TEMPLATE, ONSITE_BEHAVIOR_NOTICE_URL
+    global WORK_FOLDER_ROOT_PATH, MANUAL_FOLDER_ROOT_PATH
+    global CHECKSHEET_FOLDER_ROOT_PATH, DEVICE_NOTES_FOLDER_ROOT_PATH
+    global DEVICE_NOTE_IMAGE_EXTENSIONS, CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE
+
+    APP_FONT_NAME = str(fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_FONT_NAME))
+    APP_FONT_SIZE = int(fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_FONT_SIZE))
+    MIN_FONT_SIZE = int(fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_MIN_FONT_SIZE))
+    MAX_FONT_SIZE = int(fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_MAX_FONT_SIZE))
+
+    DEFAULT_WINDOW_WIDTH = int(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_DEFAULT_WINDOW_WIDTH)
     )
-    DEFAULT_APP_FONT_SIZE = int(
-        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_FONT_SIZE)
+    DEFAULT_WINDOW_HEIGHT = int(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_DEFAULT_WINDOW_HEIGHT)
     )
-    MIN_APP_FONT_SIZE = int(
-        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_MIN_FONT_SIZE)
+    MIN_WINDOW_WIDTH = int(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_MIN_WINDOW_WIDTH)
     )
-    MAX_APP_FONT_SIZE = int(
-        fws_common_master.get_code_value(CODE_GROUP_APP_FONT, CODE_ID_MAX_FONT_SIZE)
+    MIN_WINDOW_HEIGHT = int(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_MIN_WINDOW_HEIGHT)
     )
-    DEFAULT_MAIN_GEOMETRY = str(
-        fws_common_master.get_code_value(
-            CODE_GROUP_UI_SETTINGS, CODE_ID_DEFAULT_MAIN_GEOMETRY
-        )
+    DEFAULT_DESC_IMPORT_WIDTH = int(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_DEFAULT_DESC_IMPORT_WIDTH)
     )
+    DEFAULT_DESC_IMPORT_HEIGHT = int(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_DEFAULT_DESC_IMPORT_HEIGHT)
+    )
+    MIN_DESC_IMPORT_WIDTH = int(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_MIN_DESC_IMPORT_WIDTH)
+    )
+    MIN_DESC_IMPORT_HEIGHT = int(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_MIN_DESC_IMPORT_HEIGHT)
+    )
+    DEFAULT_FOLDER_SELECT_WIDTH = int(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_DEFAULT_FOLDER_SELECT_WIDTH)
+    )
+    DEFAULT_FOLDER_SELECT_HEIGHT = int(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_DEFAULT_FOLDER_SELECT_HEIGHT)
+    )
+    DEFAULT_MAIN_SASH_RATIO = float(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_DEFAULT_MAIN_SASH_RATIO)
+    )
+    DEFAULT_TIMELINE_SASH_RATIO = float(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_DEFAULT_TIMELINE_SASH_RATIO)
+    )
+    DEFAULT_DESC_SASH_RATIO = float(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_DEFAULT_DESC_SASH_RATIO)
+    )
+    DEFAULT_DEVICE_SASH_RATIO = float(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_DEFAULT_DEVICE_SASH_RATIO)
+    )
+    DEFAULT_WORKSPACE_SASH_RATIO = float(
+        fws_common_master.get_code_value(CODE_GROUP_UI_SETTINGS, CODE_ID_DEFAULT_WORKSPACE_SASH_RATIO)
+    )
+
     TICKET_URL_TEMPLATE = str(
-        fws_common_master.get_code_value(
-            CODE_GROUP_APP_SETTINGS, CODE_ID_TICKET_URL_TEMPLATE
-        )
+        fws_common_master.get_code_value(CODE_GROUP_APP_SETTINGS, CODE_ID_TICKET_URL_TEMPLATE)
     )
     ONSITE_BEHAVIOR_NOTICE_URL = str(
-        fws_common_master.get_code_value(
-            CODE_GROUP_APP_SETTINGS, CODE_ID_ONSITE_BEHAVIOR_NOTICE_URL
-        )
+        fws_common_master.get_code_value(CODE_GROUP_APP_SETTINGS, CODE_ID_ONSITE_BEHAVIOR_NOTICE_URL)
     )
     WORK_FOLDER_ROOT_PATH = str(
-        fws_common_master.get_code_value(
-            CODE_GROUP_APP_SETTINGS, CODE_ID_WORK_FOLDER_ROOT_PATH
-        )
+        fws_common_master.get_code_value(CODE_GROUP_APP_SETTINGS, CODE_ID_WORK_FOLDER_ROOT_PATH)
     )
     MANUAL_FOLDER_ROOT_PATH = str(
-        fws_common_master.get_code_value(
-            CODE_GROUP_APP_SETTINGS, CODE_ID_MANUAL_FOLDER_ROOT_PATH
-        )
+        fws_common_master.get_code_value(CODE_GROUP_APP_SETTINGS, CODE_ID_MANUAL_FOLDER_ROOT_PATH)
     )
     CHECKSHEET_FOLDER_ROOT_PATH = str(
-        fws_common_master.get_code_value(
-            CODE_GROUP_APP_SETTINGS, CODE_ID_CHECKSHEET_FOLDER_ROOT_PATH
-        )
+        fws_common_master.get_code_value(CODE_GROUP_APP_SETTINGS, CODE_ID_CHECKSHEET_FOLDER_ROOT_PATH)
     )
     DEVICE_NOTES_FOLDER_ROOT_PATH = str(
-        fws_common_master.get_code_value(
-            CODE_GROUP_APP_SETTINGS, CODE_ID_DEVICE_NOTES_FOLDER_ROOT_PATH
-        )
-    )
-    DEFAULT_WINMERGE_PATH = str(
-        fws_common_master.get_code_value(
-            CODE_GROUP_APP_SETTINGS, CODE_ID_DEFAULT_WINMERGE_PATH
-        )
-    )
-    DEFAULT_WINMERGE_PATH_X86 = str(
-        fws_common_master.get_code_value(
-            CODE_GROUP_APP_SETTINGS, CODE_ID_DEFAULT_WINMERGE_PATH_X86
-        )
+        fws_common_master.get_code_value(CODE_GROUP_APP_SETTINGS, CODE_ID_DEVICE_NOTES_FOLDER_ROOT_PATH)
     )
     DEVICE_NOTE_IMAGE_EXTENSIONS = tuple(
-        str(value)
-        for value in fws_common_master.get_code_value(
-            CODE_GROUP_DEVICE_NOTE_IMAGE_EXTENSIONS
-        ).keys()
+        str(ext)
+        for ext in fws_common_master.get_code_value(CODE_GROUP_DEVICE_NOTE_IMAGE_EXTENSIONS).keys()
     )
     CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE = (
         rf"{CHECKSHEET_FOLDER_ROOT_PATH}\{{model_name}}_チェックシート"
     )
-#endregion
-#region PublicMethod
-def get_code_const(code: str) -> str:
+
+
+def get_message(message_id: str, params: list[str] | None = None) -> str:
+    """
+    Summary:
+        メッセージIDに対応する文言を取得し、プレースホルダーを置換します。
+    Description:
+        fws_common_master.get_message() へ処理を委譲し、共通マスタキャッシュから
+        メッセージ文言の取得およびパラメータ置換を行います。
+    Args:
+        message_id: str - メッセージIDまたは語句ID。
+        params: list[str] | None - プレースホルダー置換用パラメータ（省略時はNone）。
+    Returns:
+        str - 整形済みメッセージ文言。
+    Example:
+        msg = get_message("I007", ["P011", "P012"])
+        # -> "カラーモードを [ダークモード] に切り替えました。"
+    """
+    return fws_common_master.get_message(message_id, params)
+
+
+def get_code_const(code_id: str) -> str:
     """
     Summary:
         画面定数コードに対応する表示文言を取得します。
@@ -1062,110 +734,37 @@ def get_code_const(code: str) -> str:
         共通マスタキャッシュ（CODE_GROUP_CODE_CONST）から画面定数コードに対応する
         表示文言を取得して返却します。
     Args:
-        code: str - 画面定数コード。
+        code_id: str - 画面定数コードID。
     Returns:
         str - 表示文言文字列。
     Raises:
-        KeyError: code が空文字の場合、または対象コードが共通マスタに未登録の場合。
+        KeyError: code_id が空文字の場合、または対象コードが共通マスタに未登録の場合。
     Example:
         text = get_code_const("C0000_001")
         # -> "スキップする。"
     """
-    if not code:
-        raise KeyError("画面定数コードが空文字です。")
-    return str(fws_common_master.get_code_value(CODE_GROUP_CODE_CONST, code))
-#endregion
-#endregion
+    if not code_id:
+        raise KeyError("画面定数コードIDが空文字です。")
+    return str(fws_common_master.get_code_value(CODE_GROUP_CODE_CONST, code_id))
 
-#region GridColumnSetting
-#region Setting
-GRID_COL_WIDTH_HANDLE: int = 24
-"""int - グリッド 並び替えハンドル列初期幅（ピクセル）"""
-GRID_COL_MIN_WIDTH_HANDLE: int = 24
-"""int - グリッド 並び替えハンドル列最小幅（ピクセル）"""
-GRID_COL_WIDTH_NO: int = 30
-"""int - グリッド No列初期幅（ピクセル）"""
-GRID_COL_MIN_WIDTH_NO: int = 26
-"""int - グリッド No列最小幅（ピクセル）"""
-GRID_COL_WIDTH_DELETE: int = 46
-"""int - グリッド 削除・操作列初期幅（ピクセル）"""
-GRID_COL_MIN_WIDTH_DELETE: int = 42
-"""int - グリッド 削除・操作列最小幅（ピクセル）"""
-GRID_FORM_INITIAL_COL_WIDTHS: tuple[int, int] = (
-    GRID_COL_WIDTH_HANDLE + GRID_COL_WIDTH_NO,
-    260,
-)
-"""tuple[int, int] - 汎用フォームグリッド標準初期列幅 (項目名幅, 内容幅)（ピクセル）"""
-GRID_FORM_MIN_COL_WIDTHS: tuple[int, int] = (
-    GRID_COL_MIN_WIDTH_HANDLE + GRID_COL_MIN_WIDTH_NO,
-    120,
-)
-"""tuple[int, int] - 汎用フォームグリッド標準最小列幅 (項目名最小幅, 内容最小幅)（ピクセル）"""
-GRID_FORM_ACTION_INITIAL_COL_WIDTHS: tuple[int, int, int] = (
-    GRID_COL_WIDTH_HANDLE + GRID_COL_WIDTH_NO,
-    214,
-    GRID_COL_WIDTH_DELETE,
-)
-"""tuple[int, int, int] - 操作列付き汎用フォームグリッド標準初期列幅 (項目名幅, 内容幅, 操作幅)（ピクセル）"""
-GRID_FORM_ACTION_MIN_COL_WIDTHS: tuple[int, int, int] = (
-    GRID_COL_MIN_WIDTH_HANDLE + GRID_COL_MIN_WIDTH_NO,
-    120,
-    GRID_COL_MIN_WIDTH_DELETE,
-)
-"""tuple[int, int, int] - 操作列付き汎用フォームグリッド標準最小列幅 (項目名最小幅, 内容最小幅, 操作最小幅)（ピクセル）"""
-#endregion
-#endregion
 
-#region InitDbSetting
-#region Setting
-FILE_NAME_INIT_DB_SQL: str = "init_db.sql"
-"""str - データベース初期化SQLファイル名"""
-
-def _create_init_db_file() -> None:
+def resolve_checksheet_folder_path(model_name: str) -> str:
     """
     Summary:
-        初期データベースファイルを生成し初期化SQLを実行します。
+        機種名を埋め込んだチェックシートフォルダパス固定文字列を解決します。
     Description:
-        DBディレクトリを作成し、まず共通マスタDBへ init_master_common.sql（3テーブル構築）を実行します。
-        続いて data/init_db.sql および data/init_db_data.sql を ATTACHE_DB_PATHS 経由で実行します。
+        model_name の前後空白を除去し、非空の場合は CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE へ
+        機種名を埋め込んだフォルダパス文字列を返却します。空文字の場合は空文字列を返却します。
     Args:
-        なし
+        model_name: str - 検索対象の機種名。
     Returns:
-        None - 戻り値なし。
+        str - 解決されたチェックシートフォルダパス文字列。
+    Example:
+        path_str = resolve_checksheet_folder_path("RTX1220")
+        # -> "<CHECKSHEET_FOLDER_ROOT_PATH>\\RTX1220_チェックシート"
     """
-    if not fws_file.is_dir(DIR_DB):
-        fws_file.create_dir(DIR_DB)
-
-    # 共通マスタDBへ直接接続し、3テーブルスキーマを先に構築する
-    init_master_common_sql_text: str = fws_file.read_text_all(PATH_INIT_MASTER_COMMON_SQL)
-    with fws_sqlite.FwsSqlite(PATH_MASTER_COMMON_DB_FILE) as fws_sqlite_obj:
-        fws_sqlite_obj.execute_script(init_master_common_sql_text)
-
-    sql_path: Path = DIR_APP_DATA / FILE_NAME_INIT_DB_SQL
-    if not fws_file.is_file(sql_path):
-        return
-
-    if not fws_file.is_file(PATH_APP_DB_FILE):
-        fws_file.create_empty_file(PATH_APP_DB_FILE)
-
-    if not fws_file.is_file(PATH_MASTER_R_DB_FILE):
-        fws_file.create_empty_file(PATH_MASTER_R_DB_FILE)
-
-    sql_text: str = fws_file.read_text_all(sql_path)
-    # ATTACHE_DB_PATHS を渡して接続することで、init_db.sql 内の外部DBスキーマ向けDDL/DMLも一括実行する
-    with fws_sqlite.FwsSqlite(PATH_APP_DB_FILE, ATTACHE_DB_PATHS) as fws_sqlite_obj:
-        fws_sqlite_obj.execute_script(sql_text)
-
-        # TODO: リリース時に以下の稼働確認用データ投入ブロックを削除すること。
-        if fws_file.is_file(DIR_APP_DATA / "init_db_data.sql"):
-            fws_sqlite_obj.execute_script(
-                fws_file.read_text_all(DIR_APP_DATA / "init_db_data.sql")
-            )
-
-
-
-    
+    trimmed_model: str = model_name.strip()
+    if not trimmed_model:
+        return ""
+    return CHECKSHEET_DEVICE_FOLDER_PATH_TEMPLATE.format(model_name=trimmed_model)
 #endregion
-#endregion
-
-

@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    5.9.0.0
+    1.0.0.0
 """
 
 #region imports
@@ -79,18 +79,22 @@ class FwsStatusBar(ttk.Frame):
         parent: tk.Misc,
         initial_text: str = "",
         initial_level: FwsStatusLevelEnum = FwsStatusLevelEnum.INFO,
+        style: str = "Border.TFrame",
+        padding: Any = 1,
         **kwargs: Any,
     ) -> None:
         """
         Summary:
             ステータスバーを生成し、初期メッセージとテーマ配色を適用します。
         Description:
-            未指定時のスタイル・余白として Border.TFrame / 1 を適用し、
+            既定スタイル・余白として Border.TFrame / 1 を適用し、
             内部ラベルの構築後に現在テーマの配色を反映します。
         Args:
             parent: tk.Misc - 配置先の親ウィジェット。
             initial_text: str - 初期表示メッセージ文字列。既定値は空文字。
             initial_level: FwsStatusLevelEnum - 初期の重要度レベル。既定値は INFO。
+            style: str - フレームスタイル名。既定値は "Border.TFrame"。
+            padding: Any - フレーム内側余白。既定値は 1。
             **kwargs: Any - ttk.Frame へ透過的に渡す追加オプション。
         Returns:
             None - 戻り値なし。
@@ -98,8 +102,6 @@ class FwsStatusBar(ttk.Frame):
             fws_status_bar_obj = FwsStatusBar(root, initial_text="待機中", initial_level=FwsStatusLevelEnum.INFO)
             # -> <FwsStatusBar object>
         """
-        style: str = kwargs.pop("style", "Border.TFrame")
-        padding: Any = kwargs.pop("padding", 1)
         super().__init__(parent, style=style, padding=padding, **kwargs)
 
         self._message: str = initial_text

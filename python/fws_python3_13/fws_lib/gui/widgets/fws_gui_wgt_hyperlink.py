@@ -7,16 +7,17 @@ Description:
 Attachment:
     なし
 Version:
-    5.9.0.0
+    1.0.0.0
 """
 #region imports
-from collections.abc import Callable
 import tkinter as tk
 from tkinter import ttk
 from typing import Any
 
 from fws_lib.general import fws_process
 from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.utils import fws_gui_util_widget
+from fws_lib.gui.widgets import fws_gui_wgt_window
 #endregion
 
 #region classes
@@ -26,11 +27,15 @@ class FwsHyperlink(ttk.Frame):
         スクロール付きテキスト型ハイパーリンククラス。
     Description:
         ttk.Frame を継承し、読み取り専用・折り返しなしの1行 tk.Text と常時表示の水平 ttk.Scrollbar を配置します。
-        短押しクリックで遷移先を起動し、ドラッグ選択時は選択状態を維持して Ctrl+C コピーを可能にします。
+        短押しクリック時に親ウィンドウへ EVENT_TXT_HYPERLINK_CLICK ハンドラが登録されていれば emit_event() で通知し、
+        未登録時は既定の fws_process.open_url() で遷移先を起動します。ドラッグ選択時は選択状態を維持して Ctrl+C コピーを可能にします。
     Example:
         fws_hyperlink_obj = FwsHyperlink(parent_frame, url="https://example.com", width=30)
         # -> <FwsHyperlink object>
     """
+
+    EVENT_TXT_HYPERLINK_CLICK: str = "txt_hyperlink_click"
+    """str - ハイパーリンクの短押しクリック時に送出するイベント名"""
 
     #region Constructor
     def __init__(
@@ -38,6 +43,7 @@ class FwsHyperlink(ttk.Frame):
         parent: Any,
         url: str = "",
         width: int = 1,
+        event_scope: str = "",
         **kwargs: Any,
     ) -> None:
         """
@@ -50,6 +56,7 @@ class FwsHyperlink(ttk.Frame):
             parent: Any - 親ウィジェット。
             url: str - 遷移先URLまたはパス文字列（デフォルト ""）。
             width: int - テキストウィジェットの初期幅文字数（デフォルト 1）。
+            event_scope: str - 同一イベントを役割別に振り分けるスコープ名（デフォルト ""）。
             **kwargs: Any - ttk.Frame に渡す追加オプション。
         Returns:
             None - 戻り値なし。
@@ -60,8 +67,8 @@ class FwsHyperlink(ttk.Frame):
         super().__init__(parent, **kwargs)
         self._url: str = ""
         """str - クリック時の遷移先URLまたはパス文字列"""
-        self._on_click_callback: Callable[[str], None] = fws_process.open_url
-        """Callable[[str], None] - クリック時の遷移コールバック関数"""
+        self._event_scope: str = event_scope
+        """str - イベント送出時に付与するスコープ名"""
         self._txt_link: tk.Text = tk.Text(
             self,
             height=1,
@@ -74,17 +81,16 @@ class FwsHyperlink(ttk.Frame):
             undo=False,
         )
         """tk.Text - ハイパーリンク表示用の1行テキストウィジェット"""
-        self._scb_h: ttk.Scrollbar = ttk.Scrollbar(
-            self,
-            orient=tk.HORIZONTAL,
-            command=self._txt_link.xview,
-        )
-        """ttk.Scrollbar - 水平スクロールバー"""
-
         self.columnconfigure(0, weight=1)
-        self._txt_link.configure(xscrollcommand=self._scb_h.set)
         self._txt_link.grid(row=0, column=0, sticky=tk.EW)
-        self._scb_h.grid(row=1, column=0, sticky=tk.EW)
+        self._scb_h: ttk.Scrollbar | None
+        """ttk.Scrollbar | None - 水平スクロールバー"""
+        _, self._scb_h = fws_gui_util_widget.attach_scrollbars(
+            self,
+            self._txt_link,
+            enable_vertical=False,
+            enable_horizontal=True,
+        )
 
         self._txt_link.tag_configure("hyperlink", underline=True)
         # ドラッグ選択範囲の視認性を保つため、hyperlinkタグより選択タグ(SEL)を前面に優先する
@@ -112,22 +118,6 @@ class FwsHyperlink(ttk.Frame):
     #endregion
 
     #region Public Methods
-    def set_callbacks(self, on_click: Callable[[str], None]) -> None:
-        """
-        Summary:
-            クリック時の遷移コールバック関数を設定します。
-        Description:
-            ハイパーリンククリック時に呼び出されるコールバック関数を差し替えます。
-        Args:
-            on_click: Callable[[str], None] - 遷移先文字列を受け取るコールバック関数。
-        Returns:
-            None - 戻り値なし。
-        Example:
-            fws_hyperlink_obj.set_callbacks(lambda target: print(target))
-            # -> None (クリック時の遷移処理をカスタムコールバックへ差し替え)
-        """
-        self._on_click_callback = on_click
-
     def set_link(self, url: str, text: str = "") -> None:
         """
         Summary:
@@ -222,15 +212,28 @@ class FwsHyperlink(ttk.Frame):
             左ボタン解放時のリンク起動判定を行います。
         Description:
             縦スクロール位置を先頭へ戻した上で、有効なリンクが設定されており且つテキスト選択範囲が存在しない
-            短押しクリックの場合のみコールバック関数を呼び出します。
+            短押しクリックの場合のみ処理します。最上位ウィンドウに EVENT_TXT_HYPERLINK_CLICK ハンドラが
+            登録済みの場合は emit_event() で通知し、未登録時は既定の fws_process.open_url() で起動します。
         Args:
             event: Any - Tkinterイベントオブジェクト（省略時はNone）。
         Returns:
             None - 戻り値なし。
         """
         self._txt_link.yview_moveto(0.0)
-        # 選択範囲(SEL)がある場合はCtrl+Cコピー意図とみなして起動せず、短押しクリック時のみ起動する
+        # 選択範囲(SEL)がある場合はCtrl+Cコピー意図とみなして起動せず、短押しクリック時のみ処理する
         if self._url and not self._txt_link.tag_ranges(tk.SEL):
-            self._on_click_callback(self._url)
+            if fws_gui_wgt_window.has_event_handler(
+                self,
+                self.EVENT_TXT_HYPERLINK_CLICK,
+                scope=self._event_scope,
+            ):
+                fws_gui_wgt_window.emit_event(
+                    self,
+                    self.EVENT_TXT_HYPERLINK_CLICK,
+                    self._url,
+                    scope=self._event_scope,
+                )
+            else:
+                fws_process.open_url(self._url)
     #endregion
 #endregion

@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    4.0.0.0
+    1.0.0.0
 """
 #region imports
 from dataclasses import dataclass
@@ -32,7 +32,7 @@ class FwsAppPaths:
             "my_app",
         )
         fws_app_paths_obj.path_app_db_file.as_posix()
-        # -> 'project/DB/my_app.db'
+        # -> 'project/db/my_app.db'
     """
 
     dir_project: Path
@@ -86,8 +86,8 @@ def create_app_paths(project_dir: Path, app_dir: Path, app_name: str) -> FwsAppP
     dir_app_data: Path = app_dir / fws_const_lib.DIR_NAME_DATA
     dir_app_output: Path = app_dir / fws_const_lib.DIR_NAME_OUTPUT
     dir_app_log: Path = app_dir / fws_const_lib.DIR_NAME_LOG
-    # 共通DBは個別アプリ配下ではなく2階層上のプロジェクト共通領域に配置されるため親を2段遡る
-    dir_db: Path = app_dir.parent.parent / fws_const_lib.DIR_NAME_DB
+    # 共通DBはプロジェクトルート直下の db フォルダに一元配置される
+    dir_db: Path = project_dir / fws_const_lib.DIR_NAME_DB
 
     return FwsAppPaths(
         dir_project=project_dir,

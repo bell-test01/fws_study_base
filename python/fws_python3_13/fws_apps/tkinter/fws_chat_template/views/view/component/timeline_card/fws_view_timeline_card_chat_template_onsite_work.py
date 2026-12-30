@@ -1,37 +1,35 @@
 """
 Summary:
-    現地対応(作業)（T0015）タスクカード本体モジュール。
+    現地対応(作業)（T0015）タスクカードモジュール。
 Description:
-    T0015「現地対応(作業)」タスクカード用の本体クラス（FwsViewTimelineCardChatTemplateOnsiteWork）、
-    作業開始セクション・作業工程ブロッククラス（FormGrid＋2階層交換パーツグリッド構成）、
-    および汎用セクション定義による作業完了セクションを定義します。
-    生成連鎖: TimelineBlock.add_card ➔ TimelineCard.build_ui ➔ create_timeline_card_body ➔ 各カード.build_ui
+    作業開始（onsite_work：工程ブロック並替・Description工程取込・手動編集保護付き自動報告文・
+    抜去要否連動・交換パーツ2階層リスト）および作業完了（onsite_complete：先頭追記＋末尾追記）の
+    2つのチェックリスト定型セクションを構築します。
 Attachment:
-    docs_fws_chat_template/implementation_plan.md
+    なし
 Version:
-    0.66.0.3
+    1.0.0.0
 """
-#region imports
-from __future__ import annotations
 
+#region imports
 from collections.abc import Callable
-from functools import partial
+import functools
 import tkinter as tk
 from tkinter import ttk
-from typing import Any, cast
+from typing import Any
 
 from fws_lib.gui.utils import fws_gui_util_style
+from fws_lib.gui.widgets import fws_gui_wgt_text_scrolled
 
 from fws_apps.tkinter.fws_chat_template.constant import fws_const_chat_template
+from fws_apps.tkinter.fws_chat_template.constant import fws_types_chat_template
 from fws_apps.tkinter.fws_chat_template.views.view.component import (
-    fws_view_component_chat_template_grid_base,
+    fws_view_component_chat_template_checklist_section,
 )
 from fws_apps.tkinter.fws_chat_template.views.view.component.timeline_card import (
     fws_view_timeline_card_chat_template_base,
-    fws_view_timeline_card_chat_template_parts,
 )
 #endregion
-
 
 #region classes
 class FwsViewTimelineCardChatTemplateOnsiteWork(
@@ -41,325 +39,599 @@ class FwsViewTimelineCardChatTemplateOnsiteWork(
     Summary:
         現地対応(作業)（T0015）タスクカード本体クラス。
     Description:
-        FwsViewTimelineCardChatTemplateBase を継承し、作業開始（onsite_work）および
-        作業完了（onsite_complete）の2セクションを構築・集約管理します。
+        作業開始セクションの工程ブロック配列（Description工程取込対応）と、
+        作業完了セクションの退局報告・先頭/末尾メモ同時追記を管理します。
+    Example:
+        card = FwsViewTimelineCardChatTemplateOnsiteWork(parent, state_data={}, card_context=context)
+        # -> <FwsViewTimelineCardChatTemplateOnsiteWork object>
     """
 
     #region Constructor
     def __init__(
         self,
-        master: tk.Widget,
+        parent: tk.Misc,
         state_data: dict[str, Any],
-        item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext,
+        card_context: fws_view_timeline_card_chat_template_base.FwsTimelineCardContext,
         **kwargs: Any,
     ) -> None:
         """
         Summary:
-            コンストラクタ。
-        Description:
-            基底クラスを初期化し、各セクションインスタンス参照属性を宣言します。
-            ウィジェットの生成・配置は build_ui() で行います。
+            現地対応(作業)カードを初期化して2セクション構築と状態復元を実行します。
         Args:
-            master: tk.Widget - 親ウィジェット。
-            state_data: dict[str, Any] - カード全体の状態データ辞書。
-            item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext - 外部プロバイダおよびコールバック束。
-            **kwargs: Any - 基底クラスへ渡す追加引数。
+            parent: tk.Misc - 配置先の親ウィジェット。
+            state_data: dict[str, Any] - 復元対象のカード状態辞書。
+            card_context: FwsTimelineCardContext - 外部プロバイダおよびコールバック束。
+            **kwargs: Any - ttk.Frame へ透過的に渡す追加オプション。
         Returns:
             None - 戻り値なし。
+        Example:
+            card = FwsViewTimelineCardChatTemplateOnsiteWork(parent, state_data={}, card_context=context)
+            # -> <FwsViewTimelineCardChatTemplateOnsiteWork object>
         """
-        super().__init__(master, state_data=state_data, item_context=item_context, **kwargs)
-        self.sec_work: FwsTimelineOnsiteWorkSection
-        """FwsTimelineOnsiteWorkSection - 作業開始セクション"""
-        self.sec_complete: (
-            fws_view_timeline_card_chat_template_base.FwsViewTimelineCardChatTemplateGenericSection
-        )
-        """FwsViewTimelineCardChatTemplateGenericSection - 作業完了汎用セクション"""
-    #endregion
+        super().__init__(parent, state_data=state_data, card_context=card_context, **kwargs)
+        self._is_externally_disabled: bool = False
+        """bool - 外部全体ロック状態フラグ"""
+        self._work_blocks: list[_FwsOnsiteWorkBlock] = []
+        """list[_FwsOnsiteWorkBlock] - 作業工程ブロックリスト"""
+        self._sec_work: fws_view_component_chat_template_checklist_section.FwsViewComponentChatTemplateChecklistSection
+        """FwsViewComponentChatTemplateChecklistSection - 作業開始セクション"""
+        self._btn_add_work: ttk.Button
+        """ttk.Button - 工程追加ボタン"""
+        self._btn_import_steps: ttk.Button
+        """ttk.Button - Description工程取込ボタン"""
+        self._frm_work_blocks: ttk.Frame
+        """ttk.Frame - 作業工程ブロック配置フレーム"""
+        self._sec_complete: fws_view_component_chat_template_checklist_section.FwsViewComponentChatTemplateChecklistSection
+        """FwsViewComponentChatTemplateChecklistSection - 作業完了セクション"""
+        self._txt_result_received: fws_gui_wgt_text_scrolled.FwsTextScrolled
+        """FwsTextScrolled - 対応結果受領内容入力欄"""
+        self._ent_result_summary: ttk.Entry
+        """ttk.Entry - 対応結果要約入力欄"""
+        self._txt_leaving_report: fws_view_component_chat_template_checklist_section.FwsCopyableTextField
+        """FwsCopyableTextField - 退局指示報告入力欄"""
 
-    #region Public Methods
-    def build_ui(self) -> None:
+        self._create_widgets()
+        self._bind_events()
+        self._restore_state()
+        fws_gui_util_style.apply_widget_theme(self)
+
+    def _create_widgets(self) -> None:
         """
         Summary:
-            現地対応(作業)カードのUIを構築・配置します。
-        Description:
-            作業開始セクション（onsite_work）および宣言的定義による作業完了汎用セクション
-            （onsite_complete）をこの順で構築・登録・状態復元します。
+            作業開始セクションおよび作業完了セクションを生成配置します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        self.sec_work = FwsTimelineOnsiteWorkSection(
+        skip_label: str = fws_const_chat_template.get_code_const(
+            fws_const_chat_template.CODE_CONST_C0000_SKIP_CHECK_LABEL
+        )
+
+        # 1. 作業開始セクション
+        self._sec_work = fws_view_component_chat_template_checklist_section.FwsViewComponentChatTemplateChecklistSection(
             self,
-            item_context=self._item_context,
-            on_change=partial(self._handle_section_change, "onsite_work"),
-        )
-        self._add_section(self.sec_work)
-
-        complete_blocks: tuple[
-            fws_view_timeline_card_chat_template_base.FwsTimelineSectionFormBlockSpec,
-            ...,
-        ] = (
-            fws_view_timeline_card_chat_template_base.FwsTimelineSectionFormBlockSpec(
-                block_key="complete_form",
-                title_text=fws_const_chat_template.get_code_const(
-                    fws_const_chat_template.CODE_CONST_T0015_COMPLETE_FORM_TITLE
-                ),
-                fields=(
-                    fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec(
-                        key="result_received_text",
-                        label=fws_const_chat_template.get_code_const(
-                            fws_const_chat_template.CODE_CONST_T0015_COMPLETE_RESULT_HEADING
-                        ),
-                        widget_type="text",
-                        height=4,
-                    ),
-                    fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec(
-                        key="result_summary",
-                        label=fws_const_chat_template.get_code_const(
-                            fws_const_chat_template.CODE_CONST_T0015_COMPLETE_FIELD_RESULT
-                        ),
-                        widget_type="entry",
-                    ),
-                    fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec(
-                        key="leaving_report_text",
-                        label=fws_const_chat_template.get_code_const(
-                            fws_const_chat_template.CODE_CONST_T0015_COMPLETE_LEAVING_HEADING
-                        ),
-                        widget_type="text",
-                        height=4,
-                        default_value=fws_const_chat_template.get_code_const(
-                            fws_const_chat_template.CODE_CONST_T0015_COMPLETE_LEAVING_DEFAULT
-                        ),
-                    ),
-                ),
-                initial_col_widths=(112, 204),
-                min_col_widths=(88, 120),
-            ),
-        )
-        self.sec_complete = (
-            fws_view_timeline_card_chat_template_base.FwsViewTimelineCardChatTemplateGenericSection(
-                self,
-                section_key="onsite_complete",
-                title=fws_const_chat_template.get_code_const(
-                    fws_const_chat_template.CODE_CONST_T0015_COMPLETE_TITLE
-                ),
-                done_part_key="is_leaving_report_done",
-                done_label=fws_const_chat_template.get_code_const(
-                    fws_const_chat_template.CODE_CONST_T0015_COMPLETE_DONE_LABEL
-                ),
-                done_memo_template=fws_const_chat_template.get_code_const(
-                    fws_const_chat_template.CODE_CONST_T0015_COMPLETE_DONE_MEMO
-                ),
-                blocks=complete_blocks,
-                item_context=self._item_context,
-                on_change=partial(self._handle_section_change, "onsite_complete"),
-                done_prepend_memo_template=fws_const_chat_template.get_code_const(
-                    fws_const_chat_template.CODE_CONST_T0015_COMPLETE_DONE_PREPEND_MEMO
-                ),
-            )
-        )
-        self._add_section(self.sec_complete)
-    #endregion
-
-
-class FwsTimelineOnsiteWorkSection(
-    fws_view_timeline_card_chat_template_base.FwsViewTimelineCardChatTemplateSectionBase
-):
-    """
-    Summary:
-        現地対応(作業)（T0015）作業開始セクションクラス。
-    Description:
-        FwsViewTimelineCardChatTemplateSectionBase を継承し、行追加・削除・D&D並び替え対応の
-        作業工程ブロックリスト（part_work_blocks）、および下端の全行程作業完了報告チェックを管理します。
-    """
-
-    #region Constructor
-    def __init__(
-        self,
-        master: tk.Widget,
-        item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext,
-        on_change: Callable[[], None],
-        **kwargs: Any,
-    ) -> None:
-        """
-        Summary:
-            コンストラクタ。
-        Description:
-            作業開始セクションの共通定義で基底クラスを初期化し、固有ウィジェット参照属性を宣言します。
-        Args:
-            master: tk.Widget - 親ウィジェット。
-            item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext - 外部プロバイダおよびコールバック束。
-            on_change: Callable[[], None] - セクション変更通知コールバック。
-            **kwargs: Any - 基底クラスへ渡す追加引数。
-        Returns:
-            None - 戻り値なし。
-        """
-        super().__init__(
-            master,
-            section_key="onsite_work",
             title=fws_const_chat_template.get_code_const(
                 fws_const_chat_template.CODE_CONST_T0015_WORK_TITLE
             ),
-            done_part_key="is_all_work_done",
             done_label=fws_const_chat_template.get_code_const(
                 fws_const_chat_template.CODE_CONST_T0015_WORK_DONE_LABEL
             ),
-            done_memo_template="",
-            item_context=item_context,
-            on_change=on_change,
-            **kwargs,
+            skip_label=skip_label,
+            on_skip_change=self._on_skip_change,
+            on_done_change=self._on_work_done_change,
         )
-        self.part_work_blocks: fws_view_timeline_card_chat_template_parts.FwsTimelinePartBlockList
-        """fws_view_timeline_card_chat_template_parts.FwsTimelinePartBlockList - 作業開始工程ブロックリストパーツ"""
-    #endregion
+        self._sec_work.grid(row=0, column=0, sticky=tk.EW, pady=(0, 6))
 
-    #region Public Methods
-    def refresh_dynamic_parts(self) -> None:
+        frm_work: ttk.Frame = self._sec_work.frm_content
+        frm_bar: ttk.Frame = ttk.Frame(frm_work)
+        frm_bar.grid(row=0, column=0, sticky=tk.W, pady=(0, 4))
+        self._btn_add_work = ttk.Button(frm_bar, text="＋工程追加")
+        self._btn_add_work.grid(row=0, column=0, padx=(0, 6))
+        self._btn_import_steps = ttk.Button(frm_bar, text="Description工程取込")
+        self._btn_import_steps.grid(row=0, column=1)
+
+        self._frm_work_blocks = ttk.Frame(frm_work)
+        self._frm_work_blocks.columnconfigure(0, weight=1)
+        self._frm_work_blocks.grid(row=1, column=0, sticky=tk.EW)
+
+        # 2. 作業完了セクション
+        self._sec_complete = fws_view_component_chat_template_checklist_section.FwsViewComponentChatTemplateChecklistSection(
+            self,
+            title=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_COMPLETE_TITLE
+            ),
+            done_label=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_COMPLETE_DONE_LABEL
+            ),
+            skip_label=skip_label,
+            on_skip_change=self._on_skip_change,
+            on_done_change=self._on_complete_done_change,
+        )
+        self._sec_complete.grid(row=1, column=0, sticky=tk.EW)
+
+        frm_comp: ttk.Frame = self._sec_complete.frm_content
+        frm_comp.columnconfigure(1, weight=1)
+        ttk.Label(
+            frm_comp,
+            text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_COMPLETE_RESULT_HEADING
+            ),
+        ).grid(row=0, column=0, sticky=tk.NW, padx=(0, 8), pady=(0, 4))
+        self._txt_result_received = fws_gui_wgt_text_scrolled.FwsTextScrolled(
+            frm_comp,
+            undo=True,
+            height=4,
+            wrap=tk.WORD,
+        )
+        self._txt_result_received.grid(row=0, column=1, sticky=tk.EW, pady=(0, 4))
+
+        ttk.Label(
+            frm_comp,
+            text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_COMPLETE_FIELD_RESULT
+            ),
+        ).grid(row=1, column=0, sticky=tk.W, padx=(0, 8), pady=(0, 4))
+        self._ent_result_summary = ttk.Entry(frm_comp, width=1)
+        self._ent_result_summary.grid(row=1, column=1, sticky=tk.EW, pady=(0, 4))
+
+        self._txt_leaving_report = fws_view_component_chat_template_checklist_section.FwsCopyableTextField(
+            frm_comp,
+            label_text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_COMPLETE_LEAVING_HEADING
+            ),
+            height=4,
+        )
+        self._txt_leaving_report.grid(row=2, column=0, columnspan=2, sticky=tk.EW)
+
+    def _bind_events(self) -> None:
         """
         Summary:
-            左ペイン予備品情報変更時に各作業ブロックの交換パーツ背番号候補一覧を最新化します。
-        Description:
-            part_work_blocks 配下の各 FwsTimelineOnsiteWorkBlock に対して refresh_candidates() を
-            呼び出し、現在テーマを再適用します。
+            ボタン・入力欄のイベントを接続します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        for block in self.part_work_blocks.blocks:
-            cast(FwsTimelineOnsiteWorkBlock, block).refresh_candidates()
-        fws_gui_util_style.apply_widget_theme(self)
+        self._btn_add_work.configure(command=self._on_add_work_click)
+        self._btn_import_steps.configure(command=self._on_import_steps_click)
+        self._txt_result_received.text_widget.bind("<FocusOut>", self._on_input_change, add="+")
+        self._ent_result_summary.bind("<FocusOut>", self._on_input_change, add="+")
+        self._ent_result_summary.bind("<Return>", self._on_input_change, add="+")
+        self._txt_leaving_report.bind_text_change(self._on_input_change)
+    #endregion
+
+    #region Public Methods
+    def get_state_data(self) -> dict[str, Any]:
+        """
+        Summary:
+            作業開始・作業完了セクションの現在状態を v1 互換辞書形式で返却します。
+        Args:
+            なし
+        Returns:
+            dict[str, Any] - 現地対応(作業)カードの状態辞書。
+        Example:
+            state = card.get_state_data()
+            # -> {'onsite_work': {...}, 'onsite_complete': {...}}
+        """
+        return {
+            "onsite_work": {
+                "is_skipped": self._sec_work.is_skipped(),
+                "is_all_work_done": self._sec_work.is_done(),
+                "work_blocks": [block.get_data() for block in self._work_blocks],
+            },
+            "onsite_complete": {
+                "is_skipped": self._sec_complete.is_skipped(),
+                "is_leaving_report_done": self._sec_complete.is_done(),
+                "result_received_text": str(self._txt_result_received.get("1.0", "end-1c")),
+                "result_summary": self._ent_result_summary.get().strip(),
+                "leaving_report_text": self._txt_leaving_report.get_text(),
+            },
+        }
+
+    def set_disabled(self, is_disabled: bool) -> None:
+        """
+        Summary:
+            作業開始・作業完了セクション全体のロック状態を切り替えます。
+        Args:
+            is_disabled: bool - ロックする場合は True。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            card.set_disabled(True)
+            # -> None
+        """
+        self._is_externally_disabled = bool(is_disabled)
+        self._sec_work.set_section_disabled(self._is_externally_disabled)
+        self._sec_complete.set_section_disabled(self._is_externally_disabled)
+        if (
+            not self._is_externally_disabled
+            and not self._sec_work.is_skipped()
+            and not self._sec_work.is_done()
+        ):
+            for block in self._work_blocks:
+                block.sync_branch_state()
+
+    def refresh_theme(self) -> None:
+        """
+        Summary:
+            現在のカラーモードに応じて未ロック時の枝番詳細テキスト欄状態と配色を同期します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            card.refresh_theme()
+            # -> None
+        """
+        if (
+            not self._is_externally_disabled
+            and not self._sec_work.is_skipped()
+            and not self._sec_work.is_done()
+        ):
+            for block in self._work_blocks:
+                block.sync_branch_state()
+
+    def refresh_dynamic_parts(self) -> None:
+        """
+        Summary:
+            左ペイン予備品・R指定予備品マスタ変更時に背番号候補を最新化します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        Example:
+            card.refresh_dynamic_parts()
+            # -> None
+        """
+        rm_candidates: list[str] = self._get_rm_candidates()
+        for block in self._work_blocks:
+            block.refresh_rm_candidates(rm_candidates)
     #endregion
 
     #region Private Methods
-    def _build_content(self, frm_content: ttk.Frame) -> None:
+    def _restore_state(self) -> None:
         """
         Summary:
-            作業開始セクションの中段コンテンツ領域を構築・配置します。
-        Description:
-            作業工程ブロック配列パーツ（part_work_blocks）を frm_content 配下へ配置し、
-            非活性連動と状態保存対象へ登録します。
+            保存済み state_data から作業開始・作業完了セクションを復元します。
         Args:
-            frm_content: ttk.Frame - インデント済み中段コンテンツ配置フレーム。
+            なし
         Returns:
             None - 戻り値なし。
         """
-        self.part_work_blocks = fws_view_timeline_card_chat_template_parts.FwsTimelinePartBlockList(
-            frm_content,
-            on_change=self._notify_change,
-            on_bind_select=self._item_context.on_bind_select,
-            block_factory=self._create_work_block,
-            add_button_text="工程追加",
-        )
-        self.part_work_blocks.build_ui()
-        self.part_work_blocks.pack(fill=tk.X, pady=(2, 4))
-        self._register_content_part("work_blocks", self.part_work_blocks)
+        self._is_restoring = True
+        try:
+            work_raw: Any = self._state_data.get("onsite_work", {})
+            work: dict[str, Any] = work_raw if isinstance(work_raw, dict) else {}
+            raw_blocks: Any = work.get("work_blocks", [])
+            block_list: list[dict[str, Any]] = (
+                [item for item in raw_blocks if isinstance(item, dict)]
+                if isinstance(raw_blocks, list)
+                else []
+            )
+            if not block_list:
+                block_list = [{}]
+            for block_data in block_list:
+                self._append_work_block(block_data)
+            self._relayout_work_blocks()
+            self._sec_work.set_skipped(bool(work.get("is_skipped", False)))
+            self._sec_work.set_done(bool(work.get("is_all_work_done", False)))
 
-    def _create_work_block(
-        self,
-        block_data: dict[str, Any],
-    ) -> FwsTimelineOnsiteWorkBlock:
+            comp_raw: Any = self._state_data.get("onsite_complete", {})
+            comp: dict[str, Any] = comp_raw if isinstance(comp_raw, dict) else {}
+            self._txt_result_received.delete("1.0", tk.END)
+            res_text: str = str(comp.get("result_received_text", ""))
+            if res_text:
+                self._txt_result_received.insert("1.0", res_text)
+            self._ent_result_summary.delete(0, tk.END)
+            self._ent_result_summary.insert(0, str(comp.get("result_summary", "")))
+            leaving_text: str = (
+                str(comp["leaving_report_text"])
+                if "leaving_report_text" in comp
+                else fws_const_chat_template.get_code_const(
+                    fws_const_chat_template.CODE_CONST_T0015_COMPLETE_LEAVING_DEFAULT
+                )
+            )
+            self._txt_leaving_report.set_text(leaving_text)
+            self._sec_complete.set_skipped(bool(comp.get("is_skipped", False)))
+            self._sec_complete.set_done(bool(comp.get("is_leaving_report_done", False)))
+        finally:
+            self._is_restoring = False
+
+    def _get_rm_candidates(self) -> list[str]:
         """
         Summary:
-            作業工程データ辞書から FwsTimelineOnsiteWorkBlock を生成します。
-        Description:
-            part_work_blocks.frm_blocks を親として、初期データおよび part_work_blocks の
-            削除・D&Dコールバックを引き継いだ作業工程ブロックを生成し返却します。
+            オンサイト予備品およびR指定予備品マスタから背番号候補一覧を重複排除して返却します。
+        Args:
+            なし
+        Returns:
+            list[str] - 出現順・重複排除済みの背番号候補リスト。
+        """
+        candidates: list[str] = []
+        seen: set[str] = set()
+        for spare in self._card_context.providers.onsite_spare_provider():
+            rm_number: str = str(spare.get("rm_number", "")).strip()
+            if rm_number and rm_number not in seen:
+                seen.add(rm_number)
+                candidates.append(rm_number)
+        for master in self._card_context.providers.r_spare_records_provider():
+            rm_number = str(master.get("rm_number", "")).strip()
+            if rm_number and rm_number not in seen:
+                seen.add(rm_number)
+                candidates.append(rm_number)
+        return candidates
+
+    def _append_work_block(self, block_data: dict[str, Any]) -> None:
+        """
+        Summary:
+            作業工程ブロックを1件生成して末尾へ追加します。
         Args:
             block_data: dict[str, Any] - 工程ブロック初期データ辞書。
         Returns:
-            FwsTimelineOnsiteWorkBlock - 生成された作業工程ブロックインスタンス。
+            None - 戻り値なし。
         """
-        return FwsTimelineOnsiteWorkBlock(
-            self.part_work_blocks.frm_blocks,
+        block = _FwsOnsiteWorkBlock(
+            self._frm_work_blocks,
             block_data=block_data,
-            on_change=self._notify_change,
-            item_context=self._item_context,
-            on_delete=self.part_work_blocks.delete_block,
-            on_drag_press=self.part_work_blocks.on_block_drag_press,
-            on_drag_motion=self.part_work_blocks.on_block_drag_motion,
-            on_drag_release=self.part_work_blocks.on_block_drag_release,
-            on_bind_select=self._item_context.on_bind_select,
+            rm_candidates_provider=self._get_rm_candidates,
+            on_change=self._notify_state_change,
+            on_append_memo=self._append_done_memo,
+            on_move_up=self._on_move_block_up,
+            on_move_down=self._on_move_block_down,
+            on_delete=self._on_delete_block,
         )
+        self._work_blocks.append(block)
+
+    def _relayout_work_blocks(self) -> None:
+        """
+        Summary:
+            作業工程ブロックの配置順と見出し連番を更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        for idx, block in enumerate(self._work_blocks):
+            block.set_index(idx)
+            block.grid(row=idx, column=0, sticky=tk.EW, pady=(0, 6))
+
+    def _on_add_work_click(self) -> None:
+        """
+        Summary:
+            空の作業工程ブロックを末尾へ追加します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._append_work_block({})
+        self._relayout_work_blocks()
+        fws_gui_util_style.apply_widget_theme(self._frm_work_blocks)
+        self._notify_state_change()
+
+    def _on_import_steps_click(self) -> None:
+        """
+        Summary:
+            Description解析済み工程一覧を作業工程ブロックへ一括反映します。
+        Description:
+            既存ブロックがすべて未入力空状態なら置換し、入力済みが存在する場合は末尾へ追記して非破壊保持します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        parsed_steps: list[fws_types_chat_template.FwsDescriptionStep] = (
+            self._card_context.providers.parsed_steps_provider()
+        )
+        if not parsed_steps:
+            return
+
+        imported_dicts: list[dict[str, Any]] = []
+        for step in parsed_steps:
+            sub_steps: list[fws_types_chat_template.FwsDescriptionSubStep] = step.get(
+                "sub_steps", []
+            )
+            has_branch: bool = len(sub_steps) > 0
+            branch_text: str = "\n".join(
+                f"{sub.get('sub_no', '')} {sub.get('title', '')}".strip()
+                for sub in sub_steps
+            )
+            imported_dicts.append(
+                {
+                    "work_content_input": str(step.get("title", "")).strip(),
+                    "has_branch_no": has_branch,
+                    "branch_numbers_text": branch_text,
+                }
+            )
+
+        # 既存ブロックが空のみであれば置換し、入力済みがある場合は末尾追記してユーザー入力を保護する
+        all_empty: bool = all(block.is_basic_input_empty() for block in self._work_blocks)
+        if all_empty:
+            for block in self._work_blocks:
+                block.destroy()
+            self._work_blocks.clear()
+
+        for block_dict in imported_dicts:
+            self._append_work_block(block_dict)
+            self._work_blocks[-1].refresh_initial_reports()
+        self._relayout_work_blocks()
+        fws_gui_util_style.apply_widget_theme(self._frm_work_blocks)
+        self._notify_state_change()
+
+    def _on_move_block_up(self, target_block: "_FwsOnsiteWorkBlock") -> None:
+        """
+        Summary:
+            指定工程ブロックを1つ上へ移動します。
+        Args:
+            target_block: _FwsOnsiteWorkBlock - 移動対象ブロック。
+        Returns:
+            None - 戻り値なし。
+        """
+        idx: int = self._work_blocks.index(target_block)
+        if idx <= 0:
+            return
+        self._work_blocks[idx - 1], self._work_blocks[idx] = (
+            self._work_blocks[idx],
+            self._work_blocks[idx - 1],
+        )
+        self._relayout_work_blocks()
+        self._notify_state_change()
+
+    def _on_move_block_down(self, target_block: "_FwsOnsiteWorkBlock") -> None:
+        """
+        Summary:
+            指定工程ブロックを1つ下へ移動します。
+        Args:
+            target_block: _FwsOnsiteWorkBlock - 移動対象ブロック。
+        Returns:
+            None - 戻り値なし。
+        """
+        idx: int = self._work_blocks.index(target_block)
+        if idx >= len(self._work_blocks) - 1:
+            return
+        self._work_blocks[idx + 1], self._work_blocks[idx] = (
+            self._work_blocks[idx],
+            self._work_blocks[idx + 1],
+        )
+        self._relayout_work_blocks()
+        self._notify_state_change()
+
+    def _on_delete_block(self, target_block: "_FwsOnsiteWorkBlock") -> None:
+        """
+        Summary:
+            指定工程ブロックを削除します（最後の1件は破棄せず値クリア）。
+        Args:
+            target_block: _FwsOnsiteWorkBlock - 削除対象ブロック。
+        Returns:
+            None - 戻り値なし。
+        """
+        if len(self._work_blocks) <= 1:
+            target_block.clear_values()
+        else:
+            self._work_blocks.remove(target_block)
+            target_block.destroy()
+            self._relayout_work_blocks()
+        self._notify_state_change()
+
+    def _on_skip_change(self, skipped: bool) -> None:
+        """
+        Summary:
+            スキップ状態切替時に枝番活性状態を同期して状態変更を通知します。
+        Args:
+            skipped: bool - スキップ ON の場合は True。
+        Returns:
+            None - 戻り値なし。
+        """
+        if not skipped and not self._sec_work.is_done():
+            for block in self._work_blocks:
+                block.sync_branch_state()
+        self._notify_state_change()
+
+    def _on_work_done_change(self, done: bool) -> None:
+        """
+        Summary:
+            作業開始セクション全工程完了チェック変更時に枝番活性同期と状態通知を行います（メモ追記なし）。
+        Args:
+            done: bool - 完了 ON の場合は True。
+        Returns:
+            None - 戻り値なし。
+        """
+        if not done and not self._sec_work.is_skipped():
+            for block in self._work_blocks:
+                block.sync_branch_state()
+        self._notify_state_change()
+
+    def _on_complete_done_change(self, done: bool) -> None:
+        """
+        Summary:
+            作業完了チェック変更時に状態通知と先頭メモ追記＋末尾メモ追記を実行します。
+        Args:
+            done: bool - 完了 ON の場合は True。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._notify_state_change()
+        if not done or self._is_restoring:
+            return
+        keys: dict[str, str] = self._card_context.providers.ticket_keys_provider()
+        prepend_text: str = fws_const_chat_template.get_code_const(
+            fws_const_chat_template.CODE_CONST_T0015_COMPLETE_DONE_PREPEND_MEMO
+        ).format(
+            ticket_number=keys.get("ticket_number", ""),
+            prefecture=keys.get("prefecture", ""),
+            building_name=keys.get("building_name", ""),
+            result_summary=self._ent_result_summary.get().strip(),
+        )
+        append_text: str = fws_const_chat_template.get_code_const(
+            fws_const_chat_template.CODE_CONST_T0015_COMPLETE_DONE_MEMO
+        )
+        self._append_done_memo(memo_text=append_text, prepend_text=prepend_text)
+
+    def _on_input_change(self, _event: Any = None) -> None:
+        """
+        Summary:
+            入力確定時にカード状態変更を通知します。
+        Args:
+            _event: Any - Tkinter イベントオブジェクト（未使用）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._notify_state_change()
     #endregion
 
 
-class FwsTimelineOnsiteWorkBlock(fws_view_timeline_card_chat_template_parts._FwsTimelineDraggableBlockBase):
+class _FwsOnsiteWorkBlock(ttk.Frame):
     """
     Summary:
-        現地対応(作業)（T0015）作業開始セクションの1作業工程ブロッククラス。
+        現地対応(作業)の1工程ブロッククラス。
     Description:
-        _FwsTimelineDraggableBlockBase を継承したボーダー付きフレームとして、
-        「⠿」D&D・削除ヘッダ（作業 #1〜）、作業種類選択・作業内容入力・作業内容確認（工程外作業時のみ）・
-        作業開始報告・各種抜去作業開始報告（ヒューズ／電源ケーブル／通信ケーブル）・作業完了報告の各 FormGrid、
-        および2階層の交換パーツ一覧グリッド（FwsTimelineWorkReplacePartGrid）を管理します。
-        報告文3項目は入力変更に応じて自動更新しつつ手動編集内容を保護します。
+        作業種別・最終工程チェック・作業内容・枝番・抜去開始報告3種・交換パーツ2階層リスト・
+        および手動編集保護キャッシュ付きの3種報告文をカプセル化します。
     """
-
-    INDENT_PX: int = (
-        fws_view_timeline_card_chat_template_base.FwsViewTimelineCardChatTemplateSectionBase.INDENT_PX
-    )
-    """int - ブロック内インデント幅（px）"""
 
     #region Constructor
     def __init__(
         self,
-        master: tk.Widget,
+        parent: tk.Misc,
         block_data: dict[str, Any],
+        rm_candidates_provider: Callable[[], list[str]],
         on_change: Callable[[], None],
-        item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext,
-        on_delete: Callable[[fws_view_timeline_card_chat_template_parts._FwsTimelineDraggableBlockBase], None],
-        on_drag_press: Callable[[fws_view_timeline_card_chat_template_parts._FwsTimelineDraggableBlockBase, Any], None],
-        on_drag_motion: Callable[[fws_view_timeline_card_chat_template_parts._FwsTimelineDraggableBlockBase, Any], None],
-        on_drag_release: Callable[[fws_view_timeline_card_chat_template_parts._FwsTimelineDraggableBlockBase, Any], None],
-        on_bind_select: Callable[[tk.Misc], None],
+        on_append_memo: Callable[[str], None],
+        on_move_up: Callable[["_FwsOnsiteWorkBlock"], None],
+        on_move_down: Callable[["_FwsOnsiteWorkBlock"], None],
+        on_delete: Callable[["_FwsOnsiteWorkBlock"], None],
+        style: str = "Border.TFrame",
+        padding: Any = (6, 4),
         **kwargs: Any,
     ) -> None:
         """
         Summary:
-            コンストラクタ。
-        Description:
-            ドラッグヘッダ付き枠付きフレームを初期化し、初期データ・コンテキスト・
-            自動報告文保護用キャッシュおよび各グリッドパーツ参照属性を初期化します。
+            作業工程ブロックを生成・初期化します。
         Args:
-            master: tk.Widget - 親ウィジェット。
-            block_data: dict[str, Any] - ブロック初期状態辞書。
-            on_change: Callable[[], None] - 入力変更通知コールバック。
-            item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext - 外部コンテキスト。
-            on_delete: Callable[[_FwsTimelineDraggableBlockBase], None] - ブロック削除時コールバック。
-            on_drag_press: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ押下時コールバック。
-            on_drag_motion: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドラッグ移動時コールバック。
-            on_drag_release: Callable[[_FwsTimelineDraggableBlockBase, Any], None] - ドロップ時コールバック。
-            on_bind_select: Callable[[tk.Misc], None] - 動的ウィジェットへのカード選択バインド関数。
-            **kwargs: Any - ttk.Frame へ渡す追加引数。
+            parent: tk.Misc - 親フレーム。
+            block_data: dict[str, Any] - 初期工程状態辞書。
+            rm_candidates_provider: Callable[[], list[str]] - 背番号候補一覧取得関数。
+            on_change: Callable[[], None] - 状態変更通知コールバック。
+            on_append_memo: Callable[[str], None] - メモ末尾追記コールバック。
+            on_move_up: Callable - 上移動コールバック。
+            on_move_down: Callable - 下移動コールバック。
+            on_delete: Callable - 削除コールバック。
+            style: str - 外枠スタイル名。
+            padding: Any - 内側余白。
+            **kwargs: Any - ttk.Frame 透過オプション。
         Returns:
             None - 戻り値なし。
         """
-        super().__init__(
-            master,
-            title_prefix=fws_const_chat_template.get_code_const(
-                fws_const_chat_template.CODE_CONST_T0015_WORK_BLOCK_TITLE_PREFIX
-            ),
-            on_change=on_change,
-            on_delete=on_delete,
-            on_drag_press=on_drag_press,
-            on_drag_motion=on_drag_motion,
-            on_drag_release=on_drag_release,
-            on_bind_select=on_bind_select,
-            **kwargs,
-        )
+        super().__init__(parent, style=style, padding=padding, **kwargs)
         self._work_type_normal: str = fws_const_chat_template.get_code_const(
             fws_const_chat_template.CODE_CONST_T0015_WORK_TYPE_NORMAL
         )
-        """str - 作業種別（通常作業）"""
+        """str - 通常作業選択肢文字列"""
         self._work_type_extra: str = fws_const_chat_template.get_code_const(
             fws_const_chat_template.CODE_CONST_T0015_WORK_TYPE_EXTRA
         )
-        """str - 作業種別（工程外作業）"""
-        self._work_types: tuple[str, ...] = (self._work_type_normal, self._work_type_extra)
-        """tuple[str, ...] - 作業種別コンボボックス選択肢"""
-        self._removal_start_specs: tuple[tuple[str, str, str, str], ...] = (
+        """str - 工程外作業選択肢文字列"""
+        self._removal_specs: tuple[tuple[str, str, str, str], ...] = (
             (
                 "need_fuse",
                 fws_const_chat_template.get_code_const(
@@ -385,918 +657,699 @@ class FwsTimelineOnsiteWorkBlock(fws_view_timeline_card_chat_template_parts._Fws
                 "is_comm_cable_start_done",
             ),
         )
-        """tuple[tuple[str, str, str, str], ...] - 各種抜去連動開始報告定義（要否キー, 種別名, 開始報告テキストキー, 開始報告完了キー）"""
-        need_removal_tpl: str = fws_const_chat_template.get_code_const(
-            fws_const_chat_template.CODE_CONST_T0015_WORK_CHK_NEED_REMOVAL
-        )
-        self._confirm_check_specs: tuple[tuple[str, str], ...] = (
-            *(
-                (need_key, need_removal_tpl.format(item_label=item_label))
-                for need_key, item_label, _, _ in self._removal_start_specs
-            ),
-            (
-                "need_parts",
-                fws_const_chat_template.get_code_const(
-                    fws_const_chat_template.CODE_CONST_T0015_WORK_CHK_NEED_PARTS
-                ),
-            ),
-        )
-        """tuple[tuple[str, str], ...] - 確認事項チェック定義（保存キー, 表示文言）"""
-        self._confirm_checks_container: ttk.Frame
-        """ttk.Frame - 作業内容入力フォームの確認事項カスタムコンテナフレーム"""
-        self._confirm_check_vars: dict[str, tk.BooleanVar] = {}
-        """dict[str, tk.BooleanVar] - 確認事項4チェックのBooleanVar辞書"""
-        self._confirm_check_buttons: dict[str, ttk.Checkbutton] = {}
-        """dict[str, ttk.Checkbutton] - 確認事項4チェックのCheckbutton辞書"""
-        self._initial_block_data: dict[str, Any] = dict(block_data)
-        """dict[str, Any] - 初期復元用ブロックデータ辞書"""
-        self._item_context: fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext = item_context
-        """fws_view_timeline_card_chat_template_parts.FwsTimelineItemContext - カードアイテムコンテキスト"""
+        """tuple - 抜去要否チェック定義"""
+        self._rm_candidates_provider: Callable[[], list[str]] = rm_candidates_provider
+        """Callable[[], list[str]] - 背番号候補取得関数"""
+        self._on_change: Callable[[], None] = on_change
+        """Callable[[], None] - 変更通知コールバック"""
+        self._on_append_memo: Callable[[str], None] = on_append_memo
+        """Callable[[str], None] - メモ追記コールバック"""
+        self._on_move_up: Callable[["_FwsOnsiteWorkBlock"], None] = on_move_up
+        """Callable - 上移動コールバック"""
+        self._on_move_down: Callable[["_FwsOnsiteWorkBlock"], None] = on_move_down
+        """Callable - 下移動コールバック"""
+        self._on_delete: Callable[["_FwsOnsiteWorkBlock"], None] = on_delete
+        """Callable - 削除コールバック"""
+        self._is_restoring: bool = False
+        """bool - 復元中の通知抑止フラグ"""
         self._last_auto_confirm_report: str | None = ""
         """str | None - 前回自動生成した作業内容確認報告文（手動編集時は None）"""
         self._last_auto_start_report: str | None = ""
         """str | None - 前回自動生成した作業開始報告文（手動編集時は None）"""
         self._last_auto_end_report: str | None = ""
         """str | None - 前回自動生成した作業完了報告文（手動編集時は None）"""
-        self._form_parts: list[
-            fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid[
-                fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateFormGrid
-            ]
-        ] = []
-        """list[FwsTimelinePartGrid[FwsViewComponentChatTemplateFormGrid]] - ブロック内フォームグリッド一覧"""
-        self.part_work_type_form: fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid[
-            fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateFormGrid
-        ]
-        """FwsTimelinePartGrid[FwsViewComponentChatTemplateFormGrid] - 作業種類選択フォームグリッド"""
-        self.part_work_content_form: fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid[
-            fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateFormGrid
-        ]
-        """FwsTimelinePartGrid[FwsViewComponentChatTemplateFormGrid] - 作業内容入力フォームグリッド"""
-        self._frm_extra_work_confirm_area: ttk.Frame
-        """ttk.Frame - 工程外作業時作業内容確認エリアコンテナフレーム"""
-        self.part_work_confirm_form: fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid[
-            fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateFormGrid
-        ]
-        """FwsTimelinePartGrid[FwsViewComponentChatTemplateFormGrid] - 作業内容確認フォームグリッド"""
-        self.part_work_start_form: fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid[
-            fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateFormGrid
-        ]
-        """FwsTimelinePartGrid[FwsViewComponentChatTemplateFormGrid] - 作業開始報告フォームグリッド"""
-        self._removal_widgets: dict[
+
+        self._var_is_final_step: tk.BooleanVar = tk.BooleanVar(value=False)
+        """tk.BooleanVar - 現地最終工程フラグ"""
+        self._var_has_branch: tk.BooleanVar = tk.BooleanVar(value=False)
+        """tk.BooleanVar - 枝番有無フラグ"""
+        self._var_need_parts: tk.BooleanVar = tk.BooleanVar(value=False)
+        """tk.BooleanVar - パーツ交換要否フラグ"""
+        self._var_work_confirm_done: tk.BooleanVar = tk.BooleanVar(value=False)
+        """tk.BooleanVar - 作業内容確認完了フラグ"""
+        self._var_work_start_done: tk.BooleanVar = tk.BooleanVar(value=False)
+        """tk.BooleanVar - 作業開始報告完了フラグ"""
+        self._var_work_end_done: tk.BooleanVar = tk.BooleanVar(value=False)
+        """tk.BooleanVar - 作業完了報告完了フラグ"""
+        self._removal_need_vars: dict[str, tk.BooleanVar] = {}
+        """dict[str, tk.BooleanVar] - 抜去要否フラグ辞書"""
+        self._removal_done_vars: dict[str, tk.BooleanVar] = {}
+        """dict[str, tk.BooleanVar] - 抜去開始報告完了フラグ辞書"""
+        self._removal_fields: dict[
             str,
             tuple[
                 ttk.Frame,
-                fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid[
-                    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateFormGrid
-                ],
+                fws_view_component_chat_template_checklist_section.FwsCopyableTextField,
             ],
         ] = {}
-        """dict[str, tuple[ttk.Frame, FwsTimelinePartGrid[FwsViewComponentChatTemplateFormGrid]]] - 各種抜去連動開始報告フォーム管理辞書"""
-        self._frm_parts_replace_area: ttk.Frame
-        """ttk.Frame - パーツ交換確認エリアコンテナフレーム"""
-        self.part_replace_parts: fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid[
-            fws_view_timeline_card_chat_template_parts.FwsTimelineWorkReplacePartGrid
-        ]
-        """FwsTimelinePartGrid[FwsTimelineWorkReplacePartGrid] - 交換パーツ一覧2階層グリッド"""
-        self.part_work_end_form: fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid[
-            fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateFormGrid
-        ]
-        """FwsTimelinePartGrid[FwsViewComponentChatTemplateFormGrid] - 作業完了報告フォームグリッド"""
+        """dict - 抜去開始報告エリア管理辞書"""
+        self._spare_blocks: list[_FwsReplaceSpareBlock] = []
+        """list[_FwsReplaceSpareBlock] - 交換パーツ予備品ブロックリスト"""
+
+        self._lbl_title: ttk.Label
+        """ttk.Label - 工程ブロック見出し"""
+        self._btn_up: ttk.Button
+        """ttk.Button - 上移動ボタン"""
+        self._btn_down: ttk.Button
+        """ttk.Button - 下移動ボタン"""
+        self._btn_delete: ttk.Button
+        """ttk.Button - 削除ボタン"""
+        self._cmb_work_type: ttk.Combobox
+        """ttk.Combobox - 作業種別コンボボックス"""
+        self._chk_final_step: ttk.Checkbutton
+        """ttk.Checkbutton - 現地最終工程チェック"""
+        self._ent_work_content: ttk.Entry
+        """ttk.Entry - 作業内容入力欄"""
+        self._chk_has_branch: ttk.Checkbutton
+        """ttk.Checkbutton - 枝番有無チェック"""
+        self._txt_branch: fws_gui_wgt_text_scrolled.FwsTextScrolled
+        """FwsTextScrolled - 枝番詳細入力欄"""
+        self._frm_extra_confirm: ttk.Frame
+        """ttk.Frame - 工程外作業時確認報告エリア"""
+        self._txt_confirm_report: fws_view_component_chat_template_checklist_section.FwsCopyableTextField
+        """FwsCopyableTextField - 作業内容確認報告欄"""
+        self._chk_confirm_done: ttk.Checkbutton
+        """ttk.Checkbutton - 作業内容確認完了チェック"""
+        self._txt_start_report: fws_view_component_chat_template_checklist_section.FwsCopyableTextField
+        """FwsCopyableTextField - 作業開始報告欄"""
+        self._chk_start_done: ttk.Checkbutton
+        """ttk.Checkbutton - 作業開始報告完了チェック"""
+        self._frm_removal_container: ttk.Frame
+        """ttk.Frame - 抜去開始報告配置フレーム"""
+        self._frm_replace_area: ttk.Frame
+        """ttk.Frame - 交換パーツ表示切替フレーム"""
+        self._btn_add_spare: ttk.Button
+        """ttk.Button - 予備品追加ボタン"""
+        self._frm_replace_spares: ttk.Frame
+        """ttk.Frame - 交換パーツ予備品ブロック配置フレーム"""
+        self._txt_end_report: fws_view_component_chat_template_checklist_section.FwsCopyableTextField
+        """FwsCopyableTextField - 作業完了報告欄"""
+        self._chk_end_done: ttk.Checkbutton
+        """ttk.Checkbutton - 作業完了報告完了チェック"""
+        self._chk_need_parts: ttk.Checkbutton
+        """ttk.Checkbutton - パーツ交換要否チェック"""
+        self._removal_need_checks: dict[str, ttk.Checkbutton] = {}
+        """dict[str, ttk.Checkbutton] - 抜去要否チェックボタン辞書"""
+        self._removal_done_checks: dict[str, ttk.Checkbutton] = {}
+        """dict[str, ttk.Checkbutton] - 抜去完了チェックボタン辞書"""
+
+        self._create_widgets()
+        self._bind_events()
+        self._set_data(block_data)
+
+    def _create_widgets(self) -> None:
+        """
+        Summary:
+            作業工程ブロック内の全ウィジェットを生成配置します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.columnconfigure(1, weight=1)
+
+        frm_header: ttk.Frame = ttk.Frame(self)
+        frm_header.columnconfigure(0, weight=1)
+        frm_header.grid(row=0, column=0, columnspan=2, sticky=tk.EW, pady=(0, 3))
+        prefix: str = fws_const_chat_template.get_code_const(
+            fws_const_chat_template.CODE_CONST_T0015_WORK_BLOCK_TITLE_PREFIX
+        )
+        self._lbl_title = ttk.Label(frm_header, text=f"{prefix}1")
+        self._lbl_title.grid(row=0, column=0, sticky=tk.W)
+        self._btn_up = ttk.Button(frm_header, text="↑", width=3)
+        self._btn_up.grid(row=0, column=1, padx=(2, 0))
+        self._btn_down = ttk.Button(frm_header, text="↓", width=3)
+        self._btn_down.grid(row=0, column=2, padx=(2, 0))
+        self._btn_delete = ttk.Button(frm_header, text="削除", width=5)
+        self._btn_delete.grid(row=0, column=3, padx=(4, 0))
+
+        frm_type_row: ttk.Frame = ttk.Frame(self)
+        frm_type_row.grid(row=1, column=0, columnspan=2, sticky=tk.EW, pady=(0, 2))
+        ttk.Label(
+            frm_type_row,
+            text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_FIELD_WORK_TYPE
+            ),
+        ).grid(row=0, column=0, padx=(0, 6))
+        self._cmb_work_type = ttk.Combobox(
+            frm_type_row,
+            values=(self._work_type_normal, self._work_type_extra),
+            state="readonly",
+            width=14,
+        )
+        self._cmb_work_type.grid(row=0, column=1, padx=(0, 12))
+        self._chk_final_step = ttk.Checkbutton(
+            frm_type_row,
+            text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_CHK_FINAL_STEP
+            ),
+            variable=self._var_is_final_step,
+        )
+        self._chk_final_step.grid(row=0, column=2)
+
+        ttk.Label(
+            self,
+            text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_FIELD_WORK_CONTENT
+            ),
+        ).grid(row=2, column=0, sticky=tk.W, padx=(0, 6), pady=(0, 2))
+        self._ent_work_content = ttk.Entry(self, width=1)
+        self._ent_work_content.grid(row=2, column=1, sticky=tk.EW, pady=(0, 2))
+
+        self._chk_has_branch = ttk.Checkbutton(
+            self,
+            text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_CHK_HAS_BRANCH
+            ),
+            variable=self._var_has_branch,
+        )
+        self._chk_has_branch.grid(row=3, column=0, columnspan=2, sticky=tk.W, pady=(0, 2))
+        ttk.Label(
+            self,
+            text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_FIELD_BRANCH_DETAIL
+            ),
+        ).grid(row=4, column=0, sticky=tk.NW, padx=(0, 6), pady=(0, 2))
+        self._txt_branch = fws_gui_wgt_text_scrolled.FwsTextScrolled(
+            self,
+            undo=True,
+            height=2,
+            wrap=tk.WORD,
+        )
+        self._txt_branch.grid(row=4, column=1, sticky=tk.EW, pady=(0, 2))
+
+        # 抜去要否チェック3種＋パーツ交換要否チェック
+        frm_checks: ttk.Frame = ttk.Frame(self)
+        frm_checks.grid(row=5, column=0, columnspan=2, sticky=tk.EW, pady=(0, 4))
+        need_tpl: str = fws_const_chat_template.get_code_const(
+            fws_const_chat_template.CODE_CONST_T0015_WORK_CHK_NEED_REMOVAL
+        )
+        for col_idx, (need_key, item_label, _, _) in enumerate(self._removal_specs):
+            need_var: tk.BooleanVar = tk.BooleanVar(value=False)
+            self._removal_need_vars[need_key] = need_var
+            chk_need = ttk.Checkbutton(
+                frm_checks,
+                text=need_tpl.format(item_label=item_label),
+                variable=need_var,
+            )
+            chk_need.grid(row=col_idx, column=0, sticky=tk.W)
+            self._removal_need_checks[need_key] = chk_need
+        self._chk_need_parts = ttk.Checkbutton(
+            frm_checks,
+            text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_CHK_NEED_PARTS
+            ),
+            variable=self._var_need_parts,
+        )
+        self._chk_need_parts.grid(row=len(self._removal_specs), column=0, sticky=tk.W)
+
+        # 工程外作業時のみ表示する確認報告エリア
+        self._frm_extra_confirm = ttk.Frame(self)
+        self._frm_extra_confirm.columnconfigure(0, weight=1)
+        self._txt_confirm_report = fws_view_component_chat_template_checklist_section.FwsCopyableTextField(
+            self._frm_extra_confirm,
+            label_text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_CONFIRM_HEADING
+            ),
+            height=4,
+        )
+        self._txt_confirm_report.grid(row=0, column=0, sticky=tk.EW, pady=(0, 2))
+        self._chk_confirm_done = ttk.Checkbutton(
+            self._frm_extra_confirm,
+            text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_CHK_CONFIRM_DONE
+            ),
+            variable=self._var_work_confirm_done,
+        )
+        self._chk_confirm_done.grid(row=1, column=0, sticky=tk.W, pady=(0, 4))
+
+        # 作業開始報告
+        self._txt_start_report = fws_view_component_chat_template_checklist_section.FwsCopyableTextField(
+            self,
+            label_text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_START_HEADING
+            ),
+            height=4,
+        )
+        self._txt_start_report.grid(row=7, column=0, columnspan=2, sticky=tk.EW, pady=(0, 2))
+        self._chk_start_done = ttk.Checkbutton(
+            self,
+            text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_CHK_START_DONE
+            ),
+            variable=self._var_work_start_done,
+        )
+        self._chk_start_done.grid(row=8, column=0, columnspan=2, sticky=tk.W, pady=(0, 4))
+
+        # 抜去開始報告エリア
+        self._frm_removal_container = ttk.Frame(self)
+        self._frm_removal_container.columnconfigure(0, weight=1)
+        self._frm_removal_container.grid(row=9, column=0, columnspan=2, sticky=tk.EW, pady=(0, 2))
+        removal_heading_tpl: str = fws_const_chat_template.get_code_const(
+            fws_const_chat_template.CODE_CONST_T0015_WORK_REMOVAL_GRID_TITLE
+        )
+        removal_done_tpl: str = fws_const_chat_template.get_code_const(
+            fws_const_chat_template.CODE_CONST_T0015_WORK_CHK_REMOVAL_DONE
+        )
+        for need_key, item_label, _, done_key in self._removal_specs:
+            frm_area = ttk.Frame(self._frm_removal_container)
+            frm_area.columnconfigure(0, weight=1)
+            field = fws_view_component_chat_template_checklist_section.FwsCopyableTextField(
+                frm_area,
+                label_text=removal_heading_tpl.format(item_label=item_label),
+                height=3,
+            )
+            field.grid(row=0, column=0, sticky=tk.EW, pady=(0, 2))
+            done_var = tk.BooleanVar(value=False)
+            self._removal_done_vars[done_key] = done_var
+            chk_done = ttk.Checkbutton(
+                frm_area,
+                text=removal_done_tpl.format(item_label=item_label),
+                variable=done_var,
+            )
+            chk_done.grid(row=1, column=0, sticky=tk.W, pady=(0, 4))
+            self._removal_done_checks[done_key] = chk_done
+            self._removal_fields[need_key] = (frm_area, field)
+
+        # 交換パーツ2階層リスト
+        self._frm_replace_area = ttk.Frame(self)
+        self._frm_replace_area.columnconfigure(0, weight=1)
+        frm_replace_bar: ttk.Frame = ttk.Frame(self._frm_replace_area)
+        frm_replace_bar.columnconfigure(0, weight=1)
+        frm_replace_bar.grid(row=0, column=0, sticky=tk.EW, pady=(0, 2))
+        ttk.Label(
+            frm_replace_bar,
+            text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_REPLACE_GRID_TITLE
+            ),
+        ).grid(row=0, column=0, sticky=tk.W)
+        self._btn_add_spare = ttk.Button(frm_replace_bar, text="＋予備品")
+        self._btn_add_spare.grid(row=0, column=1)
+        self._frm_replace_spares = ttk.Frame(self._frm_replace_area)
+        self._frm_replace_spares.columnconfigure(0, weight=1)
+        self._frm_replace_spares.grid(row=1, column=0, sticky=tk.EW, pady=(0, 4))
+
+        # 作業完了報告
+        self._txt_end_report = fws_view_component_chat_template_checklist_section.FwsCopyableTextField(
+            self,
+            label_text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_END_HEADING
+            ),
+            height=6,
+        )
+        self._txt_end_report.grid(row=11, column=0, columnspan=2, sticky=tk.EW, pady=(0, 2))
+        self._chk_end_done = ttk.Checkbutton(
+            self,
+            text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_CHK_END_DONE
+            ),
+            variable=self._var_work_end_done,
+        )
+        self._chk_end_done.grid(row=12, column=0, columnspan=2, sticky=tk.W)
+
+    def _bind_events(self) -> None:
+        """
+        Summary:
+            ブロック内各コントロールの変更・連動イベントを接続します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._btn_up.configure(command=functools.partial(self._on_move_up, self))
+        self._btn_down.configure(command=functools.partial(self._on_move_down, self))
+        self._btn_delete.configure(command=functools.partial(self._on_delete, self))
+        self._cmb_work_type.bind("<<ComboboxSelected>>", self._on_work_type_select, add="+")
+        self._chk_final_step.configure(command=self._on_final_step_toggle)
+        self._ent_work_content.bind("<FocusOut>", self._on_basic_input_change, add="+")
+        self._ent_work_content.bind("<Return>", self._on_basic_input_change, add="+")
+        self._chk_has_branch.configure(command=self._on_branch_toggle)
+        self._txt_branch.text_widget.bind("<FocusOut>", self._on_basic_input_change, add="+")
+
+        for need_key, chk_need in self._removal_need_checks.items():
+            chk_need.configure(command=functools.partial(self._on_removal_need_toggle, need_key))
+        for chk_done in self._removal_done_checks.values():
+            chk_done.configure(command=self._on_plain_change)
+        for _, field in self._removal_fields.values():
+            field.bind_text_change(self._on_plain_change)
+
+        self._chk_need_parts.configure(command=self._on_need_parts_toggle)
+        self._btn_add_spare.configure(command=self._on_add_spare_click)
+
+        self._txt_confirm_report.bind_text_change(self._on_plain_change)
+        self._chk_confirm_done.configure(command=self._on_plain_change)
+        self._txt_start_report.bind_text_change(self._on_plain_change)
+        self._chk_start_done.configure(command=self._on_start_done_toggle)
+        self._txt_end_report.bind_text_change(self._on_plain_change)
+        self._chk_end_done.configure(command=self._on_end_done_toggle)
     #endregion
 
     #region Public Methods
-    def build_ui(self) -> None:
+    def set_index(self, index: int) -> None:
         """
         Summary:
-            作業工程ブロック内のUIを構築・配置し、初期データを適用します。
-        Description:
-            ドラッグ＆削除ヘッダ直下に、batch_geometry_sync() によるバッチ保護下で
-            作業種類選択・作業内容入力の各 FormGrid を配置し、
-            工程外作業時用作業内容確認エリア、作業開始報告 FormGrid、各種抜去作業開始報告エリア、
-            交換パーツ2階層グリッドエリア、および作業完了報告 FormGrid を構築して初期データを復元します。
+            作業工程ブロック見出しの連番を更新します。
         Args:
-            なし
+            index: int - 0始まり連番。
         Returns:
             None - 戻り値なし。
         """
-        self._form_parts.clear()
-        self._removal_widgets.clear()
-        self._confirm_check_vars.clear()
-        self._confirm_check_buttons.clear()
-        self._build_drag_header()
-
-        confirm_item_label: str = fws_const_chat_template.get_code_const(
-            fws_const_chat_template.CODE_CONST_T0015_WORK_FIELD_CONFIRM_ITEM
+        prefix: str = fws_const_chat_template.get_code_const(
+            fws_const_chat_template.CODE_CONST_T0015_WORK_BLOCK_TITLE_PREFIX
         )
+        self._lbl_title.configure(text=f"{prefix}{index + 1}")
 
-        # 複数FormGridの連続構築・初期値復元中に無駄なレイアウト再計算が連鎖しないよう一括保護する
-        with fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateGridBase.batch_geometry_sync():
-            self.part_work_type_form = self._create_form_grid_part(
-                self,
-                title_text=fws_const_chat_template.get_code_const(
-                    fws_const_chat_template.CODE_CONST_T0015_WORK_TYPE_HEADING
-                ),
-                fields=(
-                    fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec(
-                        key="work_type",
-                        label=fws_const_chat_template.get_code_const(
-                            fws_const_chat_template.CODE_CONST_T0015_WORK_FIELD_WORK_TYPE
-                        ),
-                        widget_type="combo",
-                        combo_values=self._work_types,
-                        combo_readonly=True,
-                        default_value=self._work_type_normal,
-                    ),
-                    fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec(
-                        key="is_final_step",
-                        label=confirm_item_label,
-                        widget_type="check",
-                        check_text=fws_const_chat_template.get_code_const(
-                            fws_const_chat_template.CODE_CONST_T0015_WORK_CHK_FINAL_STEP
-                        ),
-                        default_value=False,
-                    ),
-                ),
-                on_change=self.on_change,
-                on_field_change=self._on_work_type_field_change,
-            )
-            self.part_work_type_form.pack(fill=tk.X, expand=True, pady=(2, 2))
-
-            content_fields: tuple[fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec, ...] = (
-                fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec(
-                    key="work_content_input",
-                    label=fws_const_chat_template.get_code_const(
-                        fws_const_chat_template.CODE_CONST_T0015_WORK_FIELD_WORK_CONTENT
-                    ),
-                    widget_type="text",
-                    height=4,
-                ),
-                fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec(
-                    key="has_branch_no",
-                    label=fws_const_chat_template.get_code_const(
-                        fws_const_chat_template.CODE_CONST_T0015_WORK_FIELD_HAS_BRANCH
-                    ),
-                    widget_type="check",
-                    check_text=fws_const_chat_template.get_code_const(
-                        fws_const_chat_template.CODE_CONST_T0015_WORK_CHK_HAS_BRANCH
-                    ),
-                    default_value=False,
-                ),
-                fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec(
-                    key="branch_numbers_text",
-                    label=fws_const_chat_template.get_code_const(
-                        fws_const_chat_template.CODE_CONST_T0015_WORK_FIELD_BRANCH_DETAIL
-                    ),
-                    widget_type="text",
-                    height=3,
-                ),
-                fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec(
-                    key="work_confirm_checks",
-                    label=confirm_item_label,
-                    widget_type="custom",
-                    on_custom_build=self._build_confirm_checks_in_container,
-                ),
-            )
-            self.part_work_content_form = self._create_form_grid_part(
-                self,
-                title_text=fws_const_chat_template.get_code_const(
-                    fws_const_chat_template.CODE_CONST_T0015_WORK_CONTENT_HEADING
-                ),
-                fields=content_fields,
-                on_change=self.on_change,
-                on_field_change=self._on_content_field_change,
-                initial_col_widths=(112, 220),
-                min_col_widths=(88, 120),
-            )
-            self._sync_confirm_check_styles()
-            self.part_work_content_form.pack(fill=tk.X, expand=True, pady=(2, 2))
-
-            report_label: str = fws_const_chat_template.get_code_const(
-                fws_const_chat_template.CODE_CONST_T0015_WORK_FIELD_REPORT_TEXT
-            )
-            complete_done_label: str = fws_const_chat_template.get_code_const(
-                fws_const_chat_template.CODE_CONST_T0015_WORK_FIELD_COMPLETE_DONE
-            )
-
-            self._frm_extra_work_confirm_area = ttk.Frame(self)
-            self.part_work_confirm_form = self._create_form_grid_part(
-                self._frm_extra_work_confirm_area,
-                title_text=fws_const_chat_template.get_code_const(
-                    fws_const_chat_template.CODE_CONST_T0015_WORK_CONFIRM_HEADING
-                ),
-                fields=(
-                    fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec(
-                        key="work_confirm_report_text",
-                        label=report_label,
-                        widget_type="text",
-                        height=4,
-                    ),
-                    fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec(
-                        key="is_work_confirm_done",
-                        label=fws_const_chat_template.get_code_const(
-                            fws_const_chat_template.CODE_CONST_T0015_WORK_FIELD_CONFIRM_DONE
-                        ),
-                        widget_type="check",
-                        check_text=fws_const_chat_template.get_code_const(
-                            fws_const_chat_template.CODE_CONST_T0015_WORK_CHK_CONFIRM_DONE
-                        ),
-                        default_value=False,
-                    ),
-                ),
-                on_change=self.on_change,
-            )
-            self.part_work_confirm_form.pack(fill=tk.X, expand=True)
-
-            self.part_work_start_form = self._create_form_grid_part(
-                self,
-                title_text=fws_const_chat_template.get_code_const(
-                    fws_const_chat_template.CODE_CONST_T0015_WORK_START_HEADING
-                ),
-                fields=(
-                    fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec(
-                        key="work_start_report_text",
-                        label=report_label,
-                        widget_type="text",
-                        height=4,
-                    ),
-                    fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec(
-                        key="is_work_start_done",
-                        label=complete_done_label,
-                        widget_type="check",
-                        check_text=fws_const_chat_template.get_code_const(
-                            fws_const_chat_template.CODE_CONST_T0015_WORK_CHK_START_DONE
-                        ),
-                        default_value=False,
-                    ),
-                ),
-                on_change=self.on_change,
-                on_field_change=self._on_start_field_change,
-            )
-            self.part_work_start_form.pack(fill=tk.X, expand=True, padx=(self.INDENT_PX, 0), pady=(2, 2))
-
-            removal_grid_tpl: str = fws_const_chat_template.get_code_const(
-                fws_const_chat_template.CODE_CONST_T0015_WORK_REMOVAL_GRID_TITLE
-            )
-            removal_default_tpl: str = fws_const_chat_template.get_code_const(
-                fws_const_chat_template.CODE_CONST_T0015_WORK_REMOVAL_DEFAULT_TEXT
-            )
-            removal_done_tpl: str = fws_const_chat_template.get_code_const(
-                fws_const_chat_template.CODE_CONST_T0015_WORK_CHK_REMOVAL_DONE
-            )
-            for need_key, item_label, report_key, done_key in self._removal_start_specs:
-                frm_area: ttk.Frame = ttk.Frame(self)
-                part_removal_form = self._create_form_grid_part(
-                    frm_area,
-                    title_text=removal_grid_tpl.format(item_label=item_label),
-                    fields=(
-                        fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec(
-                            key=report_key,
-                            label=report_label,
-                            widget_type="text",
-                            height=3,
-                            default_value=removal_default_tpl.format(item_label=item_label),
-                        ),
-                        fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec(
-                            key=done_key,
-                            label=complete_done_label,
-                            widget_type="check",
-                            check_text=removal_done_tpl.format(item_label=item_label),
-                            default_value=False,
-                        ),
-                    ),
-                    on_change=self.on_change,
-                )
-                part_removal_form.pack(fill=tk.X, expand=True)
-                self._removal_widgets[need_key] = (frm_area, part_removal_form)
-
-            self._frm_parts_replace_area = ttk.Frame(self)
-            self.part_replace_parts = fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid(
-                self._frm_parts_replace_area,
-                grid_factory=partial(
-                    fws_view_timeline_card_chat_template_parts.FwsTimelineWorkReplacePartGrid,
-                    onsite_spare_provider=self._item_context.providers.onsite_spare_provider,
-                ),
-                on_change=self._on_replace_parts_change,
-                on_bind_select=self._on_bind_select,
-            )
-            self.part_replace_parts.build_ui()
-            self.part_replace_parts.pack(fill=tk.X, expand=True)
-            self._register_part("replace_parts", self.part_replace_parts)
-
-            self.part_work_end_form = self._create_form_grid_part(
-                self,
-                title_text=fws_const_chat_template.get_code_const(
-                    fws_const_chat_template.CODE_CONST_T0015_WORK_END_HEADING
-                ),
-                fields=(
-                    fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec(
-                        key="work_end_report_text",
-                        label=report_label,
-                        widget_type="text",
-                        height=5,
-                    ),
-                    fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec(
-                        key="is_work_end_done",
-                        label=complete_done_label,
-                        widget_type="check",
-                        check_text=fws_const_chat_template.get_code_const(
-                            fws_const_chat_template.CODE_CONST_T0015_WORK_CHK_END_DONE
-                        ),
-                        default_value=False,
-                    ),
-                ),
-                on_change=self.on_change,
-                on_field_change=self._on_end_field_change,
-            )
-            self.part_work_end_form.pack(fill=tk.X, expand=True, padx=(self.INDENT_PX, 0), pady=(2, 2))
-
-            self.set_data(self._initial_block_data)
-
-    def refresh_candidates(self) -> None:
+    def is_basic_input_empty(self) -> bool:
         """
         Summary:
-            交換パーツ一覧グリッドの背番号候補一覧を最新状態へ更新します。
-        Description:
-            part_replace_parts.grid の refresh_candidates() を呼び出します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        self.part_replace_parts.grid.refresh_candidates()
-
-    def get_data(self) -> dict[str, Any]:
-        """
-        Summary:
-            工程ブロック内の全入力値を辞書形式で取得します。
-        Description:
-            全 FormGrid のフォーム値・確認事項4チェック値および replace_parts の2階層グリッドデータを
-            フラット辞書へ統合して返却します。
-        Args:
-            なし
-        Returns:
-            dict[str, Any] - 工程ブロック状態辞書。
-        """
-        data: dict[str, Any] = {}
-        for form_part in self._form_parts:
-            data.update(form_part.grid.get_form_data())
-        for need_key, chk_var in self._confirm_check_vars.items():
-            data[need_key] = bool(chk_var.get())
-        data["replace_parts"] = self.part_replace_parts.get_data()
-        return data
-
-    def set_data(self, data: Any) -> None:
-        """
-        Summary:
-            保存済み辞書データから工程ブロック内の全入力値・表示・活性状態および自動生成保護状態を復元します。
-        Description:
-            data が dict の場合は全 FormGrid・確認事項4チェックおよび交換パーツグリッドへ値を反映し、
-            非 dict 時は初期値へクリアします。
-            その後条件付き表示エリアと枝番活性状態を同期し、need_parts=True かつ交換パーツ0件時は初期1行を追加し、
-            保存済み報告文の自動生成一致判定から _last_auto_* を設定します。
-        Args:
-            data: Any - 工程ブロック状態辞書。
-        Returns:
-            None - 戻り値なし。
-        """
-        if isinstance(data, dict):
-            for form_part in self._form_parts:
-                form_part.grid.set_form_data(data)
-            for need_key, chk_var in self._confirm_check_vars.items():
-                chk_var.set(bool(data.get(need_key, False)))
-            raw_replace: Any = data.get("replace_parts", [])
-            self.part_replace_parts.set_data(raw_replace if isinstance(raw_replace, list) else [])
-        else:
-            for form_part in self._form_parts:
-                form_part.grid.clear_rows()
-            for chk_var in self._confirm_check_vars.values():
-                chk_var.set(False)
-            self.part_replace_parts.set_data([])
-
-        self._sync_conditional_areas()
-        # パーツ交換要ONかつ明細0件のときは、入力を即開始できるよう初期1行を自動補完する
-        if self._get_need_parts() and len(self.part_replace_parts.grid.rows) == 0:
-            self.part_replace_parts.grid.add_row()
-        self._sync_branch_state()
-        # 復元直後の各報告文と想定生成値を照合し、手動編集保護キャッシュの初期状態を判定する
-        self._sync_last_auto_reports_from_state()
-
-    def clear_values(self) -> None:
-        """
-        Summary:
-            工程ブロック内の全入力項目を初期値へクリアします。
-        Description:
-            最後の1件削除時に呼び出され、全 FormGrid・確認事項4チェックおよび交換パーツグリッドを初期値へ戻し、
-            自動報告文キャッシュ・条件付き表示エリア・作業枝番テキストの活性状態を同期します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        for form_part in self._form_parts:
-            form_part.grid.clear_rows()
-        for chk_var in self._confirm_check_vars.values():
-            chk_var.set(False)
-        self.part_replace_parts.set_data([])
-        self._last_auto_confirm_report = ""
-        self._last_auto_start_report = ""
-        self._last_auto_end_report = ""
-        self._sync_conditional_areas()
-        self._sync_branch_state()
-
-    def set_disabled(self, is_disabled: bool) -> None:
-        """
-        Summary:
-            工程ブロック内の全グリッド・ヘッダおよび作業枝番テキストの活性/非活性を切り替えます。
-        Description:
-            ヘッダ操作、全 FormGrid（確認事項カスタム行のチェックボタン含む）および交換パーツグリッドへ
-            活性状態を伝播し、_sync_branch_state() で枝番チェックに応じた活性状態を維持した上でテーマを適用します。
-        Args:
-            is_disabled: bool - 非活性にする場合は True、活性にする場合は False。
-        Returns:
-            None - 戻り値なし。
-        """
-        self._is_disabled = bool(is_disabled)
-        self._set_header_disabled(self._is_disabled)
-        for form_part in self._form_parts:
-            form_part.set_disabled(self._is_disabled)
-        self.part_replace_parts.set_disabled(self._is_disabled)
-        self._sync_branch_state()
-        fws_gui_util_style.apply_widget_theme(self)
-
-    def refresh_theme(self, sync_layout: bool = False) -> None:
-        """
-        Summary:
-            工程ブロック内の全グリッドへテーマ再適用とジオメトリ同期を伝播します。
-        Description:
-            全 FormGrid および交換パーツグリッドの refresh_theme(sync_layout=sync_layout) を呼び出し、
-            確認事項カスタムチェックボタンのストライプスタイルを同期します。
-        Args:
-            sync_layout: bool - フォント変更等に伴いレイアウト・ジオメトリの再同期を行う場合は True（デフォルト False）。
-        Returns:
-            None - 戻り値なし。
-        """
-        for form_part in self._form_parts:
-            form_part.refresh_theme(sync_layout=sync_layout)
-        self._sync_confirm_check_styles()
-        self.part_replace_parts.refresh_theme(sync_layout=sync_layout)
-    #endregion
-
-    #region Private Methods
-    def _create_form_grid_part(
-        self,
-        parent: tk.Widget,
-        fields: tuple[fws_view_component_chat_template_grid_base.FwsChatTemplateFormFieldSpec, ...],
-        on_change: Callable[[], None],
-        title_text: str = "",
-        on_field_change: Callable[[str], None] | None = None,
-        initial_col_widths: tuple[int, ...] = (92, 240),
-        min_col_widths: tuple[int, ...] = (72, 120),
-    ) -> fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid[
-        fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateFormGrid
-    ]:
-        """
-        Summary:
-            統一構成の FormGrid パーツを生成・構築して _form_parts へ登録します。
-        Description:
-            指定された見出し・列幅・フィールド定義・フィールド変更コールバックで
-            FwsViewComponentChatTemplateFormGrid をラップした FwsTimelinePartGrid を構築し、
-            _form_parts リストへ追加した上で返却します。
-        Args:
-            parent: tk.Widget - 配置先親ウィジェット。
-            fields: tuple[FwsChatTemplateFormFieldSpec, ...] - フォーム行定義タプル。
-            on_change: Callable[[], None] - 入力変更時コールバック。
-            title_text: str - グリッド見出し文字列（省略時は空文字）。
-            on_field_change: Callable[[str], None] | None - フィールド単位変更通知コールバック（省略時は None）。
-            initial_col_widths: tuple[int, ...] - 初期列幅タプル（デフォルト (92, 240)）。
-            min_col_widths: tuple[int, ...] - 最小列幅タプル（デフォルト (72, 120)）。
-        Returns:
-            FwsTimelinePartGrid[FwsViewComponentChatTemplateFormGrid] - 構築済みフォームグリッドパーツ。
-        """
-        part_form: fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid[
-            fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateFormGrid
-        ] = fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid(
-            parent,
-            grid_factory=partial(
-                fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateFormGrid,
-                fields=fields,
-                title_text=title_text,
-                initial_col_widths=initial_col_widths,
-                min_col_widths=min_col_widths,
-                on_field_change=on_field_change,
-            ),
-            on_change=on_change,
-            on_bind_select=self._on_bind_select,
-        )
-        part_form.build_ui()
-        self._form_parts.append(part_form)
-        return part_form
-
-    def _format_block_title(self, index: int) -> str:
-        """
-        Summary:
-            0始まり連番に対応する作業ブロック見出し文字列（作業 #1〜）を整形します。
-        Description:
-            "作業 #" と 1始まり番号を連結した文字列を返却します。
-        Args:
-            index: int - 0始まりブロック連番。
-        Returns:
-            str - 整形済み作業ブロック見出し文字列。
-        """
-        return f"{self._title_prefix}{index + 1}"
-
-    def _is_extra_work(self) -> bool:
-        """
-        Summary:
-            現在の作業種別が「工程外作業」であるかを判定します。
-        Description:
-            part_work_type_form の work_type 値が _work_type_extra と一致するかを返却します。
-        Args:
-            なし
-        Returns:
-            bool - 工程外作業選択時は True。
-        """
-        return str(self.part_work_type_form.grid.get_field_value("work_type")) == self._work_type_extra
-
-    def _build_confirm_checks_in_container(self, frm_container: ttk.Frame) -> None:
-        """
-        Summary:
-            作業内容入力グリッドの確認事項カスタムセル内へ4つのチェックボタンを縦1列で配置します。
-        Description:
-            _confirm_check_specs の定義順（need_fuse, need_power_cable, need_comm_cable, need_parts）で
-            tk.BooleanVar と ttk.Checkbutton を生成して縦1列に配置し、カード選択バインドを行います。
-        Args:
-            frm_container: ttk.Frame - 配置先の custom コンテナフレーム。
-        Returns:
-            None - 戻り値なし。
-        """
-        self._confirm_checks_container = frm_container
-
-        for need_key, check_text in self._confirm_check_specs:
-            chk_var: tk.BooleanVar = tk.BooleanVar(value=False)
-            chk_widget: ttk.Checkbutton = ttk.Checkbutton(
-                frm_container,
-                text=check_text,
-                variable=chk_var,
-                command=partial(self._on_confirm_check_click, need_key),
-                style="TargetDeviceGridCellEven.TCheckbutton",
-            )
-            chk_widget.pack(anchor=tk.W, fill=tk.X, pady=1)
-            self._confirm_check_vars[need_key] = chk_var
-            self._confirm_check_buttons[need_key] = chk_widget
-
-        self._item_context.on_bind_select(frm_container)
-
-    def _sync_confirm_check_styles(self) -> None:
-        """
-        Summary:
-            確認事項4チェックボタンの背景スタイルを親 custom コンテナのストライプスタイルと同期します。
-        Description:
-            _confirm_checks_container の現在スタイル（Even / Odd）に応じて
-            TargetDeviceGridCellEven/Odd.TCheckbutton を各チェックボタンへ適用します。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        container_style: str = str(self._confirm_checks_container.cget("style"))
-        check_style: str = (
-            "TargetDeviceGridCellOdd.TCheckbutton"
-            if container_style == "TargetDeviceGridCellOdd.TFrame"
-            else "TargetDeviceGridCellEven.TCheckbutton"
-        )
-        for chk_button in self._confirm_check_buttons.values():
-            chk_button.configure(style=check_style)
-
-    def _on_confirm_check_click(self, need_key: str) -> None:
-        """
-        Summary:
-            確認事項カスタム行のチェックボックス押下時に連動表示更新と上位変更通知を実行します。
-        Description:
-            _on_content_field_change(need_key) で抜去作業開始報告エリアや交換パーツグリッドの表示・
-            完了報告文を更新した上で、on_change() を呼び出します。
-        Args:
-            need_key: str - 押下された確認事項キー名。
-        Returns:
-            None - 戻り値なし。
-        """
-        self._on_content_field_change(need_key)
-        self.on_change()
-
-    def _get_confirm_check_value(self, need_key: str) -> bool:
-        """
-        Summary:
-            確認事項カスタム行に配置された指定キーのチェック状態を返却します。
-        Description:
-            _confirm_check_vars から need_key に対応する BooleanVar 値を取得し bool で返却します。
-        Args:
-            need_key: str - 確認事項チェックキー名。
-        Returns:
-            bool - チェック状態。
-        """
-        return bool(self._confirm_check_vars[need_key].get())
-
-    def _get_need_parts(self) -> bool:
-        """
-        Summary:
-            現在のパーツ交換要否チェック状態を返却します。
-        Description:
-            確認事項カスタム行の need_parts 値を bool で返却します。
-        Args:
-            なし
-        Returns:
-            bool - パーツ交換要否チェックが ON の場合は True。
-        """
-        return self._get_confirm_check_value("need_parts")
-
-    def _get_is_final_step(self) -> bool:
-        """
-        Summary:
-            現在の最終工程チェック状態を返却します。
-        Description:
-            part_work_type_form の is_final_step 値を bool で返却します。
-        Args:
-            なし
-        Returns:
-            bool - 最終工程チェックが ON の場合は True。
-        """
-        return bool(self.part_work_type_form.grid.get_field_value("is_final_step"))
-
-    def _get_work_end_header(self) -> str:
-        """
-        Summary:
-            最終工程チェック状態に応じた作業完了報告見出し文字列を返却します。
-        Description:
-            基本見出し（T0015_030）に対して、is_final_step が True の場合は
-            現地最終作業完了見出し（T0015_062）を連結して返却します。
-        Args:
-            なし
-        Returns:
-            str - 作業完了報告見出し文字列。
-        """
-        base_header: str = fws_const_chat_template.get_code_const(
-            fws_const_chat_template.CODE_CONST_T0015_WORK_END_REPORT_HEADER
-        )
-        if self._get_is_final_step():
-            final_suffix: str = fws_const_chat_template.get_code_const(
-                fws_const_chat_template.CODE_CONST_T0015_WORK_END_FINAL_HEADER_SUFFIX
-            )
-            return f"{base_header}{final_suffix}"
-        return base_header
-
-    def _is_basic_input_empty(self) -> bool:
-        """
-        Summary:
-            作業内容および作業枝番有無が未入力初期状態であるかを判定します。
-        Description:
-            work_content_input が空文字かつ has_branch_no が False の場合に True を返却します。
+            作業内容および枝番有無が未入力初期状態であるかを判定します。
         Args:
             なし
         Returns:
             bool - 未入力初期状態の場合は True。
         """
-        work_content: str = str(
-            self.part_work_content_form.grid.get_field_value("work_content_input")
+        return (
+            self._ent_work_content.get().strip() == ""
+            and not bool(self._var_has_branch.get())
         )
-        has_branch: bool = bool(
-            self.part_work_content_form.grid.get_field_value("has_branch_no")
-        )
-        return work_content == "" and not has_branch
 
-    def _get_field_value_text(self, field_key: str) -> str:
+    def refresh_initial_reports(self) -> None:
         """
         Summary:
-            メモテンプレート展開用にブロック内の指定フィールド現在値を文字列で取得します。
-        Description:
-            確認事項チェックまたは全 FormGrid から field_key を保持する対象を検索し、
-            現在値を文字列化して返却します。該当なし時は空文字を返却します。
+            未編集の報告文（開始・完了・工程外確認）を現在入力から自動生成します。
         Args:
-            field_key: str - 参照対象フィールドキー名。
-        Returns:
-            str - 対象フィールド現在値文字列。
-        """
-        if field_key in self._confirm_check_vars:
-            return str(self._get_confirm_check_value(field_key))
-        for form_part in self._form_parts:
-            if form_part.grid.has_field(field_key):
-                return str(form_part.grid.get_field_value(field_key))
-        return ""
-
-    def _append_done_memo(self, memo_template: str) -> None:
-        """
-        Summary:
-            完了チェックON時のメモテンプレートを展開して親カードメモへ追記します。
-        Description:
-            共通関数 apply_resolved_memo() へテンプレート・フィールド値取得メソッド・
-            メモ追記コールバックを渡して展開・追記を実行します。
-        Args:
-            memo_template: str - メモ転記テンプレート文字列。
+            なし
         Returns:
             None - 戻り値なし。
         """
-        fws_view_timeline_card_chat_template_parts.apply_resolved_memo(
-            memo_template=memo_template,
-            part_value_getter=self._get_field_value_text,
-            on_memo_apply=self._item_context.on_memo_append,
-        )
-
-    def _on_work_type_field_change(self, field_key: str) -> None:
-        """
-        Summary:
-            作業種類選択フォーム変更時に確認エリア表示切替・最終工程見出し同期および報告文更新を行います。
-        Description:
-            is_final_step 変更時は自動生成状態であれば作業完了報告文を再生成し、
-            手動編集済みの場合は2行目以降を保護して1行目のみ見出し表記を同期します。
-            work_type 変更時は工程外作業用確認エリアの表示状態を同期し、
-            必要に応じてテーマ再適用した上で自動報告文更新判定を実行します。
-        Args:
-            field_key: str - 変更されたフィールドキー名。
-        Returns:
-            None - 戻り値なし。
-        """
-        if field_key == "is_final_step":
-            current_text: str = str(
-                self.part_work_end_form.grid.get_field_value("work_end_report_text")
-            )
-            # 未編集状態なら全文再生成、手動編集済みなら2行目以降を壊さず1行目見出しのみ同期する
-            if current_text == "" or current_text == self._last_auto_end_report:
-                self._refresh_auto_reports(
-                    update_confirm=False,
-                    update_start=False,
-                    update_end=True,
-                )
-            else:
-                self._apply_final_step_to_first_line(current_text)
-            return
-
-        if field_key != "work_type":
-            return
-        want_visible: bool = self._is_extra_work()
-        is_visible: bool = self._frm_extra_work_confirm_area.winfo_manager() != ""
-        if want_visible != is_visible:
-            self._sync_conditional_areas()
-            fws_gui_util_style.apply_widget_theme(self)
         self._refresh_auto_reports(
-            update_confirm=want_visible,
+            update_confirm=self._is_extra_work(),
             update_start=True,
             update_end=True,
         )
 
-    def _on_content_field_change(self, field_key: str) -> None:
+    def sync_branch_state(self) -> None:
         """
         Summary:
-            作業内容入力フォームの各項目変更時に連動表示・活性制御・自動報告文更新を行います。
-        Description:
-            has_branch_no 変更時は枝番詳細の活性状態と報告文を更新し、
-            work_content_input / branch_numbers_text 変更時は報告文を更新し、
-            抜去要否・need_parts 変更時は条件付き表示エリア同期・初期行補完・完了報告文更新を行います。
+            作業枝番有無チェックに応じて枝番詳細テキスト欄の活性状態を同期します。
         Args:
-            field_key: str - 変更されたフィールドキー名。
+            なし
         Returns:
             None - 戻り値なし。
         """
-        if field_key == "has_branch_no":
-            self._sync_branch_state()
-            self._refresh_auto_reports(
-                update_confirm=self._is_extra_work(),
-                update_start=True,
-                update_end=True,
-            )
-            return
+        is_enabled: bool = bool(self._var_has_branch.get())
+        text_bg, text_fg = fws_gui_util_style.get_text_colors(is_disabled=not is_enabled)
+        self._txt_branch.text_widget.configure(
+            state="normal" if is_enabled else "disabled",
+            background=text_bg,
+            foreground=text_fg,
+        )
 
-        if field_key in ("work_content_input", "branch_numbers_text"):
-            self._refresh_auto_reports(
-                update_confirm=self._is_extra_work(),
-                update_start=True,
-                update_end=True,
-            )
-            return
+    def refresh_rm_candidates(self, candidates: list[str]) -> None:
+        """
+        Summary:
+            全交換パーツ予備品ブロックの背番号候補リストを更新します。
+        Args:
+            candidates: list[str] - 新しい背番号候補リスト。
+        Returns:
+            None - 戻り値なし。
+        """
+        for spare_block in self._spare_blocks:
+            spare_block.set_rm_candidates(candidates)
 
-        if field_key in ("need_fuse", "need_power_cable", "need_comm_cable", "need_parts"):
+    def clear_values(self) -> None:
+        """
+        Summary:
+            最後の1件削除時に工程ブロックの全入力値を初期状態へクリアします。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._set_data({})
+
+    def get_data(self) -> dict[str, Any]:
+        """
+        Summary:
+            工程ブロック内の全入力値を v1 互換フラット辞書で返却します。
+        Args:
+            なし
+        Returns:
+            dict[str, Any] - 作業工程ブロック状態辞書。
+        """
+        data: dict[str, Any] = {
+            "work_type": self._cmb_work_type.get().strip(),
+            "is_final_step": bool(self._var_is_final_step.get()),
+            "work_content_input": self._ent_work_content.get().strip(),
+            "has_branch_no": bool(self._var_has_branch.get()),
+            "branch_numbers_text": str(self._txt_branch.get("1.0", "end-1c")),
+            "need_parts": bool(self._var_need_parts.get()),
+            "work_confirm_report_text": self._txt_confirm_report.get_text(),
+            "is_work_confirm_done": bool(self._var_work_confirm_done.get()),
+            "work_start_report_text": self._txt_start_report.get_text(),
+            "is_work_start_done": bool(self._var_work_start_done.get()),
+            "replace_parts": [block.get_data() for block in self._spare_blocks],
+            "work_end_report_text": self._txt_end_report.get_text(),
+            "is_work_end_done": bool(self._var_work_end_done.get()),
+        }
+        for need_key, _, report_key, done_key in self._removal_specs:
+            data[need_key] = bool(self._removal_need_vars[need_key].get())
+            data[report_key] = self._removal_fields[need_key][1].get_text()
+            data[done_key] = bool(self._removal_done_vars[done_key].get())
+        return data
+    #endregion
+
+    #region Private Methods
+    def _set_data(self, data: dict[str, Any]) -> None:
+        """
+        Summary:
+            辞書データから工程ブロックの全ウィジェット・表示状態・保護キャッシュを復元します。
+        Args:
+            data: dict[str, Any] - 復元データ辞書。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._is_restoring = True
+        try:
+            work_type: str = str(data.get("work_type", self._work_type_normal))
+            if work_type not in (self._work_type_normal, self._work_type_extra):
+                work_type = self._work_type_normal
+            self._cmb_work_type.set(work_type)
+            self._var_is_final_step.set(bool(data.get("is_final_step", False)))
+            self._ent_work_content.delete(0, tk.END)
+            self._ent_work_content.insert(0, str(data.get("work_content_input", "")))
+            self._var_has_branch.set(bool(data.get("has_branch_no", False)))
+
+            self._txt_branch.text_widget.configure(state="normal")
+            self._txt_branch.delete("1.0", tk.END)
+            branch_text: str = str(data.get("branch_numbers_text", ""))
+            if branch_text:
+                self._txt_branch.insert("1.0", branch_text)
+
+            default_removal_tpl: str = fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_REMOVAL_DEFAULT_TEXT
+            )
+            for need_key, item_label, report_key, done_key in self._removal_specs:
+                self._removal_need_vars[need_key].set(bool(data.get(need_key, False)))
+                report_val: str = (
+                    str(data[report_key])
+                    if report_key in data
+                    else default_removal_tpl.format(item_label=item_label)
+                )
+                self._removal_fields[need_key][1].set_text(report_val)
+                self._removal_done_vars[done_key].set(bool(data.get(done_key, False)))
+
+            self._var_need_parts.set(bool(data.get("need_parts", False)))
+            for spare_block in self._spare_blocks:
+                spare_block.destroy()
+            self._spare_blocks.clear()
+            raw_replace: Any = data.get("replace_parts", [])
+            if isinstance(raw_replace, list):
+                for item in raw_replace:
+                    if isinstance(item, dict):
+                        self._append_spare_block(item)
+            if bool(self._var_need_parts.get()) and not self._spare_blocks:
+                self._append_spare_block({})
+            self._relayout_spare_blocks()
+
+            self._txt_confirm_report.set_text(str(data.get("work_confirm_report_text", "")))
+            self._var_work_confirm_done.set(bool(data.get("is_work_confirm_done", False)))
+            self._txt_start_report.set_text(str(data.get("work_start_report_text", "")))
+            self._var_work_start_done.set(bool(data.get("is_work_start_done", False)))
+            self._txt_end_report.set_text(str(data.get("work_end_report_text", "")))
+            self._var_work_end_done.set(bool(data.get("is_work_end_done", False)))
+
             self._sync_conditional_areas()
-            fws_gui_util_style.apply_widget_theme(self)
+            self.sync_branch_state()
+            self._sync_last_auto_reports_from_state()
+        finally:
+            self._is_restoring = False
 
-            if field_key == "need_parts":
-                if self._get_need_parts() and not self.part_replace_parts.grid.rows:
-                    self.part_replace_parts.grid.add_row()
-                self._refresh_auto_reports(
-                    update_confirm=False,
-                    update_start=False,
-                    update_end=True,
-                )
-
-    def _on_start_field_change(self, field_key: str) -> None:
+    def _is_extra_work(self) -> bool:
         """
         Summary:
-            作業開始報告フォーム変更時に開始報告完了メモ追記を処理します。
-        Description:
-            is_work_start_done が True に変更された場合のみ T0015_022 テンプレートでメモへ追記します。
+            現在の作業種別が工程外作業かを判定します。
         Args:
-            field_key: str - 変更されたフィールドキー名。
+            なし
+        Returns:
+            bool - 工程外作業の場合は True。
+        """
+        return self._cmb_work_type.get() == self._work_type_extra
+
+    def _sync_conditional_areas(self) -> None:
+        """
+        Summary:
+            工程外確認・抜去開始報告3種・交換パーツエリアの表示状態を同期します。
+        Args:
+            なし
         Returns:
             None - 戻り値なし。
         """
-        if field_key == "is_work_start_done" and bool(
-            self.part_work_start_form.grid.get_field_value("is_work_start_done")
-        ):
-            self._append_done_memo(
-                fws_const_chat_template.get_code_const(
-                    fws_const_chat_template.CODE_CONST_T0015_WORK_START_DONE_MEMO
-                )
-            )
+        if self._is_extra_work():
+            self._frm_extra_confirm.grid(row=6, column=0, columnspan=2, sticky=tk.EW)
+        else:
+            self._frm_extra_confirm.grid_forget()
 
-    def _on_end_field_change(self, field_key: str) -> None:
+        row_idx: int = 0
+        for need_key, _, _, _ in self._removal_specs:
+            frm_area, _ = self._removal_fields[need_key]
+            if bool(self._removal_need_vars[need_key].get()):
+                frm_area.grid(row=row_idx, column=0, sticky=tk.EW)
+                row_idx += 1
+            else:
+                frm_area.grid_forget()
+
+        if bool(self._var_need_parts.get()):
+            self._frm_replace_area.grid(row=10, column=0, columnspan=2, sticky=tk.EW)
+        else:
+            self._frm_replace_area.grid_forget()
+
+    def _append_spare_block(self, item: dict[str, Any]) -> None:
         """
         Summary:
-            作業完了報告フォーム変更時に完了報告メモ追記を処理します。
-        Description:
-            is_work_end_done が True に変更された場合のみ T0015_025 テンプレートでメモへ追記します。
+            交換パーツの予備品ブロックを1件追加します。
         Args:
-            field_key: str - 変更されたフィールドキー名。
+            item: dict[str, Any] - 予備品データ辞書。
         Returns:
             None - 戻り値なし。
         """
-        if field_key == "is_work_end_done" and bool(
-            self.part_work_end_form.grid.get_field_value("is_work_end_done")
-        ):
-            self._append_done_memo(
-                fws_const_chat_template.get_code_const(
-                    fws_const_chat_template.CODE_CONST_T0015_WORK_END_DONE_MEMO
-                )
-            )
+        spare_block = _FwsReplaceSpareBlock(
+            self._frm_replace_spares,
+            data=item,
+            rm_candidates=self._rm_candidates_provider(),
+            on_change=self._on_replace_parts_change,
+            on_delete=self._on_delete_spare_block,
+        )
+        self._spare_blocks.append(spare_block)
 
-    def _apply_final_step_to_first_line(self, current_text: str) -> None:
+    def _relayout_spare_blocks(self) -> None:
         """
         Summary:
-            手動編集済みの作業完了報告テキストに対して1行目の現地最終作業完了見出しのみを同期します。
-        Description:
-            2行目以降のテキスト内容を保護したまま、is_final_step の状態に応じて1行目へ
-            T0015_062（【現地最終作業完了】）を付与または除去し、変化がある場合のみ画面値を更新します。
+            交換パーツ予備品ブロックの配置を更新します。
         Args:
-            current_text: str - 現在の作業完了報告テキスト全文。
+            なし
         Returns:
             None - 戻り値なし。
+        """
+        for idx, block in enumerate(self._spare_blocks):
+            block.grid(row=idx, column=0, sticky=tk.EW, pady=(0, 3))
+
+    def _build_work_report_text(self, header: str, first_suffix: str, branch_header: str) -> str:
+        """
+        Summary:
+            作業内容と枝番情報から基本報告文を生成します。
+        Args:
+            header: str - 1行目の見出し文字列。
+            first_suffix: str - 作業内容末尾の連結文言。
+            branch_header: str - 枝番あり時の案内文言。
+        Returns:
+            str - 生成された報告文文字列。
+        """
+        work_content: str = self._ent_work_content.get().strip()
+        lines: list[str] = [header, f"{work_content}{first_suffix}"]
+        if bool(self._var_has_branch.get()):
+            lines.append(branch_header)
+            branch_text: str = str(self._txt_branch.get("1.0", "end-1c"))
+            if branch_text:
+                lines.append(branch_text)
+        return "\n".join(lines)
+
+    def _get_work_end_header(self) -> str:
+        """
+        Summary:
+            最終工程チェック状態に応じた完了報告見出しを返却します。
+        Args:
+            なし
+        Returns:
+            str - 完了報告見出し文字列。
         """
         base_header: str = fws_const_chat_template.get_code_const(
             fws_const_chat_template.CODE_CONST_T0015_WORK_END_REPORT_HEADER
         )
-        final_suffix: str = fws_const_chat_template.get_code_const(
-            fws_const_chat_template.CODE_CONST_T0015_WORK_END_FINAL_HEADER_SUFFIX
-        )
-        lines: list[str] = current_text.split("\n")
-        first_line: str = lines[0]
-        if self._get_is_final_step():
-            if final_suffix not in first_line:
-                if base_header in first_line:
-                    first_line = first_line.replace(
-                        base_header,
-                        f"{base_header}{final_suffix}",
-                        1,
-                    )
-                else:
-                    first_line = f"{first_line}{final_suffix}"
-        else:
-            first_line = first_line.replace(final_suffix, "")
-
-        if first_line != lines[0]:
-            lines[0] = first_line
-            updated_text: str = "\n".join(lines)
-            self.part_work_end_form.grid.set_field_value(
-                "work_end_report_text",
-                updated_text,
+        if bool(self._var_is_final_step.get()):
+            return (
+                base_header
+                + fws_const_chat_template.get_code_const(
+                    fws_const_chat_template.CODE_CONST_T0015_WORK_END_FINAL_HEADER_SUFFIX
+                )
             )
-            fws_gui_util_style.apply_widget_theme(self.part_work_end_form)
+        return base_header
 
-    def _on_replace_parts_change(self) -> None:
+    def _build_work_end_report_text(self) -> str:
         """
         Summary:
-            交換パーツ2階層グリッド編集時に作業完了報告文の自動更新判定を行い上位へ変更通知します。
-        Description:
-            作業完了報告文の保護付き自動更新を実行した後、on_change() を呼び出します。
+            作業完了報告文を交換パーツ明細（T0015_034）込みで生成します。
         Args:
             なし
         Returns:
-            None - 戻り値なし。
+            str - 整形済み作業完了報告文。
         """
-        self._refresh_auto_reports(
-            update_confirm=False,
-            update_start=False,
-            update_end=True,
+        base_text: str = self._build_work_report_text(
+            header=self._get_work_end_header(),
+            first_suffix=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_END_SUFFIX
+            ),
+            branch_header=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_END_BRANCH_HEADER
+            ),
         )
-        self.on_change()
+        if not bool(self._var_need_parts.get()):
+            return base_text
+
+        part_template: str = fws_const_chat_template.get_code_const(
+            fws_const_chat_template.CODE_CONST_T0015_WORK_END_PART_TEMPLATE
+        )
+        part_sections: list[str] = []
+        for spare_block in self._spare_blocks:
+            item: dict[str, Any] = spare_block.get_data()
+            for removed in item["removed_parts"]:
+                part_sections.append(
+                    part_template.format(
+                        spare_rm=item["spare_rm_number"],
+                        spare_model=item["spare_model_name"],
+                        spare_serial=item["spare_serial_number"],
+                        removed_model=removed["removed_model_name"],
+                        removed_serial=removed["removed_serial_number"],
+                        assumed_rm=removed["assumed_rm_number"],
+                    )
+                )
+        if not part_sections:
+            return base_text
+        intro: str = fws_const_chat_template.get_code_const(
+            fws_const_chat_template.CODE_CONST_T0015_WORK_END_PARTS_INTRO
+        )
+        return "\n\n".join([base_text, intro, *part_sections])
 
     def _get_expected_confirm_report_text(self) -> str:
         """
         Summary:
-            現在入力に対する作業内容確認報告文の想定生成文字列を返却します。
-        Description:
-            工程外作業以外または基本未入力初期状態時は空文字を、それ以外は確認報告文を返却します。
+            現在入力に対する想定作業内容確認報告文を返却します。
         Args:
             なし
         Returns:
-            str - 想定確認報告テキスト。
+            str - 想定確認報告文。
         """
-        if not self._is_extra_work() or self._is_basic_input_empty():
+        if not self._is_extra_work() or self.is_basic_input_empty():
             return ""
         return self._build_work_report_text(
             header=fws_const_chat_template.get_code_const(
@@ -1313,15 +1366,13 @@ class FwsTimelineOnsiteWorkBlock(fws_view_timeline_card_chat_template_parts._Fws
     def _get_expected_start_report_text(self) -> str:
         """
         Summary:
-            現在入力に対する作業開始報告文の想定生成文字列を返却します。
-        Description:
-            基本未入力初期状態時は空文字を、それ以外は開始報告文を返却します。
+            現在入力に対する想定作業開始報告文を返却します。
         Args:
             なし
         Returns:
-            str - 想定開始報告テキスト。
+            str - 想定開始報告文。
         """
-        if self._is_basic_input_empty():
+        if self.is_basic_input_empty():
             return ""
         return self._build_work_report_text(
             header=fws_const_chat_template.get_code_const(
@@ -1338,48 +1389,54 @@ class FwsTimelineOnsiteWorkBlock(fws_view_timeline_card_chat_template_parts._Fws
     def _get_expected_end_report_text(self) -> str:
         """
         Summary:
-            現在入力に対する作業完了報告文の想定生成文字列を返却します。
-        Description:
-            基本未入力初期状態かつパーツ交換不要時は空文字を、それ以外は完了報告文を返却します。
+            現在入力に対する想定作業完了報告文を返却します。
         Args:
             なし
         Returns:
-            str - 想定完了報告テキスト。
+            str - 想定完了報告文。
         """
-        if self._is_basic_input_empty() and not self._get_need_parts():
+        if self.is_basic_input_empty() and not bool(self._var_need_parts.get()):
             return ""
         return self._build_work_end_report_text()
 
-    def _apply_auto_report_text(
+    def _sync_last_auto_reports_from_state(self) -> None:
+        """
+        Summary:
+            復元直後の報告文と想定自動生成値を照合し、手動編集保護キャッシュを初期化します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        for field, expected, attr_name in (
+            (self._txt_confirm_report, self._get_expected_confirm_report_text(), "_last_auto_confirm_report"),
+            (self._txt_start_report, self._get_expected_start_report_text(), "_last_auto_start_report"),
+            (self._txt_end_report, self._get_expected_end_report_text(), "_last_auto_end_report"),
+        ):
+            saved: str = field.get_text()
+            setattr(self, attr_name, saved if (saved == "" or saved == expected) else None)
+
+    def _apply_auto_report(
         self,
-        form_part: fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid[
-            fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateFormGrid
-        ],
-        field_key: str,
+        field: fws_view_component_chat_template_checklist_section.FwsCopyableTextField,
         generated_text: str,
         last_auto_attr: str,
     ) -> None:
         """
         Summary:
-            手動編集保護ルールに従って報告テキスト欄へ自動生成文を適用します。
-        Description:
-            現在テキストが空文字または前回自動生成値（getattr(self, last_auto_attr)）と一致する場合のみ
-            generated_text で上書きして last_auto_attr を更新します。手動編集済みテキストは上書きせず保護します。
+            空欄または前回自動生成値と一致する場合のみ報告文を自動更新します（手動編集保護）。
         Args:
-            form_part: FwsTimelinePartGrid[FwsViewComponentChatTemplateFormGrid] - 対象フォームグリッドパーツ。
-            field_key: str - 報告テキストのフィールドキー名。
-            generated_text: str - 新しく生成された報告文文字列。
-            last_auto_attr: str - 前回自動生成文字列を保持するインスタンス属性名。
+            field: FwsCopyableTextField - 更新対象テキスト欄。
+            generated_text: str - 新規生成文字列。
+            last_auto_attr: str - 前回自動生成値を保持する属性名。
         Returns:
             None - 戻り値なし。
         """
-        current_text: str = str(form_part.grid.get_field_value(field_key))
+        current_text: str = field.get_text()
         last_auto: str | None = getattr(self, last_auto_attr)
-        # 空欄または前回自動生成値から変わっていない場合のみ上書きし、手動編集済み（不一致／None）は保護する
         if current_text == "" or current_text == last_auto:
             if current_text != generated_text:
-                form_part.grid.set_field_value(field_key, generated_text)
-                fws_gui_util_style.apply_widget_theme(form_part)
+                field.set_text(generated_text)
             setattr(self, last_auto_attr, generated_text)
 
     def _refresh_auto_reports(
@@ -1390,248 +1447,540 @@ class FwsTimelineOnsiteWorkBlock(fws_view_timeline_card_chat_template_parts._Fws
     ) -> None:
         """
         Summary:
-            指定フラグに応じて対象報告文の保護付き自動更新を実行します。
-        Description:
-            update_confirm / update_start / update_end が True の項目について
-            想定生成文字列を算出し、_apply_auto_report_text() で上書き可否を判定して更新します。
+            指定された報告文の保護付き自動更新を実行します。
         Args:
-            update_confirm: bool - 作業内容確認報告を更新判定する場合は True。
-            update_start: bool - 作業開始報告を更新判定する場合は True。
-            update_end: bool - 作業完了報告を更新判定する場合は True。
+            update_confirm: bool - 確認報告を更新判定するか。
+            update_start: bool - 開始報告を更新判定するか。
+            update_end: bool - 完了報告を更新判定するか。
         Returns:
             None - 戻り値なし。
         """
         if update_confirm:
-            self._apply_auto_report_text(
-                self.part_work_confirm_form,
-                "work_confirm_report_text",
+            self._apply_auto_report(
+                self._txt_confirm_report,
                 self._get_expected_confirm_report_text(),
                 "_last_auto_confirm_report",
             )
         if update_start:
-            self._apply_auto_report_text(
-                self.part_work_start_form,
-                "work_start_report_text",
+            self._apply_auto_report(
+                self._txt_start_report,
                 self._get_expected_start_report_text(),
                 "_last_auto_start_report",
             )
         if update_end:
-            self._apply_auto_report_text(
-                self.part_work_end_form,
-                "work_end_report_text",
+            self._apply_auto_report(
+                self._txt_end_report,
                 self._get_expected_end_report_text(),
                 "_last_auto_end_report",
             )
 
-    def _sync_last_auto_reports_from_state(self) -> None:
+    def _apply_final_step_to_first_line(self, current_text: str) -> None:
         """
         Summary:
-            set_data() 復元直後の報告テキスト状態から自動生成保護キャッシュを初期化します。
-        Description:
-            各報告テキストの保存値が空または現在の想定生成文字列と一致する場合はその文字列を保持し、
-            手動カスタマイズ済み文字列の場合は None（手動保護状態）を設定します。
+            手動編集済み完了報告文の2行目以降を保護しつつ1行目見出し末尾のみ同期します。
         Args:
-            なし
+            current_text: str - 現在の作業完了報告文全文。
         Returns:
             None - 戻り値なし。
         """
-        targets: tuple[
-            tuple[
-                fws_view_timeline_card_chat_template_parts.FwsTimelinePartGrid[
-                    fws_view_component_chat_template_grid_base.FwsViewComponentChatTemplateFormGrid
-                ],
-                str,
-                str,
-                str,
-            ],
-            ...,
-        ] = (
-            (
-                self.part_work_confirm_form,
-                "work_confirm_report_text",
-                self._get_expected_confirm_report_text(),
-                "_last_auto_confirm_report",
-            ),
-            (
-                self.part_work_start_form,
-                "work_start_report_text",
-                self._get_expected_start_report_text(),
-                "_last_auto_start_report",
-            ),
-            (
-                self.part_work_end_form,
-                "work_end_report_text",
-                self._get_expected_end_report_text(),
-                "_last_auto_end_report",
-            ),
+        base_header: str = fws_const_chat_template.get_code_const(
+            fws_const_chat_template.CODE_CONST_T0015_WORK_END_REPORT_HEADER
         )
-        for form_part, field_key, expected_text, attr_name in targets:
-            saved_text: str = str(form_part.grid.get_field_value(field_key))
-            # 保存値が想定自動生成文と異なる場合は手動編集済みとみなし None を設定して自動上書きを抑止する
-            if saved_text == "" or saved_text == expected_text:
-                setattr(self, attr_name, saved_text)
-            else:
-                setattr(self, attr_name, None)
-
-    def _build_work_end_report_text(self) -> str:
-        """
-        Summary:
-            作業内容・枝番およびパーツ交換確認内容から作業完了報告テキストを組み立てます。
-        Description:
-            _get_work_end_header() で取得した見出しによる基本完了文を先頭に配置し、
-            need_parts が True かつ交換パーツ明細が存在する場合は「以下、交換したパーツ情報の報告です。」と
-            各抜去品明細（新2階層 removed_parts および旧フラット形式双方に対応）を親予備品情報と組にして
-            T0015_034 展開し、空行1行区切りで連結します。
-        Args:
-            なし
-        Returns:
-            str - 整形済み作業完了報告テキスト。
-        """
-        base_report_text: str = self._build_work_report_text(
-            header=self._get_work_end_header(),
-            first_suffix=fws_const_chat_template.get_code_const(
-                fws_const_chat_template.CODE_CONST_T0015_WORK_END_SUFFIX
-            ),
-            branch_header=fws_const_chat_template.get_code_const(
-                fws_const_chat_template.CODE_CONST_T0015_WORK_END_BRANCH_HEADER
-            ),
+        final_suffix: str = fws_const_chat_template.get_code_const(
+            fws_const_chat_template.CODE_CONST_T0015_WORK_END_FINAL_HEADER_SUFFIX
         )
-        if not self._get_need_parts():
-            return base_report_text
-
-        part_template: str = fws_const_chat_template.get_code_const(
-            fws_const_chat_template.CODE_CONST_T0015_WORK_END_PART_TEMPLATE
-        )
-        part_sections: list[str] = []
-        for item in self.part_replace_parts.get_data():
-            spare_rm: str = str(item.get("spare_rm_number", "")).strip()
-            spare_model: str = str(item.get("spare_model_name", "")).strip()
-            spare_serial: str = str(item.get("spare_serial_number", "")).strip()
-            raw_removed: Any = item.get("removed_parts")
-            # 新2階層形式（removed_parts リスト）と旧フラット形式（親辞書直下キー）の双方を展開可能にする
-            removed_items: list[dict[str, Any]] = (
-                [r for r in raw_removed if isinstance(r, dict)]
-                if isinstance(raw_removed, list)
-                else [item]
-            )
-            for removed in removed_items:
-                part_sections.append(
-                    part_template.format(
-                        spare_rm=spare_rm,
-                        spare_model=spare_model,
-                        spare_serial=spare_serial,
-                        removed_model=str(removed.get("removed_model_name", "")).strip(),
-                        removed_serial=str(removed.get("removed_serial_number", "")).strip(),
-                        assumed_rm=str(removed.get("assumed_rm_number", "")).strip(),
-                    )
-                )
-
-        if not part_sections:
-            return base_report_text
-
-        sections: list[str] = [
-            base_report_text,
-            fws_const_chat_template.get_code_const(
-                fws_const_chat_template.CODE_CONST_T0015_WORK_END_PARTS_INTRO
-            ),
-            *part_sections,
-        ]
-        return "\n\n".join(sections)
-
-    def _build_work_report_text(self, header: str, first_suffix: str, branch_header: str) -> str:
-        """
-        Summary:
-            見出し、作業内容入力および作業枝番チェック・入力値から報告テキストを組み立てます。
-        Description:
-            1行目に header、2行目に作業内容入力文と first_suffix を連結した文字列を設定し、
-            枝番有無チェックが ON の場合は branch_header および非空の枝番入力テキストを改行連結して返却します。
-        Args:
-            header: str - 1行目に出力する報告種別見出し文字列。
-            first_suffix: str - 作業内容末尾へ連結する文言。
-            branch_header: str - 枝番有無チェック ON 時に付与する案内文。
-        Returns:
-            str - 整形済み報告テキスト。
-        """
-        work_content: str = str(
-            self.part_work_content_form.grid.get_field_value("work_content_input")
-        )
-        lines: list[str] = [header, f"{work_content}{first_suffix}"]
-        if bool(self.part_work_content_form.grid.get_field_value("has_branch_no")):
-            lines.append(branch_header)
-            branch_text: str = str(
-                self.part_work_content_form.grid.get_field_value("branch_numbers_text")
-            )
-            if branch_text:
-                lines.append(branch_text)
-        return "\n".join(lines)
-
-    def _sync_conditional_areas(self) -> None:
-        """
-        Summary:
-            作業種別・各種抜去要否およびパーツ交換要否に応じて条件付き表示エリアの表示順および表示状態を同期します。
-        Description:
-            作業種別が工程外作業の場合のみ part_work_content_form 直下（part_work_start_form 直前）に
-            作業内容確認エリアを配置表示し、それ以外の場合は非表示にします。続いて part_work_start_form 直下から
-            _removal_start_specs の定義順（ヒューズ ➔ 電源ケーブル ➔ 通信ケーブル）で連動開始報告エリアを配置し、
-            その直後にパーツ交換確認エリア（_frm_parts_replace_area）を左インデント付きで配置表示または非表示にします。
-        Args:
-            なし
-        Returns:
-            None - 戻り値なし。
-        """
-        if self._is_extra_work():
-            self._frm_extra_work_confirm_area.pack(
-                after=self.part_work_content_form,
-                fill=tk.X,
-                padx=(self.INDENT_PX, 0),
-                pady=(2, 2),
-            )
+        lines: list[str] = current_text.split("\n")
+        first_line: str = lines[0]
+        if bool(self._var_is_final_step.get()):
+            if final_suffix not in first_line:
+                if base_header in first_line:
+                    first_line = first_line.replace(base_header, f"{base_header}{final_suffix}", 1)
+                else:
+                    first_line = f"{first_line}{final_suffix}"
         else:
-            self._frm_extra_work_confirm_area.pack_forget()
+            first_line = first_line.replace(final_suffix, "")
+        if first_line != lines[0]:
+            lines[0] = first_line
+            self._txt_end_report.set_text("\n".join(lines))
 
-        # pack(after=...) を直前の表示ウィジェットへ連鎖させ、チェック切替順に関わらず表示順序を固定する
-        after_widget: tk.Widget = self.part_work_start_form
-        for need_key, _, _, _ in self._removal_start_specs:
-            frm_area, _ = self._removal_widgets[need_key]
-            if self._get_confirm_check_value(need_key):
-                frm_area.pack(
-                    after=after_widget,
-                    fill=tk.X,
-                    padx=(self.INDENT_PX, 0),
-                    pady=(2, 2),
-                )
-                after_widget = frm_area
-            else:
-                frm_area.pack_forget()
-
-        if self._get_need_parts():
-            self._frm_parts_replace_area.pack(
-                after=after_widget,
-                fill=tk.X,
-                padx=(self.INDENT_PX, 0),
-                pady=(2, 2),
-            )
-        else:
-            self._frm_parts_replace_area.pack_forget()
-
-    def _sync_branch_state(self) -> None:
+    def _on_work_type_select(self, _event: Any = None) -> None:
         """
         Summary:
-            ブロック非活性状態および作業枝番有無チェックに応じて枝番詳細テキストの活性状態を同期します。
-        Description:
-            ブロック全体が非活性または枝番チェックが OFF の場合は branch_numbers_text を非活性にし、
-            それ以外の場合は活性化します。
+            作業種別切替時に確認エリア表示と報告文更新を実行します。
+        Args:
+            _event: Any - Tkinter イベントオブジェクト（未使用）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._sync_conditional_areas()
+        self._refresh_auto_reports(
+            update_confirm=self._is_extra_work(),
+            update_start=True,
+            update_end=True,
+        )
+        self._on_change()
+
+    def _on_final_step_toggle(self) -> None:
+        """
+        Summary:
+            現地最終工程チェック切替時に完了報告見出しを連動更新します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        has_branch: bool = bool(
-            self.part_work_content_form.grid.get_field_value("has_branch_no")
+        current_text: str = self._txt_end_report.get_text()
+        if current_text == "" or current_text == self._last_auto_end_report:
+            self._refresh_auto_reports(update_confirm=False, update_start=False, update_end=True)
+        else:
+            self._apply_final_step_to_first_line(current_text)
+        self._on_change()
+
+    def _on_branch_toggle(self) -> None:
+        """
+        Summary:
+            作業枝番有無チェック切替時に枝番欄活性制御と報告文更新を行います。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self.sync_branch_state()
+        self._refresh_auto_reports(
+            update_confirm=self._is_extra_work(),
+            update_start=True,
+            update_end=True,
         )
-        self.part_work_content_form.grid.set_field_disabled(
-            "branch_numbers_text",
-            self._is_disabled or not has_branch,
+        self._on_change()
+
+    def _on_basic_input_change(self, _event: Any = None) -> None:
+        """
+        Summary:
+            作業内容・枝番詳細確定時に報告文3種の保護付き自動更新を実行します。
+        Args:
+            _event: Any - Tkinter イベントオブジェクト（未使用）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._refresh_auto_reports(
+            update_confirm=self._is_extra_work(),
+            update_start=True,
+            update_end=True,
         )
+        self._on_change()
+
+    def _on_removal_need_toggle(self, _need_key: str) -> None:
+        """
+        Summary:
+            抜去要否チェック切替時に表示エリアを同期して通知します。
+        Args:
+            _need_key: str - 変更された抜去キー（未使用）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._sync_conditional_areas()
+        fws_gui_util_style.apply_widget_theme(self._frm_removal_container)
+        self._on_change()
+
+    def _on_need_parts_toggle(self) -> None:
+        """
+        Summary:
+            パーツ交換要否チェック切替時に表示切替・初期1行補完・完了報告文更新を行います。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._sync_conditional_areas()
+        if bool(self._var_need_parts.get()) and not self._spare_blocks:
+            self._append_spare_block({})
+            self._relayout_spare_blocks()
+        self._refresh_auto_reports(update_confirm=False, update_start=False, update_end=True)
+        self._on_change()
+
+    def _on_add_spare_click(self) -> None:
+        """
+        Summary:
+            交換パーツの予備品ブロックを1件追加します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._append_spare_block({})
+        self._relayout_spare_blocks()
+        self._on_replace_parts_change()
+
+    def _on_delete_spare_block(self, target_block: "_FwsReplaceSpareBlock") -> None:
+        """
+        Summary:
+            指定の予備品ブロックを削除します。
+        Args:
+            target_block: _FwsReplaceSpareBlock - 削除対象ブロック。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._spare_blocks.remove(target_block)
+        target_block.destroy()
+        self._relayout_spare_blocks()
+        self._on_replace_parts_change()
+
+    def _on_replace_parts_change(self) -> None:
+        """
+        Summary:
+            交換パーツ編集時に完了報告文を保護付き自動更新して通知します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        if self._is_restoring:
+            return
+        self._refresh_auto_reports(update_confirm=False, update_start=False, update_end=True)
+        self._on_change()
+
+    def _on_start_done_toggle(self) -> None:
+        """
+        Summary:
+            開始報告完了チェック変更時に状態通知と T0015_022 メモ追記を実行します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._on_change()
+        if bool(self._var_work_start_done.get()) and not self._is_restoring:
+            self._on_append_memo(
+                fws_const_chat_template.get_code_const(
+                    fws_const_chat_template.CODE_CONST_T0015_WORK_START_DONE_MEMO
+                ).format(work_content_input=self._ent_work_content.get().strip())
+            )
+
+    def _on_end_done_toggle(self) -> None:
+        """
+        Summary:
+            完了報告完了チェック変更時に状態通知と T0015_025 メモ追記を実行します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._on_change()
+        if bool(self._var_work_end_done.get()) and not self._is_restoring:
+            self._on_append_memo(
+                fws_const_chat_template.get_code_const(
+                    fws_const_chat_template.CODE_CONST_T0015_WORK_END_DONE_MEMO
+                ).format(work_content_input=self._ent_work_content.get().strip())
+            )
+
+    def _on_plain_change(self, _event: Any = None) -> None:
+        """
+        Summary:
+            入力確定時に上位へ状態変更を通知します。
+        Args:
+            _event: Any - Tkinter イベントオブジェクト（未使用）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._on_change()
+    #endregion
+
+
+class _FwsReplaceSpareBlock(ttk.Frame):
+    """
+    Summary:
+        交換パーツ2階層リストの親（予備品）ブロッククラス。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: tk.Misc,
+        data: dict[str, Any],
+        rm_candidates: list[str],
+        on_change: Callable[[], None],
+        on_delete: Callable[["_FwsReplaceSpareBlock"], None],
+        style: str = "Border.TFrame",
+        padding: Any = (6, 4),
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            予備品ブロックを初期化します。
+        Args:
+            parent: tk.Misc - 親フレーム。
+            data: dict[str, Any] - 予備品・抜去品初期データ辞書。
+            rm_candidates: list[str] - 背番号候補リスト。
+            on_change: Callable[[], None] - 変更通知コールバック。
+            on_delete: Callable - 削除コールバック。
+            style: str - フレームスタイル名。
+            padding: Any - 内側余白。
+            **kwargs: Any - ttk.Frame 透過オプション。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(parent, style=style, padding=padding, **kwargs)
+        self._on_change: Callable[[], None] = on_change
+        """Callable[[], None] - 変更通知コールバック"""
+        self._on_delete: Callable[["_FwsReplaceSpareBlock"], None] = on_delete
+        """Callable - 削除コールバック"""
+        self._removed_rows: list[_FwsReplaceRemovedRow] = []
+        """list[_FwsReplaceRemovedRow] - 配下の抜去品行リスト"""
+        self._cmb_rm: ttk.Combobox
+        """ttk.Combobox - 予備品背番号コンボ"""
+        self._ent_model: ttk.Entry
+        """ttk.Entry - 予備品型番入力欄"""
+        self._ent_serial: ttk.Entry
+        """ttk.Entry - 予備品シリアル入力欄"""
+        self._btn_delete: ttk.Button
+        """ttk.Button - 予備品削除ボタン"""
+        self._btn_add_removed: ttk.Button
+        """ttk.Button - 抜去品追加ボタン"""
+        self._frm_removed: ttk.Frame
+        """ttk.Frame - 抜去品行配置コンテナ"""
+
+        self.columnconfigure(1, weight=1)
+        self.columnconfigure(3, weight=1)
+        self.columnconfigure(5, weight=1)
+
+        ttk.Label(self, text="背番号").grid(row=0, column=0, padx=(0, 3))
+        self._cmb_rm = ttk.Combobox(self, values=rm_candidates, width=1)
+        self._cmb_rm.set(str(data.get("spare_rm_number", "")))
+        self._cmb_rm.grid(row=0, column=1, sticky=tk.EW, padx=(0, 4))
+        ttk.Label(self, text="型番").grid(row=0, column=2, padx=(0, 3))
+        self._ent_model = ttk.Entry(self, width=1)
+        self._ent_model.insert(0, str(data.get("spare_model_name", "")))
+        self._ent_model.grid(row=0, column=3, sticky=tk.EW, padx=(0, 4))
+        ttk.Label(self, text="S/N").grid(row=0, column=4, padx=(0, 3))
+        self._ent_serial = ttk.Entry(self, width=1)
+        self._ent_serial.insert(0, str(data.get("spare_serial_number", "")))
+        self._ent_serial.grid(row=0, column=5, sticky=tk.EW, padx=(0, 4))
+        self._btn_delete = ttk.Button(self, text="削除", width=5)
+        self._btn_delete.grid(row=0, column=6)
+
+        frm_rem_bar: ttk.Frame = ttk.Frame(self)
+        frm_rem_bar.columnconfigure(0, weight=1)
+        frm_rem_bar.grid(row=1, column=0, columnspan=7, sticky=tk.EW, pady=(3, 1))
+        ttk.Label(
+            frm_rem_bar,
+            text=fws_const_chat_template.get_code_const(
+                fws_const_chat_template.CODE_CONST_T0015_WORK_REPLACE_REMOVED_HEADING
+            ),
+        ).grid(row=0, column=0, sticky=tk.W)
+        self._btn_add_removed = ttk.Button(frm_rem_bar, text="＋抜去品")
+        self._btn_add_removed.grid(row=0, column=1)
+
+        self._frm_removed = ttk.Frame(self)
+        self._frm_removed.columnconfigure(0, weight=1)
+        self._frm_removed.grid(row=2, column=0, columnspan=7, sticky=tk.EW, padx=(12, 0))
+
+        self._cmb_rm.bind("<<ComboboxSelected>>", self._on_field_change, add="+")
+        self._cmb_rm.bind("<FocusOut>", self._on_field_change, add="+")
+        self._ent_model.bind("<FocusOut>", self._on_field_change, add="+")
+        self._ent_serial.bind("<FocusOut>", self._on_field_change, add="+")
+        self._btn_delete.configure(command=functools.partial(self._on_delete, self))
+        self._btn_add_removed.configure(command=self._on_add_removed_click)
+
+        raw_removed: Any = data.get("removed_parts", [])
+        if isinstance(raw_removed, list):
+            for rem in raw_removed:
+                if isinstance(rem, dict):
+                    self._append_removed_row(rem)
+        self._relayout_removed_rows()
+    #endregion
+
+    #region Public Methods
+    def set_rm_candidates(self, candidates: list[str]) -> None:
+        """
+        Summary:
+            背番号コンボボックスの候補一覧を更新します。
+        Args:
+            candidates: list[str] - 新しい候補リスト。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._cmb_rm["values"] = candidates
+
+    def get_data(self) -> dict[str, Any]:
+        """
+        Summary:
+            予備品および配下抜去品データを辞書形式で返却します。
+        Args:
+            なし
+        Returns:
+            dict[str, Any] - 予備品・抜去品データ辞書。
+        """
+        return {
+            "spare_rm_number": self._cmb_rm.get().strip(),
+            "spare_model_name": self._ent_model.get().strip(),
+            "spare_serial_number": self._ent_serial.get().strip(),
+            "removed_parts": [row.get_data() for row in self._removed_rows],
+        }
+    #endregion
+
+    #region Private Methods
+    def _append_removed_row(self, rem_data: dict[str, Any]) -> None:
+        """
+        Summary:
+            抜去品行を1件追加します。
+        Args:
+            rem_data: dict[str, Any] - 抜去品初期データ辞書。
+        Returns:
+            None - 戻り値なし。
+        """
+        row = _FwsReplaceRemovedRow(
+            self._frm_removed,
+            data=rem_data,
+            on_change=self._on_change,
+            on_delete=self._on_delete_removed_row,
+        )
+        self._removed_rows.append(row)
+
+    def _relayout_removed_rows(self) -> None:
+        """
+        Summary:
+            抜去品行の配置を更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        for idx, row in enumerate(self._removed_rows):
+            row.grid(row=idx, column=0, sticky=tk.EW, pady=(0, 1))
+
+    def _on_add_removed_click(self) -> None:
+        """
+        Summary:
+            抜去品行を1件追加して通知します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._append_removed_row({})
+        self._relayout_removed_rows()
+        self._on_change()
+
+    def _on_delete_removed_row(self, row: "_FwsReplaceRemovedRow") -> None:
+        """
+        Summary:
+            指定の抜去品行を削除して通知します。
+        Args:
+            row: _FwsReplaceRemovedRow - 削除対象行。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._removed_rows.remove(row)
+        row.destroy()
+        self._relayout_removed_rows()
+        self._on_change()
+
+    def _on_field_change(self, _event: Any = None) -> None:
+        """
+        Summary:
+            入力確定時に上位へ通知します。
+        Args:
+            _event: Any - Tkinter イベントオブジェクト（未使用）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._on_change()
+    #endregion
+
+
+class _FwsReplaceRemovedRow(ttk.Frame):
+    """
+    Summary:
+        交換パーツ2階層リストの子（抜去品）1行クラス。
+    """
+
+    #region Constructor
+    def __init__(
+        self,
+        parent: tk.Misc,
+        data: dict[str, Any],
+        on_change: Callable[[], None],
+        on_delete: Callable[["_FwsReplaceRemovedRow"], None],
+        **kwargs: Any,
+    ) -> None:
+        """
+        Summary:
+            抜去品行を初期化します。
+        Args:
+            parent: tk.Misc - 親フレーム。
+            data: dict[str, Any] - 抜去品初期データ辞書。
+            on_change: Callable[[], None] - 変更通知コールバック。
+            on_delete: Callable - 削除コールバック。
+            **kwargs: Any - ttk.Frame 透過オプション。
+        Returns:
+            None - 戻り値なし。
+        """
+        super().__init__(parent, **kwargs)
+        self._on_change: Callable[[], None] = on_change
+        """Callable[[], None] - 変更通知コールバック"""
+        self._on_delete: Callable[["_FwsReplaceRemovedRow"], None] = on_delete
+        """Callable - 削除コールバック"""
+        self._ent_model: ttk.Entry
+        """ttk.Entry - 抜去品型番入力欄"""
+        self._ent_serial: ttk.Entry
+        """ttk.Entry - 抜去品シリアル入力欄"""
+        self._ent_assumed_rm: ttk.Entry
+        """ttk.Entry - 想定背番号入力欄"""
+        self._btn_delete: ttk.Button
+        """ttk.Button - 行削除ボタン"""
+
+        self.columnconfigure(1, weight=1)
+        self.columnconfigure(3, weight=1)
+        self.columnconfigure(5, weight=1)
+        ttk.Label(self, text="型番").grid(row=0, column=0, padx=(0, 2))
+        self._ent_model = ttk.Entry(self, width=1)
+        self._ent_model.grid(row=0, column=1, sticky=tk.EW, padx=(0, 3))
+        ttk.Label(self, text="S/N").grid(row=0, column=2, padx=(0, 2))
+        self._ent_serial = ttk.Entry(self, width=1)
+        self._ent_serial.grid(row=0, column=3, sticky=tk.EW, padx=(0, 3))
+        ttk.Label(self, text="想定背番号").grid(row=0, column=4, padx=(0, 2))
+        self._ent_assumed_rm = ttk.Entry(self, width=1)
+        self._ent_assumed_rm.grid(row=0, column=5, sticky=tk.EW, padx=(0, 3))
+        self._btn_delete = ttk.Button(self, text="削除", width=5)
+        self._btn_delete.grid(row=0, column=6)
+
+        for ent, key in (
+            (self._ent_model, "removed_model_name"),
+            (self._ent_serial, "removed_serial_number"),
+            (self._ent_assumed_rm, "assumed_rm_number"),
+        ):
+            ent.insert(0, str(data.get(key, "")))
+            ent.bind("<FocusOut>", self._on_field_change, add="+")
+        self._btn_delete.configure(command=functools.partial(self._on_delete, self))
+    #endregion
+
+    #region Public Methods
+    def get_data(self) -> dict[str, str]:
+        """
+        Summary:
+            抜去品行の現在入力値を返却します。
+        Args:
+            なし
+        Returns:
+            dict[str, str] - removed_model_name/removed_serial_number/assumed_rm_number 辞書。
+        """
+        return {
+            "removed_model_name": self._ent_model.get().strip(),
+            "removed_serial_number": self._ent_serial.get().strip(),
+            "assumed_rm_number": self._ent_assumed_rm.get().strip(),
+        }
+    #endregion
+
+    #region Private Methods
+    def _on_field_change(self, _event: Any = None) -> None:
+        """
+        Summary:
+            入力確定時に親へ通知します。
+        Args:
+            _event: Any - Tkinter イベントオブジェクト（未使用）。
+        Returns:
+            None - 戻り値なし。
+        """
+        self._on_change()
     #endregion
 #endregion

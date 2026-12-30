@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    2.5.0.1
+    1.0.0.0
 """
 #region imports
 import functools
@@ -15,7 +15,9 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Any
 
-from fws_lib.gui._internal import fws_gui_internal_geometry, fws_gui_internal_scroll
+from fws_lib.gui._internal import fws_gui_internal_geometry
+from fws_lib.gui.utils import fws_gui_util_widget
+from fws_lib.gui.widgets import fws_gui_wgt_window
 #endregion
 
 #region classes
@@ -25,14 +27,20 @@ class FwsTreeviewEditable(ttk.Treeview):
         スクロールバー・ソート・セル直接編集・行並べ替え機能を備えた Treeview クラス。
     Description:
         ttk.Treeview を継承し、外枠コンテナ（FwsManagedContainer）内に縦横スクロールバーを配置し、
-        列ソート、インラインセル編集（値変更時のみ last_edited_info 更新・<<TreeviewCellEdited>> 発火）、
-        行ドラッグ並べ替え（<<TreeviewRowReordered>> 発火）を提供します。
+        列ソート、インラインセル編集（値変更時のみ last_edited_info 更新・EVENT_TRV_EDITABLE_CELL_CHANGE 送出）、
+        行ドラッグ並べ替え（EVENT_TRV_EDITABLE_ROW_CHANGE 送出）を提供します。
     Example:
         fws_treeview_editable_obj = FwsTreeviewEditable(parent_frame, columns=("name", "score"), show="headings")
         fws_treeview_editable_obj.heading("name", text="名前")
         fws_treeview_editable_obj.heading("name", "text")
         # -> '名前'
     """
+
+    EVENT_TRV_EDITABLE_CELL_CHANGE: str = "trv_editable_cell_change"
+    """str - セル編集確定時（値変化あり）に送出するイベント名"""
+
+    EVENT_TRV_EDITABLE_ROW_CHANGE: str = "trv_editable_row_change"
+    """str - 行ドラッグ並べ替え完了時に送出するイベント名"""
 
     #region Constructor
     def __init__(
@@ -41,6 +49,7 @@ class FwsTreeviewEditable(ttk.Treeview):
         editable_columns: list[str] | tuple[str, ...] | None = None,
         enable_sort: bool = True,
         enable_row_drag: bool = True,
+        event_scope: str = "",
         **tree_kwargs: Any,
     ) -> None:
         """
@@ -54,6 +63,7 @@ class FwsTreeviewEditable(ttk.Treeview):
             editable_columns: list[str] | tuple[str, ...] | None - 編集を許可する列ID群。Noneの場合は全列編集可。
             enable_sort: bool - 列ヘッダークリックによるソートを有効化する場合は True。
             enable_row_drag: bool - 行のマウスドラッグ並べ替えを有効化する場合は True。
+            event_scope: str - 同一イベントを役割別に振り分けるスコープ名（デフォルト ""）。
             **tree_kwargs: Any - ttk.Treeview に渡す追加オプション。
         Returns:
             None - 戻り値なし。
@@ -74,6 +84,9 @@ class FwsTreeviewEditable(ttk.Treeview):
         self._fws_managed_container_obj.rowconfigure(0, weight=1)
 
         super().__init__(self._fws_managed_container_obj, **tree_kwargs)
+
+        self._event_scope: str = event_scope
+        """str - イベント送出時に付与するスコープ名"""
 
         self._is_destroying: bool = False
         """bool - 破棄処理中フラグ（再入・無限再帰防止用）"""
@@ -101,7 +114,7 @@ class FwsTreeviewEditable(ttk.Treeview):
         """ttk.Scrollbar | None - 水平スクロールバー"""
 
         super().grid(row=0, column=0, sticky=tk.NSEW)
-        self.scb_vertical, self.scb_horizontal = fws_gui_internal_scroll.attach_scrollbars(
+        self.scb_vertical, self.scb_horizontal = fws_gui_util_widget.attach_scrollbars(
             self._fws_managed_container_obj,
             self,
         )
@@ -309,11 +322,11 @@ class FwsTreeviewEditable(ttk.Treeview):
     def _commit_edit(self, row_id: str, col_name: str, _event: Any = None) -> None:
         """
         Summary:
-            編集中の Entry の内容をセルに確定反映し、値が変化した場合のみ仮想イベントを発火します。
+            編集中の Entry の内容をセルに確定反映し、値が変化した場合のみイベントを通知します。
         Description:
             編集前後の値を比較した上でエディタを閉じ、値が変化している場合のみ
             対象セルを更新して last_edited_info へメタ情報を記録し、
-            <<TreeviewCellEdited>> 仮想イベントを発火します。
+            EVENT_TRV_EDITABLE_CELL_CHANGE を emit_event() で通知します。
         Args:
             row_id: str - 対象行のアイテムID。
             col_name: str - 対象列のID名。
@@ -326,7 +339,7 @@ class FwsTreeviewEditable(ttk.Treeview):
             return
         old_value: str = str(self.set(row_id, col_name))
         new_value: str = self._active_editor.get()
-        # セル更新や仮想イベント発火時のフォーカス移動で再入しないよう先にエディタを閉じる
+        # セル更新やイベント通知時のフォーカス移動で再入しないよう先にエディタを閉じる
         self._close_editor()
 
         # 編集前後で値が変化していない場合はセル更新・イベント発火を抑止する
@@ -340,7 +353,12 @@ class FwsTreeviewEditable(ttk.Treeview):
             "old_value": old_value,
             "new_value": new_value,
         }
-        self.event_generate("<<TreeviewCellEdited>>")
+        fws_gui_wgt_window.emit_event(
+            self,
+            self.EVENT_TRV_EDITABLE_CELL_CHANGE,
+            dict(self.last_edited_info),
+            scope=self._event_scope,
+        )
 
     def _close_editor(self) -> None:
         """
@@ -399,9 +417,10 @@ class FwsTreeviewEditable(ttk.Treeview):
     def _on_drag_end(self, _event: tk.Event) -> None:
         """
         Summary:
-            行ドラッグ完了時に状態をリセットし、移動が発生していれば仮想イベントを発火します。
+            行ドラッグ完了時に状態をリセットし、移動が発生していればイベントを通知します。
         Description:
-            移動発生時は <<TreeviewRowReordered>> を発火し、ドラッグ状態変数を初期化します。
+            移動発生時は EVENT_TRV_EDITABLE_ROW_CHANGE を emit_event() で通知し、
+            ドラッグ状態変数を初期化します。
         Args:
             _event: tk.Event - マウスボタン解放イベント。
         Returns:
@@ -409,7 +428,11 @@ class FwsTreeviewEditable(ttk.Treeview):
         """
         # 実際に位置が移動した場合のみ並べ替え完了イベントを発火し、単なるクリックを除外する
         if self._drag_item_id and self._drag_moved:
-            self.event_generate("<<TreeviewRowReordered>>")
+            fws_gui_wgt_window.emit_event(
+                self,
+                self.EVENT_TRV_EDITABLE_ROW_CHANGE,
+                scope=self._event_scope,
+            )
         self._drag_item_id = None
         self._drag_moved = False
     #endregion

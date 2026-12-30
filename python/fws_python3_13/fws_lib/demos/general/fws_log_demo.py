@@ -6,9 +6,9 @@ Description:
     INFO / WARNING / ERROR 出力、enable_auto_log(log_internal=False/True) の挙動差分、
     および末尾プレビューを確認するデモUIを構築します。
 Attachment:
-    fws_apps/tkinter/fws_dev_preview/docs_fws_dev_preview/implementation_plan.md
+    fws_tools/tkinter/fws_dev_preview/docs_fws_dev_preview/implementation_plan.md
 Version:
-    2.4.0.0
+    1.0.0.0
 """
 
 from collections.abc import Callable
