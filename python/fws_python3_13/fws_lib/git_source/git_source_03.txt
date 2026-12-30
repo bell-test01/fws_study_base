@@ -1,29 +1,33 @@
 <<<FWS_BUNDLE_META app="fws_lib" part="3/4" files="13" >>>
-<<<FWS_FILE_BEGIN path="gui/widgets/fws_gui_wgt_directory_viewer.py" sha256="2175e9ceac32ff7e287d6a9f148ca460d10ab2fdbcc8239da1ee3866cac05492" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="gui/widgets/fws_gui_wgt_directory_viewer.py" sha256="ae1b0cb57c75ac1244cf2e141e1476bf3ec758d957c225607ce4bc485ea7b169" eof_nl="1" >>>
 """
 Summary:
-    遅延展開ロード・ファイル操作対応の汎用ディレクトリツリービューアウィジェットモジュール。
+    遅延展開ロード・列ヘッダソート・高速検索・複数選択ファイル操作対応の汎用ディレクトリツリービューアウィジェットモジュール。
 Description:
     指定ルートディレクトリ配下のフォルダおよびファイルを ttk.Treeview で階層表示し、
-    ノード展開時の遅延ロード、リフレッシュ時の展開・選択状態保持、
+    ノード展開時の遅延ロード、リフレッシュ時の展開・複数選択状態保持、
+    列ヘッダ（名前 / 更新日時 / サイズ）による昇降順ソート、
     ファイルダブルクリックおよび Enter キーによる起動／フォルダ開閉トグル、
     F5 キーによるツリーリフレッシュ、
     ならびに右クリックメニュー（「エクスプローラで開く」）を提供します。
     enable_search オプションまたは set_search_enabled() を有効化すると、
     ツールバー左側に検索入力欄・クリアボタン・検索対象コンボボックス（両方 / フォルダ / ファイル）を表示し、
-    相対パスに対するスペース区切り AND 検索（大文字小文字無視・デバウンス実行）を利用できます。
+    ノード単体名に対する AND（スペース）/ OR（|）/ ワイルドカード（_: 任意1文字, *: 任意0文字以上）検索を利用できます。
+    検索は展開済みツリーのみを対象に高速実行され、対象外の種別（フォルダ検索時のファイル、ファイル検索時のフォルダ）は全表示を維持します。
     enable_file_operations オプションまたは set_file_operations() を有効化すると、
-    VS Code 風ツールバーアイコン（新規ファイル・新規フォルダ・更新）、
-    インライン入力による作成・F2 リネーム、確認ダイアログ付き Delete 削除を利用できます。
+    VS Code 風ツールバーアイコン（新規ファイル・新規フォルダ）、
+    インライン入力による作成・F2 リネーム（単一選択時）、確認ダイアログ付き Delete 一括削除（複数選択時）を利用できます。
+    更新ボタン（btn_refresh）は閲覧操作のため、ツールバー表示時（検索またはファイル操作が有効時）は常に表示されます。
     既定ではディレクトリ除外を行わず全ディレクトリを表示し、必要時に除外集合を指定できます。
-    また、オプションで可視行の交互背景色（ストライプ表示）を有効化・切替できます。
+    また、オプションで可視行の交互背景色（ストライプ表示）および列ヘッダ表示を有効化・切替できます。
 Attachment:
     なし
 Version:
-    1.0.0.0
+    1.1.0.0
 """
 
 #region imports
+from datetime import datetime
 from enum import StrEnum
 import os
 from pathlib import Path
@@ -171,21 +175,51 @@ _SEARCH_LABEL_TO_TARGET: dict[str, FwsDirectorySearchTargetEnum] = {
 """dict[str, FwsDirectorySearchTargetEnum] - 表示ラベルと検索対象区分の逆引き辞書"""
 
 
+class FwsDirectorySortColumnEnum(StrEnum):
+    """
+    Summary:
+        ディレクトリツリーのソート対象列を表す列挙型。
+    Description:
+        名前列、更新日時列、サイズ列のソート対象区分を定義します。
+    Example:
+        column = FwsDirectorySortColumnEnum.MTIME
+        # -> <FwsDirectorySortColumnEnum.MTIME: 'MTIME'>
+    """
+
+    NAME = "NAME"
+    """str - 名前列でソートする"""
+    MTIME = "MTIME"
+    """str - 更新日時列でソートする"""
+    SIZE = "SIZE"
+    """str - サイズ列でソートする"""
+
+
+_SORT_COLUMN_LABELS: dict[FwsDirectorySortColumnEnum, str] = {
+    FwsDirectorySortColumnEnum.NAME: "名前",
+    FwsDirectorySortColumnEnum.MTIME: "更新日時",
+    FwsDirectorySortColumnEnum.SIZE: "サイズ",
+}
+"""dict[FwsDirectorySortColumnEnum, str] - ソート対象列とヘッダ表示ラベルの対応辞書"""
+
+
 class FwsDirectoryViewer(ttk.Frame):
     """
     Summary:
-        遅延展開ロード・検索・右クリックメニュー・任意のファイル操作機能を備えた汎用ディレクトリツリービューア。
+        遅延展開ロード・列ヘッダソート・検索・右クリックメニュー・任意の複数選択ファイル操作機能を備えた汎用ディレクトリツリービューア。
     Description:
         ディレクトリ選択・ファイル起動・右クリックメニュー選択・作成・リネーム・削除の各操作を
         @on_event ハンドラへ通知します。既定の excluded_dirnames は空集合（全ディレクトリ表示）です。
         ファイル起動（ダブルクリックおよび Enter キー）およびエクスプローラ表示は
         ハンドラ未登録時に OS 既定処理を実行します。
         F5 キー（Control / Alt 非併用）によるツリーリフレッシュは閲覧操作のため常時利用可能です。
+        enable_sort_header オプション（既定 True）または set_sort_header_enabled() で、
+        列ヘッダ（名前 / 更新日時 / サイズ）の表示とクリック昇降順ソートを制御できます。
         enable_search オプション（既定 False）または set_search_enabled() で、
-        ツールバー左側に相対パスのスペース区切り AND 検索コントロール（検索欄・クリア・対象切替）を表示できます。
+        ツールバー左側にノード単体名の AND / OR / ワイルドカード検索コントロール（検索欄・クリア・対象切替）を表示できます。
         enable_file_operations オプション（既定 False）または set_file_operations() で、
-        VS Code 風ツールバーアイコン（新規ファイル・新規フォルダ・更新）、
-        インライン入力による作成・F2 リネーム、確認ダイアログ付き Delete 削除を有効化できます。
+        VS Code 風ツールバーアイコン（新規ファイル・新規フォルダ）、
+        インライン入力による作成・F2 リネーム（単一選択時）、確認ダイアログ付き Delete 一括削除（複数選択時）を有効化できます。
+        更新ボタン（btn_refresh）は閲覧操作のため、ツールバー表示時は常に利用可能です。
         enable_row_stripe オプションまたは set_row_stripe() で可視行の交互背景色（ストライプ表示）を
         切り替えられます（配色は fws_gui_util_style が設定する "odd" / "even" タグを利用）。
     Example:
@@ -194,6 +228,8 @@ class FwsDirectoryViewer(ttk.Frame):
             root_dir="C:/work",
             enable_file_operations=True,
             enable_search=True,
+            enable_sort_header=True,
+            confirm_preview_limit=10,
         )
         # -> <FwsDirectoryViewer object>
     """
@@ -229,6 +265,8 @@ class FwsDirectoryViewer(ttk.Frame):
         enable_row_stripe: bool = False,
         enable_file_operations: bool = False,
         enable_search: bool = False,
+        enable_sort_header: bool = True,
+        confirm_preview_limit: int = 10,
         event_scope: str = "",
         style: str = "TFrame",
         padding: Any = 0,
@@ -238,7 +276,7 @@ class FwsDirectoryViewer(ttk.Frame):
         Summary:
             ディレクトリツリービューアを生成し、ツールバー・検索欄・スクロールバー・メニュー・イベントを初期化します。
         Description:
-            オプションの検索コントロール／VS Code 風ツールバーと ttk.Treeview・縦横スクロールバー・右クリックメニューを構築し、
+            オプションの検索コントロール／VS Code 風ツールバーと列ヘッダ付き ttk.Treeview・縦横スクロールバー・右クリックメニューを構築し、
             テーマ適用（ツールバーアイコン色反映を含む）後に指定された初期ルートディレクトリを読み込みます。
         Args:
             parent: tk.Misc - 配置先の親ウィジェット。
@@ -247,6 +285,8 @@ class FwsDirectoryViewer(ttk.Frame):
             enable_row_stripe: bool - 可視行の交互背景色（ストライプ表示）を有効にする場合は True。既定値は False。
             enable_file_operations: bool - ツールバーおよび作成・リネーム・削除のファイル操作を有効にする場合は True。既定値は False。
             enable_search: bool - ツールバー左側の検索コントロール（検索欄・クリア・対象切替）を有効にする場合は True。既定値は False。
+            enable_sort_header: bool - 列ヘッダ（名前 / 更新日時 / サイズ）表示とクリックソートを有効にする場合は True。既定値は True。
+            confirm_preview_limit: int - 複数件一括削除の確認ダイアログへ列挙する最大件数（1未満は1に丸める）。既定値は 10。
             event_scope: str - 同一イベントを役割別に振り分けるスコープ名。既定値は空文字。
             style: str - フレームスタイル名。既定値は "TFrame"。
             padding: Any - フレーム内側余白。既定値は 0。
@@ -260,6 +300,8 @@ class FwsDirectoryViewer(ttk.Frame):
                 enable_row_stripe=True,
                 enable_file_operations=True,
                 enable_search=True,
+                enable_sort_header=True,
+                confirm_preview_limit=10,
             )
             # -> <FwsDirectoryViewer object>
         """
@@ -274,6 +316,14 @@ class FwsDirectoryViewer(ttk.Frame):
         """bool - ファイル作成・リネーム・削除およびツールバー表示の有効フラグ"""
         self._enable_search: bool = enable_search
         """bool - 検索コントロール表示の有効フラグ"""
+        self._enable_sort_header: bool = enable_sort_header
+        """bool - 列ヘッダ表示およびクリックソートの有効フラグ"""
+        self._sort_column: FwsDirectorySortColumnEnum = FwsDirectorySortColumnEnum.NAME
+        """FwsDirectorySortColumnEnum - 現在のソート対象列"""
+        self._sort_descending: bool = False
+        """bool - 現在のソート降順フラグ（False で昇順）"""
+        self._confirm_preview_limit: int = max(1, confirm_preview_limit)
+        """int - 複数件削除確認ダイアログに表示する項目名の最大件数"""
         self._var_search_query: tk.StringVar = tk.StringVar(master=self, value="")
         """tk.StringVar - 検索キーワード入力欄のバインド変数"""
         self._var_search_target: tk.StringVar = tk.StringVar(
@@ -281,18 +331,14 @@ class FwsDirectoryViewer(ttk.Frame):
             value=_SEARCH_TARGET_LABELS[FwsDirectorySearchTargetEnum.BOTH],
         )
         """tk.StringVar - 検索対象コンボボックスのバインド変数"""
-        self._active_search_tokens: tuple[str, ...] = ()
-        """tuple[str, ...] - 現在ツリーへ適用中の検索トークン列（小文字）"""
+        self._active_search_branches: tuple[tuple[str, ...], ...] = ()
+        """tuple[tuple[str, ...], ...] - 現在ツリーへ適用中の検索式（OR枝ごとのANDトークン列・小文字）"""
         self._active_search_target: FwsDirectorySearchTargetEnum = (
             FwsDirectorySearchTargetEnum.BOTH
         )
         """FwsDirectorySearchTargetEnum - 現在ツリーへ適用中の検索対象区分"""
-        self._pre_search_open_paths: list[str] = []
-        """list[str] - 検索開始前に退避した通常ツリーの展開ノード iid 一覧"""
-        self._pre_search_selected_path: str = ""
-        """str - 検索開始前に退避した通常ツリーの選択ノード iid"""
-        self._has_saved_pre_search_state: bool = False
-        """bool - 検索前の通常ツリー状態を退避済みかを示すフラグ"""
+        self._open_dir_paths: set[str] = set()
+        """set[str] - 現在ユーザー展開状態として管理しているディレクトリ iid 集合"""
         self._suppress_search_trace: bool = False
         """bool - プログラム的な検索文字列変更時に trace_add 発火を抑止するフラグ"""
         self._fws_debouncer_search_obj: fws_gui_util_widget.FwsDebouncer
@@ -400,7 +446,7 @@ class FwsDirectoryViewer(ttk.Frame):
 
         fws_gui_util_tooltip.attach_tooltip(
             self.ent_search,
-            "相対パスをスペース区切りAND検索 (Enter: 即時実行 / Esc: クリア)",
+            "名前を検索（スペース: AND / |: OR / _: 任意1文字 / *: 任意0文字以上 / Enter: 即時 / Esc: クリア）",
         )
         fws_gui_util_tooltip.attach_tooltip(
             self.btn_clear_search,
@@ -414,11 +460,11 @@ class FwsDirectoryViewer(ttk.Frame):
         self._frm_file_ops_controls = ttk.Frame(self._frm_toolbar)
         self._frm_file_ops_controls.grid(row=0, column=1, sticky=tk.E, padx=(4, 0))
         self.btn_new_file = ttk.Button(self._frm_file_ops_controls, padding=(3, 2))
-        self.btn_new_file.pack(side=tk.LEFT, padx=(2, 0))
+        self.btn_new_file.grid(row=0, column=0, padx=(2, 0))
         self.btn_new_folder = ttk.Button(self._frm_file_ops_controls, padding=(3, 2))
-        self.btn_new_folder.pack(side=tk.LEFT, padx=(2, 0))
+        self.btn_new_folder.grid(row=0, column=1, padx=(2, 0))
         self.btn_refresh = ttk.Button(self._frm_file_ops_controls, padding=(3, 2))
-        self.btn_refresh.pack(side=tk.LEFT, padx=(2, 0))
+        self.btn_refresh.grid(row=0, column=2, padx=(2, 0))
 
         fws_gui_util_tooltip.attach_tooltip(self.btn_new_file, "新しいファイル")
         fws_gui_util_tooltip.attach_tooltip(self.btn_new_folder, "新しいフォルダー")
@@ -432,9 +478,41 @@ class FwsDirectoryViewer(ttk.Frame):
         self._frm_tree_container.columnconfigure(0, weight=1)
         self.trv_directory = ttk.Treeview(
             self._frm_tree_container,
-            show="tree",
-            selectmode="browse",
+            show="tree headings" if self._enable_sort_header else "tree",
+            columns=("mtime", "size"),
+            selectmode="extended",
         )
+        self.trv_directory.column("#0", anchor=tk.W, stretch=True, width=220, minwidth=80)
+        self.trv_directory.column(
+            "mtime",
+            anchor=tk.W,
+            stretch=False,
+            width=125,
+            minwidth=90,
+        )
+        self.trv_directory.column(
+            "size",
+            anchor=tk.E,
+            stretch=False,
+            width=80,
+            minwidth=60,
+        )
+        self.trv_directory.heading(
+            "#0",
+            anchor=tk.W,
+            command=self._on_sort_name_click,
+        )
+        self.trv_directory.heading(
+            "mtime",
+            anchor=tk.W,
+            command=self._on_sort_mtime_click,
+        )
+        self.trv_directory.heading(
+            "size",
+            anchor=tk.E,
+            command=self._on_sort_size_click,
+        )
+        self._update_sort_headings()
         self.trv_directory.grid(row=0, column=0, sticky=tk.NSEW)
         self.scb_v, self.scb_h = fws_gui_util_widget.attach_scrollbars(
             self._frm_tree_container,
@@ -514,10 +592,8 @@ class FwsDirectoryViewer(ttk.Frame):
             self._var_search_query.set("")
         finally:
             self._suppress_search_trace = False
-        self._active_search_tokens = ()
-        self._pre_search_open_paths = []
-        self._pre_search_selected_path = ""
-        self._has_saved_pre_search_state = False
+        self._active_search_branches = ()
+        self._open_dir_paths.clear()
 
         self._cancel_inline_edit()
         self._is_rebuilding = True
@@ -548,28 +624,66 @@ class FwsDirectoryViewer(ttk.Frame):
         """
         return self._root_dir
 
-    def get_selected_path(self) -> str:
+    def get_selected_paths(self) -> list[str]:
         """
         Summary:
-            現在選択されているノードのファイルまたはディレクトリパスを取得します。
+            現在選択されている全実ノードのファイルまたはディレクトリパス一覧を取得します。
         Description:
-            未選択、遅延展開用ダミーノード、またはインライン編集用仮ノードが
-            選択されている場合は空文字を返却します。
+            遅延展開用ダミーノードおよびインライン編集用仮ノードを除外した
+            選択中ノードの iid（パス文字列）リストを返却します。
         Args:
             なし
         Returns:
-            str - 選択中ノードのパス文字列。未選択時は空文字。
+            list[str] - 選択中ノードのパス文字列リスト。未選択時は空リスト。
+        Example:
+            selected_paths = fws_directory_viewer_obj.get_selected_paths()
+            # -> ['C:\\work\\a.txt', 'C:\\work\\b.txt']
+        """
+        return [
+            iid
+            for iid in self.trv_directory.selection()
+            if not self._is_special_iid(iid)
+        ]
+
+    def get_primary_selected_path(self) -> str:
+        """
+        Summary:
+            現在の基準選択ノード（フォーカス優先）のパスを取得します。
+        Description:
+            フォーカス中ノードが選択集合に含まれかつ特殊ノードでない場合はそのパスを返し、
+            そうでなければ選択集合の先頭実ノードを返却します。未選択時は空文字です。
+        Args:
+            なし
+        Returns:
+            str - 基準選択ノードのパス文字列。未選択時は空文字。
+        Example:
+            primary_path = fws_directory_viewer_obj.get_primary_selected_path()
+            # -> 'C:\\work\\a.txt'
+        """
+        selected_paths: list[str] = self.get_selected_paths()
+        if not selected_paths:
+            return ""
+        focused_iid: str = self.trv_directory.focus()
+        if focused_iid and focused_iid in selected_paths:
+            return focused_iid
+        return selected_paths[0]
+
+    def get_selected_path(self) -> str:
+        """
+        Summary:
+            現在選択されている基準ノード（フォーカス行優先）のファイルまたはディレクトリパスを取得します。
+        Description:
+            単一前提操作の互換維持として get_primary_selected_path() の結果を返却します。
+            未選択、遅延展開用ダミーノード、またはインライン編集用仮ノードのみの選択時は空文字を返します。
+        Args:
+            なし
+        Returns:
+            str - 基準選択ノードのパス文字列。未選択時は空文字。
         Example:
             selected_path = fws_directory_viewer_obj.get_selected_path()
             # -> 'C:\\work\\sample.txt'
         """
-        selection: tuple[str, ...] = self.trv_directory.selection()
-        if not selection:
-            return ""
-        selected_iid: str = selection[0]
-        if self._is_special_iid(selected_iid):
-            return ""
-        return selected_iid
+        return self.get_primary_selected_path()
 
     def set_row_stripe(self, enabled: bool) -> None:
         """
@@ -660,7 +774,7 @@ class FwsDirectoryViewer(ttk.Frame):
             # -> None
         """
         self._enable_search = enabled
-        if not enabled and (self._active_search_tokens or self._var_search_query.get()):
+        if not enabled and (self._active_search_branches or self._var_search_query.get()):
             self.clear_search()
         self._update_toolbar_visibility()
 
@@ -734,7 +848,7 @@ class FwsDirectoryViewer(ttk.Frame):
             # -> None
         """
         self._var_search_target.set(_SEARCH_TARGET_LABELS[target])
-        if self._active_search_tokens or self._var_search_query.get():
+        if self._active_search_branches or self._var_search_query.get():
             self._fws_debouncer_search_obj.cancel()
             self._apply_search()
 
@@ -753,6 +867,117 @@ class FwsDirectoryViewer(ttk.Frame):
             # -> <FwsDirectorySearchTargetEnum.BOTH: 'BOTH'>
         """
         return _SEARCH_LABEL_TO_TARGET[self._var_search_target.get()]
+
+    def get_sort_state(self) -> tuple[FwsDirectorySortColumnEnum, bool]:
+        """
+        Summary:
+            現在のソート対象列と降順フラグを取得します。
+        Description:
+            (ソート対象列, 降順フラグ) のタプルを返却します。
+        Args:
+            なし
+        Returns:
+            tuple[FwsDirectorySortColumnEnum, bool] - (対象列, 降順なら True)。
+        Example:
+            column, descending = fws_directory_viewer_obj.get_sort_state()
+            # -> (<FwsDirectorySortColumnEnum.NAME: 'NAME'>, False)
+        """
+        return (self._sort_column, self._sort_descending)
+
+    def set_sort_state(
+        self,
+        column: FwsDirectorySortColumnEnum,
+        descending: bool = False,
+    ) -> None:
+        """
+        Summary:
+            ソート対象列および昇降順を設定し、変更があればヘッダ表示とツリー表示を更新します。
+        Description:
+            ルートディレクトリ未設定時でもソート状態とヘッダ表示を更新・保持します。
+        Args:
+            column: FwsDirectorySortColumnEnum - ソート対象列。
+            descending: bool - 降順にする場合は True、昇順は False。既定値は False。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_directory_viewer_obj.set_sort_state(
+                FwsDirectorySortColumnEnum.MTIME,
+                descending=True,
+            )
+            # -> None
+        """
+        if column == self._sort_column and descending == self._sort_descending:
+            return
+        self._sort_column = column
+        self._sort_descending = descending
+        self._update_sort_headings()
+        if self._root_dir:
+            self.refresh(preserve_state=True)
+
+    def get_sort_header_enabled(self) -> bool:
+        """
+        Summary:
+            列ヘッダ表示の有効状態を取得します。
+        Description:
+            現在保持している列ヘッダ表示有効フラグを返却します。
+        Args:
+            なし
+        Returns:
+            bool - 列ヘッダが表示されている場合は True。
+        Example:
+            enabled = fws_directory_viewer_obj.get_sort_header_enabled()
+            # -> True
+        """
+        return self._enable_sort_header
+
+    def set_sort_header_enabled(self, enabled: bool) -> None:
+        """
+        Summary:
+            列ヘッダ（名前 / 更新日時 / サイズ）の表示・非表示を切り替えます。
+        Description:
+            ttk.Treeview の show オプションを "tree headings" / "tree" 間で切り替えます。
+        Args:
+            enabled: bool - 列ヘッダを表示する場合は True、非表示にする場合は False。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_directory_viewer_obj.set_sort_header_enabled(False)
+            # -> None
+        """
+        self._enable_sort_header = enabled
+        self.trv_directory.configure(show="tree headings" if enabled else "tree")
+
+    def set_confirm_preview_limit(self, limit: int) -> None:
+        """
+        Summary:
+            複数件削除確認ダイアログに表示する項目名の最大件数を設定します。
+        Description:
+            1 未満が指定された場合は 1 に丸めて保持します。
+        Args:
+            limit: int - 最大表示件数。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_directory_viewer_obj.set_confirm_preview_limit(15)
+            # -> None
+        """
+        self._confirm_preview_limit = max(1, limit)
+
+    def get_confirm_preview_limit(self) -> int:
+        """
+        Summary:
+            複数件削除確認ダイアログに表示する項目名の最大件数を取得します。
+        Description:
+            現在保持している最大表示件数を返却します。
+        Args:
+            なし
+        Returns:
+            int - 最大表示件数。
+        Example:
+            limit = fws_directory_viewer_obj.get_confirm_preview_limit()
+            # -> 10
+        """
+        return self._confirm_preview_limit
     #endregion
 
     def clear_search(self) -> None:
@@ -849,28 +1074,175 @@ class FwsDirectoryViewer(ttk.Frame):
         )
 
     @staticmethod
-    def _extract_entry_sort_key(entry: os.DirEntry[str]) -> str:
+    def _extract_entry_name_key(
+        item: tuple[os.DirEntry[str], float, int],
+    ) -> str:
         """
         Summary:
-            DirEntry から大文字小文字を無視したソートキーを取得します。
+            メタデータ付きエントリから大文字小文字を無視した名前ソートキーを取得します。
         Args:
-            entry: os.DirEntry[str] - ソート対象のディレクトリエントリ。
+            item: tuple[os.DirEntry[str], float, int] - (DirEntry, mtime, size) タプル。
         Returns:
             str - 小文字化されたエントリ名。
         """
-        return entry.name.lower()
+        return item[0].name.lower()
 
     @staticmethod
-    def _extract_path_depth(path_str: str) -> int:
+    def _extract_entry_mtime_key(
+        item: tuple[os.DirEntry[str], float, int],
+    ) -> float:
         """
         Summary:
-            復元順序の整列用にパスの階層深度を返却します。
+            メタデータ付きエントリから更新日時ソートキーを取得します。
         Args:
-            path_str: str - 対象パス文字列。
+            item: tuple[os.DirEntry[str], float, int] - (DirEntry, mtime, size) タプル。
+        Returns:
+            float - 更新日時エポック秒。
+        """
+        return item[1]
+
+    @staticmethod
+    def _extract_entry_size_key(
+        item: tuple[os.DirEntry[str], float, int],
+    ) -> int:
+        """
+        Summary:
+            メタデータ付きエントリからファイルサイズソートキーを取得します。
+        Args:
+            item: tuple[os.DirEntry[str], float, int] - (DirEntry, mtime, size) タプル。
+        Returns:
+            int - ファイルサイズ（バイト）。
+        """
+        return item[2]
+
+    @staticmethod
+    def _extract_resolved_depth_key(item: tuple[Path, Path]) -> int:
+        """
+        Summary:
+            親子重複除外用に正規化パスの階層深度を返却します。
+        Args:
+            item: tuple[Path, Path] - (resolve 済みパス, 元パス) タプル。
         Returns:
             int - パス要素数（浅い階層ほど小さい値）。
         """
-        return len(Path(path_str).parts)
+        return len(item[0].parts)
+
+    @staticmethod
+    def _format_mtime(mtime: float) -> str:
+        """
+        Summary:
+            エポック秒を表示用の更新日時文字列（YYYY/MM/DD HH:MM）へ整形します。
+        Args:
+            mtime: float - 更新日時エポック秒（取得失敗時は 0.0）。
+        Returns:
+            str - 整形後の日時文字列。0 以下の場合は空文字。
+        """
+        if mtime <= 0.0:
+            return ""
+        return datetime.fromtimestamp(mtime).strftime("%Y/%m/%d %H:%M")
+
+    @staticmethod
+    def _format_size(size: int) -> str:
+        """
+        Summary:
+            バイト単位のファイルサイズを B / KB / MB / GB の簡潔表記へ整形します。
+        Args:
+            size: int - ファイルサイズ（バイト）。
+        Returns:
+            str - 整形後のサイズ文字列。
+        """
+        if size < 1024:
+            return f"{size} B"
+        value: float = float(size)
+        for unit in ("KB", "MB", "GB"):
+            value /= 1024.0
+            if value < 1024.0 or unit == "GB":
+                return f"{value:.1f} {unit}"
+        return f"{value:.1f} GB"
+
+    @staticmethod
+    def _parse_search_query(raw_query: str) -> tuple[tuple[str, ...], ...]:
+        """
+        Summary:
+            検索文字列を OR（|）枝および AND（スペース区切り）トークン列へ分解します。
+        Args:
+            raw_query: str - 入力された検索文字列。
+        Returns:
+            tuple[tuple[str, ...], ...] - 空枝を除いた小文字化トークン列のタプル。
+        """
+        branches: list[tuple[str, ...]] = []
+        for part in raw_query.split("|"):
+            tokens: tuple[str, ...] = tuple(part.lower().split())
+            if tokens:
+                branches.append(tokens)
+        return tuple(branches)
+
+    @staticmethod
+    def _match_wildcard_substring(text: str, pattern: str) -> bool:
+        """
+        Summary:
+            純粋文字列 2 ポインタ法でワイルドカード（_: 任意1文字, *: 任意0文字以上）部分一致判定を行います。
+        Args:
+            text: str - 小文字化済みの照合対象文字列。
+            pattern: str - 小文字化済みの検索パターン文字列。
+        Returns:
+            bool - 部分一致する場合は True。
+        """
+        # 前後に暗黙の * がある部分一致と等価にするため先頭へ * を1つ付与し、
+        # パターン末尾到達時点で早期 True を返す（正規表現を使わず再帰・バックトラック爆発を防ぐ）
+        pat: str = f"*{pattern}"
+        t_idx: int = 0
+        p_idx: int = 0
+        t_len: int = len(text)
+        p_len: int = len(pat)
+        star_idx: int = -1
+        match_idx: int = 0
+
+        while t_idx < t_len:
+            if p_idx == p_len:
+                return True
+            p_char: str = pat[p_idx]
+            if p_char == "*":
+                # 直近の * 位置と対応する text 位置を記録し、0文字一致から試す
+                star_idx = p_idx
+                match_idx = t_idx
+                p_idx += 1
+            elif p_char == "_" or p_char == text[t_idx]:
+                p_idx += 1
+                t_idx += 1
+            elif star_idx != -1:
+                # 不一致時は直近の * に吸収させる文字を1文字増やしてやり直す
+                p_idx = star_idx + 1
+                match_idx += 1
+                t_idx = match_idx
+            else:
+                return False
+
+        while p_idx < p_len and pat[p_idx] == "*":
+            p_idx += 1
+        return p_idx == p_len
+
+    @staticmethod
+    def _matches_search_branches(
+        name_lower: str,
+        branches: tuple[tuple[str, ...], ...],
+    ) -> bool:
+        """
+        Summary:
+            小文字化ノード単体名が OR/AND 検索式のいずれかの枝を満たすかを判定します。
+        Args:
+            name_lower: str - 小文字化済みのノード単体名。
+            branches: tuple[tuple[str, ...], ...] - _parse_search_query() が返した検索式。
+        Returns:
+            bool - 条件に一致する場合は True。
+        """
+        return any(
+            all(
+                FwsDirectoryViewer._match_wildcard_substring(name_lower, token)
+                for token in branch
+            )
+            for branch in branches
+        )
 
     @staticmethod
     def _validate_entry_name(name: str) -> str:
@@ -956,6 +1328,10 @@ class FwsDirectoryViewer(ttk.Frame):
         """
         Summary:
             検索コントロール・ファイル操作ボタン・ツールバー全体の表示状態を更新します。
+        Description:
+            更新ボタン（btn_refresh）は閲覧操作のため常時 _frm_file_ops_controls 内に残し、
+            読み取り専用＋検索表示時にも利用可能とします。
+            検索・ファイル操作の両方が無効なときのみツールバー行全体を畳みます。
         Args:
             なし
         Returns:
@@ -965,10 +1341,13 @@ class FwsDirectoryViewer(ttk.Frame):
             self._frm_search_controls.grid()
         else:
             self._frm_search_controls.grid_remove()
+        # btn_refresh は閲覧操作のため読み取り専用＋検索表示時にも残し、作成系ボタンのみ切り替える
         if self._enable_file_operations:
-            self._frm_file_ops_controls.grid()
+            self.btn_new_file.grid()
+            self.btn_new_folder.grid()
         else:
-            self._frm_file_ops_controls.grid_remove()
+            self.btn_new_file.grid_remove()
+            self.btn_new_folder.grid_remove()
         # 両方とも無効なときのみツールバー行全体を畳み、ツリー表示領域を広げる
         if self._enable_search or self._enable_file_operations:
             self._frm_toolbar.grid()
@@ -980,173 +1359,154 @@ class FwsDirectoryViewer(ttk.Frame):
         Summary:
             現在の検索キーワードと検索対象区分をツリー表示へ反映または解除します。
         Description:
-            空トークン遷移時は退避しておいた通常ツリーの展開・選択状態を復元し、
-            非空トークン遷移時は初回のみ通常ツリー状態を退避してからフィルタツリーを構築します。
+            検索解除時も現在の _open_dir_paths をそのまま維持して全件表示へ戻し、
+            検索適用時は展開済み部分木のみを対象に再構築します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        new_tokens: tuple[str, ...] = tuple(self._var_search_query.get().lower().split())
+        new_branches: tuple[tuple[str, ...], ...] = self._parse_search_query(
+            self._var_search_query.get()
+        )
         new_target: FwsDirectorySearchTargetEnum = self.get_search_target()
-        if not new_tokens:
-            if not self._active_search_tokens:
+        if not new_branches:
+            if not self._active_search_branches:
                 return
-            # 検索解除時は退避しておいた通常ツリーの展開・選択状態を復元する
-            open_paths: list[str] = self._pre_search_open_paths
-            selected_path: str = self._pre_search_selected_path
-            self._active_search_tokens = ()
-            self._pre_search_open_paths = []
-            self._pre_search_selected_path = ""
-            self._has_saved_pre_search_state = False
-            self._cancel_inline_edit()
-            self._is_rebuilding = True
-            try:
-                self._rebuild_tree(
-                    preserve_state=False,
-                    restore_open_paths=open_paths,
-                    restore_selected_path=selected_path,
-                )
-            finally:
-                self._is_rebuilding = False
+            self._active_search_branches = ()
+            self.refresh(preserve_state=True)
             return
 
-        if (new_tokens, new_target) == (
-            self._active_search_tokens,
+        if (new_branches, new_target) == (
+            self._active_search_branches,
             self._active_search_target,
         ):
             return
 
-        # 連続絞り込み中は上書きせず、最初に検索へ入った時点の通常ツリー状態のみ保持する
-        if not self._has_saved_pre_search_state:
-            self._pre_search_open_paths = self._collect_open_paths("")
-            self._pre_search_selected_path = self.get_selected_path()
-            self._has_saved_pre_search_state = True
-        self._active_search_tokens = new_tokens
+        self._active_search_branches = new_branches
         self._active_search_target = new_target
-        self._cancel_inline_edit()
-        self._is_rebuilding = True
-        try:
-            self._rebuild_tree(preserve_state=False)
-        finally:
-            self._is_rebuilding = False
+        self.refresh(preserve_state=True)
 
     def _restore_tree_state(
         self,
-        root_iid: str,
-        open_paths: list[str],
-        selected_path: str,
+        selected_paths: list[str],
+        focus_path: str,
     ) -> None:
         """
         Summary:
-            再構築後のツリーへ展開・選択状態を復元します。
+            再構築後のツリーへ複数選択状態とフォーカスを復元します。
         Args:
-            root_iid: str - ルートノードの iid。
-            open_paths: list[str] - 復元対象の展開済みノード iid 一覧。
-            selected_path: str - 復元対象の選択ノード iid。
+            selected_paths: list[str] - 復元対象の選択ノード iid 一覧。
+            focus_path: str - 復元対象のフォーカスノード iid。
         Returns:
             None - 戻り値なし。
         """
-        # 親階層から順にロード・展開することでネストした展開状態を正しく復元する
-        for open_path in sorted(open_paths, key=self._extract_path_depth):
-            if open_path == root_iid:
-                continue
-            if not self.trv_directory.exists(open_path):
-                continue
-            target_path: Path = Path(open_path)
-            if not target_path.is_dir():
-                continue
-            children: tuple[str, ...] = self.trv_directory.get_children(open_path)
-            if len(children) == 1 and children[0].startswith(_DUMMY_NODE_PREFIX):
-                self._populate_dir_node(open_path, target_path)
-            self.trv_directory.item(open_path, open=True)
+        existing_selected: list[str] = [
+            path for path in selected_paths if self.trv_directory.exists(path)
+        ]
+        if existing_selected:
+            self.trv_directory.selection_set(existing_selected)
+            target_focus: str = (
+                focus_path
+                if focus_path and focus_path in existing_selected
+                else existing_selected[0]
+            )
+            self.trv_directory.focus(target_focus)
+            self.trv_directory.see(target_focus)
+        elif focus_path and self.trv_directory.exists(focus_path):
+            self.trv_directory.focus(focus_path)
+            self.trv_directory.see(focus_path)
 
-        if selected_path and self.trv_directory.exists(selected_path):
-            self.trv_directory.selection_set(selected_path)
-            self.trv_directory.focus(selected_path)
-            self.trv_directory.see(selected_path)
-
-    def _scan_filtered_dir(
+    def _build_dir_children(
         self,
         dir_path: Path,
-        rel_prefix: str,
-        tokens: tuple[str, ...],
-        target: FwsDirectorySearchTargetEnum,
-    ) -> list[tuple[Path, str, bool, bool, list[Any]]]:
+    ) -> tuple[list[tuple[Path, str, float, int, bool, bool, list[Any]]], bool]:
         """
         Summary:
-            検索トークンおよび対象区分に一致するノード一覧を再帰収集します。
+            指定ディレクトリ直下および展開済みサブディレクトリのみを1階層ずつ構築します。
         Description:
-            相対パス（"/" 区切り・小文字化）に対して全トークンの部分一致 AND 判定を行います。
-            フォルダ自身が一致した場合は配下を再帰せず折りたたみノードとして返し、
-            未一致フォルダは子孫に一致がある場合のみ展開状態の祖先ノードとして返します。
+            未展開フォルダの中身は一切走査せず、検索適用時も展開済み部分木内のみで
+            フィルタ対象一致および経路保持を判定します。
+            検索対象外種別（FOLDER モード時のファイル、FILE モード時のフォルダ）は全表示を維持します。
         Args:
-            dir_path: Path - 走査対象のディレクトリパス。
-            rel_prefix: str - ルートからの相対パス接頭辞（ルート直下は空文字）。
-            tokens: tuple[str, ...] - 小文字化済み検索トークン列。
-            target: FwsDirectorySearchTargetEnum - 検索対象区分。
+            dir_path: Path - 構築対象のディレクトリパス。
         Returns:
-            list[tuple[Path, str, bool, bool, list[Any]]] - (パス, 表示名, is_dir, is_open, 子ノード一覧) のリスト。
+            tuple[list[tuple[Path, str, float, int, bool, bool, list[Any]]], bool] -
+                (構築ノード一覧, フィルタ対象に一致する子孫が含まれるか)。
         """
-        results: list[tuple[Path, str, bool, bool, list[Any]]] = []
+        nodes: list[tuple[Path, str, float, int, bool, bool, list[Any]]] = []
+        any_target_match: bool = False
         dirs, files = self._list_visible_entries(dir_path)
+        branches: tuple[tuple[str, ...], ...] = self._active_search_branches
+        target: FwsDirectorySearchTargetEnum = self._active_search_target
+        dir_filter_active: bool = bool(branches) and target != FwsDirectorySearchTargetEnum.FILE
+        file_filter_active: bool = bool(branches) and target != FwsDirectorySearchTargetEnum.FOLDER
 
-        for dir_entry in dirs:
+        for dir_entry, mtime, _size in dirs:
             child_path: Path = Path(dir_entry.path)
-            child_rel: str = f"{rel_prefix}/{dir_entry.name}" if rel_prefix else dir_entry.name
-            child_rel_lower: str = child_rel.lower()
-            dir_matches: bool = (
-                target != FwsDirectorySearchTargetEnum.FILE
-                and all(token in child_rel_lower for token in tokens)
+            child_iid: str = str(child_path)
+            dir_matches: bool = (not dir_filter_active) or self._matches_search_branches(
+                dir_entry.name.lower(),
+                branches,
             )
-            if dir_matches:
-                # 一致フォルダは展開時に中身全件を遅延ロードさせるため配下を再帰走査しない
-                results.append((child_path, dir_entry.name, True, False, []))
-            else:
-                child_nodes: list[tuple[Path, str, bool, bool, list[Any]]] = (
-                    self._scan_filtered_dir(child_path, child_rel, tokens, target)
+            if child_iid in self._open_dir_paths:
+                sub_children, sub_has_match = self._build_dir_children(child_path)
+                # 展開済み不一致フォルダは、対象種別の一致子孫が残る場合のみ経路保持する
+                if dir_matches or sub_has_match:
+                    nodes.append(
+                        (child_path, dir_entry.name, mtime, 0, True, True, sub_children)
+                    )
+                    if dir_filter_active:
+                        any_target_match = True
+            elif dir_matches:
+                # 未展開フォルダは中身を走査せず折りたたみノードとして残す
+                nodes.append((child_path, dir_entry.name, mtime, 0, True, False, []))
+                if dir_filter_active:
+                    any_target_match = True
+
+        for file_entry, mtime, size in files:
+            file_matches: bool = (not file_filter_active) or self._matches_search_branches(
+                file_entry.name.lower(),
+                branches,
+            )
+            if file_matches:
+                nodes.append(
+                    (Path(file_entry.path), file_entry.name, mtime, size, False, False, [])
                 )
-                if child_nodes:
-                    results.append((child_path, dir_entry.name, True, True, child_nodes))
+                if file_filter_active:
+                    any_target_match = True
 
-        if target != FwsDirectorySearchTargetEnum.FOLDER:
-            for file_entry in files:
-                child_rel = (
-                    f"{rel_prefix}/{file_entry.name}" if rel_prefix else file_entry.name
-                )
-                child_rel_lower = child_rel.lower()
-                if all(token in child_rel_lower for token in tokens):
-                    results.append((Path(file_entry.path), file_entry.name, False, False, []))
+        return (nodes, any_target_match)
 
-        return results
-
-    def _insert_filtered_nodes(
+    def _insert_tree_nodes(
         self,
         parent_iid: str,
-        nodes: list[tuple[Path, str, bool, bool, list[Any]]],
+        nodes: list[tuple[Path, str, float, int, bool, bool, list[Any]]],
     ) -> None:
         """
         Summary:
-            _scan_filtered_dir() が収集したフィルタ済みノード群を Treeview へ挿入します。
+            _build_dir_children() が構築したノード群を Treeview へ挿入します。
         Args:
             parent_iid: str - 挿入先の親ノード iid。
-            nodes: list[tuple[Path, str, bool, bool, list[Any]]] - 挿入対象ノード群。
+            nodes: list[tuple[Path, str, float, int, bool, bool, list[Any]]] - 挿入対象ノード群。
         Returns:
             None - 戻り値なし。
         """
-        for node_path, node_name, is_dir, is_open, child_nodes in nodes:
+        for node_path, node_name, mtime, size, is_dir, is_open, child_nodes in nodes:
             node_iid: str = str(node_path)
+            size_text: str = "" if is_dir else self._format_size(size)
             self.trv_directory.insert(
                 parent_iid,
                 tk.END,
                 iid=node_iid,
                 text=node_name,
+                values=(self._format_mtime(mtime), size_text),
                 open=is_open,
             )
-            if child_nodes:
-                self._insert_filtered_nodes(node_iid, child_nodes)
+            if is_open:
+                self._insert_tree_nodes(node_iid, child_nodes)
             elif is_dir and self._has_visible_child(node_path):
-                # 一致フォルダ（未展開）へダミー子ノードを付与し、展開時に通常ロードさせる
+                # 未展開フォルダへダミー子ノードを付与し、展開時に遅延ロードさせる
                 self.trv_directory.insert(
                     node_iid,
                     tk.END,
@@ -1154,30 +1514,20 @@ class FwsDirectoryViewer(ttk.Frame):
                     text="",
                 )
 
-    def _rebuild_tree(
-        self,
-        preserve_state: bool,
-        restore_open_paths: list[str] | None = None,
-        restore_selected_path: str = "",
-    ) -> None:
+    def _rebuild_tree(self, preserve_state: bool) -> None:
         """
         Summary:
-            Treeview のノードを全消去し、ルートディレクトリから再構築します。
+            Treeview のノードを全消去し、ルートディレクトリから展開状態に基づいて再構築します。
         Args:
-            preserve_state: bool - 再構築前の展開・選択状態を退避して復元する場合は True。
-            restore_open_paths: list[str] | None - preserve_state=False 時に明示復元する展開ノード iid 一覧。
-            restore_selected_path: str - preserve_state=False 時に明示復元する選択ノード iid。
+            preserve_state: bool - 再構築前の複数選択・フォーカス状態を退避して復元する場合は True。
         Returns:
             None - 戻り値なし。
         """
-        open_paths: list[str] = []
-        selected_path: str = ""
+        selected_paths: list[str] = []
+        focus_path: str = ""
         if preserve_state:
-            open_paths = self._collect_open_paths("")
-            selected_path = self.get_selected_path()
-        elif restore_open_paths is not None:
-            open_paths = restore_open_paths
-            selected_path = restore_selected_path
+            selected_paths = self.get_selected_paths()
+            focus_path = self.get_primary_selected_path()
 
         fws_gui_util_widget.clear_treeview(self.trv_directory)
         if not self._root_dir:
@@ -1192,23 +1542,14 @@ class FwsDirectoryViewer(ttk.Frame):
             tk.END,
             iid=root_iid,
             text=root_path.name or root_iid,
+            values=("", ""),
             open=True,
         )
-        if self._active_search_tokens:
-            filtered_nodes: list[tuple[Path, str, bool, bool, list[Any]]] = (
-                self._scan_filtered_dir(
-                    root_path,
-                    "",
-                    self._active_search_tokens,
-                    self._active_search_target,
-                )
-            )
-            self._insert_filtered_nodes(root_iid, filtered_nodes)
-        else:
-            self._populate_dir_node(root_iid, root_path)
+        root_children, _ = self._build_dir_children(root_path)
+        self._insert_tree_nodes(root_iid, root_children)
 
-        if preserve_state or restore_open_paths is not None:
-            self._restore_tree_state(root_iid, open_paths, selected_path)
+        if preserve_state:
+            self._restore_tree_state(selected_paths, focus_path)
 
         if self._enable_row_stripe:
             self._apply_row_stripes()
@@ -1270,52 +1611,72 @@ class FwsDirectoryViewer(ttk.Frame):
             self.trv_directory.item(child_iid, tags=())
             self._clear_row_stripes(child_iid)
 
-    def _collect_open_paths(self, parent_iid: str) -> list[str]:
-        """
-        Summary:
-            現在展開状態にある実ディレクトリノードの iid 一覧を再帰収集します。
-        Args:
-            parent_iid: str - 走査開始する親ノード iid（ルートは空文字）。
-        Returns:
-            list[str] - 展開状態にあるノード iid のリスト。
-        """
-        open_paths: list[str] = []
-        for child_iid in self.trv_directory.get_children(parent_iid):
-            if self._is_special_iid(child_iid):
-                continue
-            if self.trv_directory.item(child_iid, "open"):
-                open_paths.append(child_iid)
-                open_paths.extend(self._collect_open_paths(child_iid))
-        return open_paths
-
     def _list_visible_entries(
         self,
         dir_path: Path,
-    ) -> tuple[list[os.DirEntry[str]], list[os.DirEntry[str]]]:
+    ) -> tuple[
+        list[tuple[os.DirEntry[str], float, int]],
+        list[tuple[os.DirEntry[str], float, int]],
+    ]:
         """
         Summary:
-            指定ディレクトリ直下の可視ディレクトリ・ファイル一覧を名前昇順で取得します。
+            指定ディレクトリ直下の可視ディレクトリ・ファイル一覧をメタデータ付きで取得し、現在条件でソートします。
         Args:
             dir_path: Path - 走査対象ディレクトリパス。
         Returns:
-            tuple[list[os.DirEntry[str]], list[os.DirEntry[str]]] - (ディレクトリ群, ファイル群)。
+            tuple[list[tuple[os.DirEntry[str], float, int]], list[tuple[os.DirEntry[str], float, int]]] -
+                ((ディレクトリ, mtime, 0) 群, (ファイル, mtime, size) 群)。
         """
-        dirs: list[os.DirEntry[str]] = []
-        files: list[os.DirEntry[str]] = []
+        dirs: list[tuple[os.DirEntry[str], float, int]] = []
+        files: list[tuple[os.DirEntry[str], float, int]] = []
         try:
             with os.scandir(dir_path) as entries:
                 for entry in entries:
                     if entry.is_dir(follow_symlinks=False):
                         if entry.name in self._excluded_dirnames:
                             continue
-                        dirs.append(entry)
+                        try:
+                            mtime: float = entry.stat(follow_symlinks=False).st_mtime
+                        except OSError:
+                            mtime = 0.0
+                        dirs.append((entry, mtime, 0))
                     elif entry.is_file(follow_symlinks=False):
-                        files.append(entry)
+                        try:
+                            stat_result: os.stat_result = entry.stat(
+                                follow_symlinks=False
+                            )
+                            mtime = stat_result.st_mtime
+                            size: int = stat_result.st_size
+                        except OSError:
+                            mtime = 0.0
+                            size = 0
+                        files.append((entry, mtime, size))
         except OSError:
             return ([], [])
 
-        dirs.sort(key=self._extract_entry_sort_key)
-        files.sort(key=self._extract_entry_sort_key)
+        # Python の Timsort は安定ソートのため、先に名前小文字昇順で並べてから
+        # 対象列で再ソートすることで降順時でも同値のタイブレークを名前昇順に維持する
+        dirs.sort(key=self._extract_entry_name_key)
+        files.sort(key=self._extract_entry_name_key)
+        if self._sort_column == FwsDirectorySortColumnEnum.NAME:
+            if self._sort_descending:
+                dirs.reverse()
+                files.reverse()
+        elif self._sort_column == FwsDirectorySortColumnEnum.MTIME:
+            dirs.sort(
+                key=self._extract_entry_mtime_key,
+                reverse=self._sort_descending,
+            )
+            files.sort(
+                key=self._extract_entry_mtime_key,
+                reverse=self._sort_descending,
+            )
+        elif self._sort_column == FwsDirectorySortColumnEnum.SIZE:
+            # フォルダにサイズ値は無いため名前昇順を維持し、ファイルのみサイズで並べ替える
+            files.sort(
+                key=self._extract_entry_size_key,
+                reverse=self._sort_descending,
+            )
         return (dirs, files)
 
     def _has_visible_child(self, dir_path: Path) -> bool:
@@ -1343,7 +1704,9 @@ class FwsDirectoryViewer(ttk.Frame):
     def _populate_dir_node(self, parent_iid: str, dir_path: Path) -> None:
         """
         Summary:
-            指定ディレクトリノード配下を実エントリで置き換え、子持ちフォルダへダミーを挿入します。
+            指定ディレクトリノード直下を実エントリで置き換え、子持ちフォルダへダミーを挿入します。
+        Description:
+            検索フィルタ適用中に未展開フォルダを開いた場合も、直下1階層へ同一フィルタ条件を適用します。
         Args:
             parent_iid: str - 展開対象の親ノード iid。
             dir_path: Path - 対応する実ディレクトリパス。
@@ -1355,7 +1718,17 @@ class FwsDirectoryViewer(ttk.Frame):
             self.trv_directory.delete(*existing_children)
 
         dirs, files = self._list_visible_entries(dir_path)
-        for dir_entry in dirs:
+        branches: tuple[tuple[str, ...], ...] = self._active_search_branches
+        target: FwsDirectorySearchTargetEnum = self._active_search_target
+        dir_filter_active: bool = bool(branches) and target != FwsDirectorySearchTargetEnum.FILE
+        file_filter_active: bool = bool(branches) and target != FwsDirectorySearchTargetEnum.FOLDER
+
+        for dir_entry, mtime, _size in dirs:
+            if dir_filter_active and not self._matches_search_branches(
+                dir_entry.name.lower(),
+                branches,
+            ):
+                continue
             child_path: Path = Path(dir_entry.path)
             child_iid: str = str(child_path)
             self.trv_directory.insert(
@@ -1363,6 +1736,7 @@ class FwsDirectoryViewer(ttk.Frame):
                 tk.END,
                 iid=child_iid,
                 text=dir_entry.name,
+                values=(self._format_mtime(mtime), ""),
                 open=False,
             )
             # 全階層を先行走査せず、可視子が1件でもあればダミー子ノードのみ挿入して開閉マークを出す
@@ -1374,13 +1748,19 @@ class FwsDirectoryViewer(ttk.Frame):
                     text="",
                 )
 
-        for file_entry in files:
+        for file_entry, mtime, size in files:
+            if file_filter_active and not self._matches_search_branches(
+                file_entry.name.lower(),
+                branches,
+            ):
+                continue
             child_iid = str(Path(file_entry.path))
             self.trv_directory.insert(
                 parent_iid,
                 tk.END,
                 iid=child_iid,
                 text=file_entry.name,
+                values=(self._format_mtime(mtime), self._format_size(size)),
                 open=False,
             )
 
@@ -1505,6 +1885,7 @@ class FwsDirectoryViewer(ttk.Frame):
         if len(children) == 1 and children[0].startswith(_DUMMY_NODE_PREFIX):
             self._populate_dir_node(parent_dir, Path(parent_dir))
         self.trv_directory.item(parent_dir, open=True)
+        self._open_dir_paths.add(parent_dir)
         # プログラム展開では <<TreeviewOpen>> が発火しないため、展開直後の可視行へストライプタグを付与する
         if self._enable_row_stripe:
             self._apply_row_stripes()
@@ -1528,7 +1909,7 @@ class FwsDirectoryViewer(ttk.Frame):
     def _start_inline_rename(self) -> None:
         """
         Summary:
-            選択中ノードの名前変更（F2）用インライン入力を開始します。
+            単一選択中ノードの名前変更（F2）用インライン入力を開始します。
         Args:
             なし
         Returns:
@@ -1537,8 +1918,11 @@ class FwsDirectoryViewer(ttk.Frame):
         if not self._enable_file_operations:
             return
         self._cancel_inline_edit()
-        target_str: str = self.get_selected_path()
-        if not target_str or target_str == self._root_dir:
+        selected_paths: list[str] = self.get_selected_paths()
+        if len(selected_paths) != 1:
+            return
+        target_str: str = selected_paths[0]
+        if target_str == self._root_dir:
             return
         target_path: Path = Path(target_str)
         if not target_path.exists():
@@ -1688,10 +2072,13 @@ class FwsDirectoryViewer(ttk.Frame):
         finally:
             self._is_committing_edit = False
 
-    def _delete_selected_item(self) -> None:
+    def _delete_selected_items(self) -> None:
         """
         Summary:
-            選択中のファイルまたはフォルダを確認ダイアログ後に削除します。
+            選択中のファイルまたはフォルダ（複数可）を確認ダイアログ後に一括削除します。
+        Description:
+            ルートノードおよび存在しないパスを除外し、親子重複を浅い階層から排除した上で
+            1回の確認ダイアログ後に削除を実行します。途中の OSError は集約して最後に通知します。
         Args:
             なし
         Returns:
@@ -1700,51 +2087,98 @@ class FwsDirectoryViewer(ttk.Frame):
         if not self._enable_file_operations:
             return
         self._cancel_inline_edit()
-        target_str: str = self.get_selected_path()
-        if not target_str or target_str == self._root_dir:
-            return
-        target_path: Path = Path(target_str)
-        if not target_path.exists():
+
+        unique_map: dict[Path, Path] = {}
+        for path_str in self.get_selected_paths():
+            if path_str == self._root_dir:
+                continue
+            raw_path: Path = Path(path_str)
+            if not raw_path.exists() and not raw_path.is_symlink():
+                continue
+            resolved_path: Path = raw_path.resolve()
+            if resolved_path not in unique_map:
+                unique_map[resolved_path] = raw_path
+
+        # 浅い階層から順に採用し、既に削除対象となった親フォルダ配下の子ノード重複を排除する
+        sorted_pairs: list[tuple[Path, Path]] = sorted(
+            unique_map.items(),
+            key=self._extract_resolved_depth_key,
+        )
+        targets: list[Path] = []
+        kept_dirs: list[Path] = []
+        for resolved_path, raw_path in sorted_pairs:
+            if any(resolved_path.is_relative_to(parent_dir) for parent_dir in kept_dirs):
+                continue
+            targets.append(raw_path)
+            if resolved_path.is_dir() and not resolved_path.is_symlink():
+                kept_dirs.append(resolved_path)
+
+        if not targets:
             return
 
-        is_real_dir: bool = target_path.is_dir() and not target_path.is_symlink()
-        if is_real_dir:
-            message: str = (
-                f"次のフォルダ（配下の全内容を含む）を削除しますか？\n\n{target_path.name}"
-            )
+        if len(targets) == 1:
+            single_target: Path = targets[0]
+            if single_target.is_dir() and not single_target.is_symlink():
+                message: str = (
+                    f"次のフォルダ（配下の全内容を含む）を削除しますか？\n\n{single_target.name}"
+                )
+            else:
+                message = f"次のファイルを削除しますか？\n\n{single_target.name}"
         else:
-            message = f"次のファイルを削除しますか？\n\n{target_path.name}"
+            preview_targets: list[Path] = targets[: self._confirm_preview_limit]
+            preview_lines: list[str] = [path.name for path in preview_targets]
+            remaining: int = len(targets) - len(preview_targets)
+            if remaining > 0:
+                preview_lines.append(f"...ほか {remaining} 件")
+            message = (
+                f"選択した {len(targets)} 件を削除しますか？（フォルダは配下の全内容を含む）\n\n"
+                + "\n".join(preview_lines)
+            )
 
         if not fws_gui_util_dialog.ask_yes_no("削除の確認", message, parent=self):
             return
 
-        parent_str: str = str(target_path.parent)
-        try:
-            if is_real_dir:
-                shutil.rmtree(target_path)
-            else:
-                target_path.unlink()
-        except OSError as exc:
+        deleted_paths: list[str] = []
+        errors: list[str] = []
+        for target_path in targets:
+            try:
+                if target_path.is_dir() and not target_path.is_symlink():
+                    shutil.rmtree(target_path)
+                else:
+                    target_path.unlink()
+                deleted_paths.append(str(target_path))
+            except OSError as exc:
+                errors.append(f"{target_path.name}: {exc}")
+
+        if errors:
             fws_gui_util_dialog.show_error(
                 "削除エラー",
-                f"削除に失敗しました。\n{exc}",
+                "一部の項目の削除に失敗しました。\n\n" + "\n".join(errors),
                 parent=self,
             )
+        if not deleted_paths:
             return
 
+        first_parent_str: str = str(targets[0].parent)
         self.refresh(preserve_state=True)
-        if self.trv_directory.exists(parent_str):
-            self.trv_directory.selection_set(parent_str)
-            self.trv_directory.focus(parent_str)
-            self.trv_directory.see(parent_str)
+        fallback_iid: str = (
+            first_parent_str
+            if self.trv_directory.exists(first_parent_str)
+            else self._root_dir
+        )
+        if fallback_iid and self.trv_directory.exists(fallback_iid):
+            self.trv_directory.selection_set(fallback_iid)
+            self.trv_directory.focus(fallback_iid)
+            self.trv_directory.see(fallback_iid)
         self.trv_directory.focus_set()
 
-        fws_gui_wgt_window.emit_event(
-            self,
-            self.EVENT_TRV_DIRECTORY_VIEWER_DELETE,
-            target_str,
-            scope=self._event_scope,
-        )
+        for deleted_str in deleted_paths:
+            fws_gui_wgt_window.emit_event(
+                self,
+                self.EVENT_TRV_DIRECTORY_VIEWER_DELETE,
+                deleted_str,
+                scope=self._event_scope,
+            )
 
     def _on_search_query_change(self, _name: str, _index: str, _mode: str) -> None:
         """
@@ -1798,6 +2232,78 @@ class FwsDirectoryViewer(ttk.Frame):
         """
         self.clear_search()
 
+    def _update_sort_headings(self) -> None:
+        """
+        Summary:
+            現在のソート対象列および昇降順に合わせて各列ヘッダ文字列を更新します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        arrow: str = " ▼" if self._sort_descending else " ▲"
+        column_ids: tuple[tuple[str, FwsDirectorySortColumnEnum], ...] = (
+            ("#0", FwsDirectorySortColumnEnum.NAME),
+            ("mtime", FwsDirectorySortColumnEnum.MTIME),
+            ("size", FwsDirectorySortColumnEnum.SIZE),
+        )
+        for col_id, col_enum in column_ids:
+            label: str = _SORT_COLUMN_LABELS[col_enum]
+            if col_enum == self._sort_column:
+                label = f"{label}{arrow}"
+            self.trv_directory.heading(col_id, text=label)
+
+    def _toggle_sort(self, column: FwsDirectorySortColumnEnum) -> None:
+        """
+        Summary:
+            列ヘッダクリック時にソート列および昇降順を切り替えて再表示します。
+        Args:
+            column: FwsDirectorySortColumnEnum - クリックされたソート対象列。
+        Returns:
+            None - 戻り値なし。
+        """
+        if column == self._sort_column:
+            self._sort_descending = not self._sort_descending
+        else:
+            self._sort_column = column
+            self._sort_descending = False
+        self._update_sort_headings()
+        if self._root_dir:
+            self.refresh(preserve_state=True)
+
+    def _on_sort_name_click(self) -> None:
+        """
+        Summary:
+            名前列ヘッダクリック時にソートを切り替えます。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._toggle_sort(FwsDirectorySortColumnEnum.NAME)
+
+    def _on_sort_mtime_click(self) -> None:
+        """
+        Summary:
+            更新日時列ヘッダクリック時にソートを切り替えます。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._toggle_sort(FwsDirectorySortColumnEnum.MTIME)
+
+    def _on_sort_size_click(self) -> None:
+        """
+        Summary:
+            サイズ列ヘッダクリック時にソートを切り替えます。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        self._toggle_sort(FwsDirectorySortColumnEnum.SIZE)
+
     def _on_search_target_select(self, _event: Any = None) -> None:
         """
         Summary:
@@ -1809,7 +2315,7 @@ class FwsDirectoryViewer(ttk.Frame):
         """
         self.cmb_search_target.selection_clear()
         self._fws_debouncer_search_obj.cancel()
-        if self._active_search_tokens or self._var_search_query.get():
+        if self._active_search_branches or self._var_search_query.get():
             self._apply_search()
 
     def _on_new_file_click(self) -> None:
@@ -1848,7 +2354,7 @@ class FwsDirectoryViewer(ttk.Frame):
     def _on_tree_open(self, _event: Any = None) -> None:
         """
         Summary:
-            ディレクトリノード展開時にダミー子ノードを実エントリへ置換します。
+            ディレクトリノード展開時に展開状態を記録し、ダミー子ノードを実エントリへ置換します。
         Args:
             _event: Any - Tkinter イベントオブジェクト（未使用）。
         Returns:
@@ -1859,6 +2365,7 @@ class FwsDirectoryViewer(ttk.Frame):
         iid: str = self.trv_directory.focus()
         if not iid or self._is_special_iid(iid):
             return
+        self._open_dir_paths.add(iid)
         children: tuple[str, ...] = self.trv_directory.get_children(iid)
         if len(children) == 1 and children[0].startswith(_DUMMY_NODE_PREFIX):
             dir_path: Path = Path(iid)
@@ -1870,18 +2377,20 @@ class FwsDirectoryViewer(ttk.Frame):
     def _on_tree_close(self, _event: Any = None) -> None:
         """
         Summary:
-            ディレクトリノード折りたたみ時に可視行の交互背景色を再計算します。
+            ディレクトリノード折りたたみ時に展開状態を更新し、必要時は交互背景色を再計算します。
         Args:
             _event: Any - Tkinter イベントオブジェクト（未使用）。
         Returns:
             None - 戻り値なし。
         """
-        if self._is_rebuilding or not self._enable_row_stripe:
+        if self._is_rebuilding:
             return
         iid: str = self.trv_directory.focus()
         if not iid or self._is_special_iid(iid):
             return
-        self._apply_row_stripes(closing_iid=iid)
+        self._open_dir_paths.discard(iid)
+        if self._enable_row_stripe:
+            self._apply_row_stripes(closing_iid=iid)
 
     def _on_tree_select(self, _event: Any = None) -> None:
         """
@@ -1909,13 +2418,15 @@ class FwsDirectoryViewer(ttk.Frame):
         Summary:
             ファイル行ダブルクリック時にハンドラ通知または OS 関連付け起動を行います。
         Description:
-            空行および特殊ノードは無視し、ディレクトリ行は Treeview 標準の開閉動作を通すため
+            列ヘッダ、空行、および特殊ノードは無視し、ディレクトリ行は Treeview 標準の開閉動作を通すため
             "break" を返さずに終了します。
         Args:
             event: tk.Event - Tkinter ダブルクリックイベントオブジェクト。
         Returns:
             None - 戻り値なし。
         """
+        if self.trv_directory.identify_region(event.x, event.y) == "heading":
+            return
         iid: str = self.trv_directory.identify_row(event.y)
         if not iid or self._is_special_iid(iid):
             return
@@ -1928,24 +2439,39 @@ class FwsDirectoryViewer(ttk.Frame):
     def _on_right_click(self, event: tk.Event) -> None:
         """
         Summary:
-            右クリック位置のノードを選択してコンテキストメニューを表示します。
+            右クリック位置のノードを対象に複数選択を維持または切り替え、コンテキストメニューを表示します。
         Args:
             event: tk.Event - Tkinter 右クリックイベントオブジェクト。
         Returns:
             None - 戻り値なし。
         """
+        if self.trv_directory.identify_region(event.x, event.y) == "heading":
+            return
         self._cancel_inline_edit()
         iid: str = self.trv_directory.identify_row(event.y)
         if not iid or self._is_special_iid(iid):
             return
-        self.trv_directory.selection_set(iid)
-        self.trv_directory.focus(iid)
+        if iid in self.trv_directory.selection():
+            # 既に選択中の行を右クリックしたときは複数選択を維持しフォーカスのみ移動する
+            self.trv_directory.focus(iid)
+        else:
+            self.trv_directory.selection_set(iid)
+            self.trv_directory.focus(iid)
         self._context_target_path = iid
         if self._enable_file_operations:
-            is_root: bool = iid == self._root_dir
-            item_state: str = "disabled" if is_root else "normal"
-            self.mnu_context.entryconfigure(_MENU_RENAME, state=item_state)
-            self.mnu_context.entryconfigure(_MENU_DELETE, state=item_state)
+            selected_paths: list[str] = self.get_selected_paths()
+            rename_state: str = (
+                "normal"
+                if len(selected_paths) == 1 and selected_paths[0] != self._root_dir
+                else "disabled"
+            )
+            delete_state: str = (
+                "normal"
+                if any(path != self._root_dir for path in selected_paths)
+                else "disabled"
+            )
+            self.mnu_context.entryconfigure(_MENU_RENAME, state=rename_state)
+            self.mnu_context.entryconfigure(_MENU_DELETE, state=delete_state)
         try:
             self.mnu_context.tk_popup(event.x_root, event.y_root)
         finally:
@@ -1971,7 +2497,9 @@ class FwsDirectoryViewer(ttk.Frame):
             is_open: bool = bool(self.trv_directory.item(selected_path, "open"))
             if is_open:
                 self.trv_directory.item(selected_path, open=False)
+                self._open_dir_paths.discard(selected_path)
             else:
+                self._open_dir_paths.add(selected_path)
                 children: tuple[str, ...] = self.trv_directory.get_children(selected_path)
                 if len(children) == 1 and children[0].startswith(_DUMMY_NODE_PREFIX):
                     self._populate_dir_node(selected_path, target_path)
@@ -2025,7 +2553,7 @@ class FwsDirectoryViewer(ttk.Frame):
         """
         if not self._enable_file_operations:
             return None
-        self._delete_selected_item()
+        self._delete_selected_items()
         return "break"
 
     def _on_mouse_wheel(self, _event: Any = None) -> None:

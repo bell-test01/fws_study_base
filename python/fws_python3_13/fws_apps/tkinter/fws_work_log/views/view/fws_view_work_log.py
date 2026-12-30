@@ -4,13 +4,13 @@ Summary:
 Description:
     fws_gui_wgt_window.FwsTk を継承したメインウィンドウクラスを定義し、
     ウィンドウタイトル、サイズ、最小サイズ、共通フォント・初期テーマの設定、
-    最上部のウィンドウ制御バー、中央横3ペイン構成（左: 行動記録フォーム / 中央: 行動記録検索・一覧 /
-    右: 用語集検索・一覧＋用語集登録フォームの上下分割）、最下部のステータスバーの骨格配置、
+    最上部のウィンドウ制御バー、中央横2ペイン構成（左: 行動記録［上: 検索・一覧 / 下: 登録・編集フォーム］、
+    右: 用語集［上: 検索・一覧 / 下: 登録・編集フォーム］）、最下部のステータスバーの骨格配置、
     および閉じる・ショートカットキー操作のイベント通知を行います。
 Attachment:
     なし
 Version:
-    1.1.0.0
+    1.2.0.0
 """
 #region imports
 import tkinter as tk
@@ -47,7 +47,7 @@ class FwsViewWorkLog(fws_gui_wgt_window.FwsTk):
     Summary:
         行動記録ツールのメインウィンドウビュークラス。
     Description:
-        上部ウィンドウ制御バー、中央横3分割（左: 行動記録フォーム / 中央: 行動記録検索・一覧 /
+        上部ウィンドウ制御バー、中央横2分割（左: 行動記録の上下分割［上: 検索・一覧 / 下: 登録・編集フォーム］、
         右: 用語集の上下分割［上: 検索・一覧 / 下: 登録・編集フォーム］）、下部ステータスバーの
         骨格配置と共通フォント・テーマ適用、および各種ショートカットの中継を担います。
         インスタンス化時点で画面基本設定・初期ウィジェット配置・イベントバインドが完了します。
@@ -90,15 +90,17 @@ class FwsViewWorkLog(fws_gui_wgt_window.FwsTk):
         self.fws_window_control_bar_obj: fws_gui_wgt_window_control_bar.FwsWindowControlBar
         """fws_gui_wgt_window_control_bar.FwsWindowControlBar - ウィンドウ制御バー"""
         self.fws_paned_window_obj: fws_gui_wgt_paned_window.FwsPanedWindow
-        """fws_gui_wgt_paned_window.FwsPanedWindow - メイン横3分割ペイン"""
-        self.fws_view_component_work_log_form_pane_obj: (
-            fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane
-        )
-        """fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane - 左ペイン行動記録登録・編集フォーム"""
+        """fws_gui_wgt_paned_window.FwsPanedWindow - メイン横2分割ペイン"""
+        self.fws_paned_window_work_log_obj: fws_gui_wgt_paned_window.FwsPanedWindow
+        """fws_gui_wgt_paned_window.FwsPanedWindow - 左ペイン行動記録上下分割ペイン"""
         self.fws_view_component_work_log_list_pane_obj: (
             fws_view_component_work_log_list_pane.FwsViewComponentWorkLogListPane
         )
-        """fws_view_component_work_log_list_pane.FwsViewComponentWorkLogListPane - 中央ペイン行動記録検索・一覧"""
+        """fws_view_component_work_log_list_pane.FwsViewComponentWorkLogListPane - 左上ペイン行動記録検索・一覧"""
+        self.fws_view_component_work_log_form_pane_obj: (
+            fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane
+        )
+        """fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane - 左下ペイン行動記録登録・編集フォーム"""
         self.fws_paned_window_glossary_obj: fws_gui_wgt_paned_window.FwsPanedWindow
         """fws_gui_wgt_paned_window.FwsPanedWindow - 右ペイン用語集上下分割ペイン"""
         self.fws_view_component_work_log_glossary_list_pane_obj: (
@@ -150,9 +152,9 @@ class FwsViewWorkLog(fws_gui_wgt_window.FwsTk):
     def _create_widgets(self) -> None:
         """
         Summary:
-            制御バー・横3分割メインペイン（行動記録フォーム／行動記録一覧／用語集上下分割）・ステータスバーを配置します。
+            制御バー・横2分割メインペイン（行動記録上下分割／用語集上下分割）・ステータスバーを配置します。
         Description:
-            row=0 にウィンドウ制御バー、row=1 に伸縮する横3分割メインペイン、
+            row=0 にウィンドウ制御バー、row=1 に伸縮する横2分割メインペイン、
             row=2 にステータスバーを配置し、タブ切替なしで全機能を1画面完結させます。
         Args:
             なし
@@ -189,18 +191,33 @@ class FwsViewWorkLog(fws_gui_wgt_window.FwsTk):
             pady=(4, 4),
         )
 
-        # 左ペイン: 行動記録フォーム
-        self.fws_view_component_work_log_form_pane_obj = (
-            fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane(
-                self.fws_paned_window_obj
-            )
+        # 左ペイン: 行動記録（上: 検索・一覧 / 下: 登録・編集フォーム）
+        self.fws_paned_window_work_log_obj = fws_gui_wgt_paned_window.FwsPanedWindow(
+            self.fws_paned_window_obj,
+            orient=tk.VERTICAL,
         )
-        # 中央ペイン: 行動記録検索・一覧
         self.fws_view_component_work_log_list_pane_obj = (
             fws_view_component_work_log_list_pane.FwsViewComponentWorkLogListPane(
-                self.fws_paned_window_obj
+                self.fws_paned_window_work_log_obj
             )
         )
+        self.fws_view_component_work_log_form_pane_obj = (
+            fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane(
+                self.fws_paned_window_work_log_obj
+            )
+        )
+        self.fws_paned_window_work_log_obj.add(
+            self.fws_view_component_work_log_list_pane_obj,
+            weight=1,
+        )
+        self.fws_paned_window_work_log_obj.add(
+            self.fws_view_component_work_log_form_pane_obj,
+            weight=0,
+        )
+        self.fws_paned_window_work_log_obj.set_sash_positions(
+            (fws_const_work_log.DEFAULT_WORK_LOG_SASH_RATIO,)
+        )
+
         # 右ペイン: 用語集（上: 検索・一覧 / 下: 登録・編集フォーム）
         self.fws_paned_window_glossary_obj = fws_gui_wgt_paned_window.FwsPanedWindow(
             self.fws_paned_window_obj,
@@ -228,15 +245,11 @@ class FwsViewWorkLog(fws_gui_wgt_window.FwsTk):
             (fws_const_work_log.DEFAULT_GLOSSARY_SASH_RATIO,)
         )
 
-        # 左ペインはフォーム幅基準とし、中央（行動記録一覧）と右（用語集）をウィンドウ伸縮主体にする
-        self.fws_paned_window_obj.add(self.fws_view_component_work_log_form_pane_obj, weight=0)
-        self.fws_paned_window_obj.add(self.fws_view_component_work_log_list_pane_obj, weight=1)
+        # 左（行動記録）と右（用語集）の2ペインを均等に伸縮させる
+        self.fws_paned_window_obj.add(self.fws_paned_window_work_log_obj, weight=1)
         self.fws_paned_window_obj.add(self.fws_paned_window_glossary_obj, weight=1)
         self.fws_paned_window_obj.set_sash_positions(
-            (
-                fws_const_work_log.DEFAULT_MAIN_SASH_RATIO_1,
-                fws_const_work_log.DEFAULT_MAIN_SASH_RATIO_2,
-            )
+            (fws_const_work_log.DEFAULT_MAIN_SASH_RATIO,)
         )
 
         self.fws_status_bar_obj = fws_gui_wgt_status_bar.FwsStatusBar(

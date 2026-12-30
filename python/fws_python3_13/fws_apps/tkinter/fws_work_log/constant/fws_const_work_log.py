@@ -8,7 +8,7 @@ Description:
 Attachment:
     なし
 Version:
-    1.1.0.0
+    1.2.0.0
 """
 #region imports
 from pathlib import Path
@@ -23,7 +23,7 @@ from fws_lib.gui.utils import fws_gui_util_exception_handler
 
 
 #region constants
-APP_VERSION: str = "1.1.0.0"
+APP_VERSION: str = "1.2.0.0"
 """str - アプリケーションバージョン"""
 
 APP_TOOL_ID: str = "T0009"
@@ -63,7 +63,10 @@ SESSION_KEY_FONT_SIZE: str = "font_size"
 """str - セッションJSON上のフォントサイズキー"""
 
 SESSION_KEY_MAIN_SASH_POSITIONS: str = "main_sash_positions"
-"""str - セッションJSON上のメイン横3分割サッシュ位置キー"""
+"""str - セッションJSON上のメイン横2分割サッシュ位置キー"""
+
+SESSION_KEY_WORK_LOG_SASH_POSITIONS: str = "work_log_vertical_sash_positions"
+"""str - セッションJSON上の左ペイン行動記録上下分割サッシュ位置キー"""
 
 SESSION_KEY_GLOSSARY_SASH_POSITIONS: str = "glossary_vertical_sash_positions"
 """str - セッションJSON上の右ペイン用語集上下分割サッシュ位置キー"""
@@ -92,11 +95,11 @@ CODE_ID_MIN_WINDOW_WIDTH: str = "C0003"
 CODE_ID_MIN_WINDOW_HEIGHT: str = "C0004"
 """str - メインウィンドウ最小高さの固定値ID"""
 
-CODE_ID_DEFAULT_MAIN_SASH_RATIO_1: str = "C0005"
-"""str - 横3分割メインペイン第1サッシュ初期比率の固定値ID"""
+CODE_ID_DEFAULT_MAIN_SASH_RATIO: str = "C0008"
+"""str - 横2分割メインペインサッシュ初期比率の固定値ID"""
 
-CODE_ID_DEFAULT_MAIN_SASH_RATIO_2: str = "C0006"
-"""str - 横3分割メインペイン第2サッシュ初期比率の固定値ID"""
+CODE_ID_DEFAULT_WORK_LOG_SASH_RATIO: str = "C0009"
+"""str - 左ペイン行動記録上下分割初期比率の固定値ID"""
 
 CODE_ID_DEFAULT_GLOSSARY_SASH_RATIO: str = "C0007"
 """str - 右ペイン用語集上下分割初期比率の固定値ID"""
@@ -191,11 +194,11 @@ MIN_WINDOW_WIDTH: int
 MIN_WINDOW_HEIGHT: int
 """int - メインウィンドウの最小高さ（px）（共通マスタから読込）"""
 
-DEFAULT_MAIN_SASH_RATIO_1: float
-"""float - 横3分割メインペイン第1サッシュ初期比率（共通マスタから読込）"""
+DEFAULT_MAIN_SASH_RATIO: float
+"""float - 横2分割メインペインサッシュ初期比率（共通マスタから読込）"""
 
-DEFAULT_MAIN_SASH_RATIO_2: float
-"""float - 横3分割メインペイン第2サッシュ初期比率（共通マスタから読込）"""
+DEFAULT_WORK_LOG_SASH_RATIO: float
+"""float - 左ペイン行動記録上下分割初期比率（共通マスタから読込）"""
 
 DEFAULT_GLOSSARY_SASH_RATIO: float
 """float - 右ペイン用語集上下分割初期比率（共通マスタから読込）"""
@@ -265,7 +268,7 @@ def reload_master_values() -> None:
     global APP_FONT_NAME, APP_FONT_SIZE
     global DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT
     global MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT
-    global DEFAULT_MAIN_SASH_RATIO_1, DEFAULT_MAIN_SASH_RATIO_2
+    global DEFAULT_MAIN_SASH_RATIO, DEFAULT_WORK_LOG_SASH_RATIO
     global DEFAULT_GLOSSARY_SASH_RATIO, DEFAULT_ACTION_TAGS
 
     APP_FONT_NAME = fws_common_master.get_code_value(
@@ -292,13 +295,13 @@ def reload_master_values() -> None:
         CODE_GROUP_WINDOW_SETTINGS,
         CODE_ID_MIN_WINDOW_HEIGHT,
     )
-    DEFAULT_MAIN_SASH_RATIO_1 = fws_common_master.get_code_value(
+    DEFAULT_MAIN_SASH_RATIO = fws_common_master.get_code_value(
         CODE_GROUP_WINDOW_SETTINGS,
-        CODE_ID_DEFAULT_MAIN_SASH_RATIO_1,
+        CODE_ID_DEFAULT_MAIN_SASH_RATIO,
     )
-    DEFAULT_MAIN_SASH_RATIO_2 = fws_common_master.get_code_value(
+    DEFAULT_WORK_LOG_SASH_RATIO = fws_common_master.get_code_value(
         CODE_GROUP_WINDOW_SETTINGS,
-        CODE_ID_DEFAULT_MAIN_SASH_RATIO_2,
+        CODE_ID_DEFAULT_WORK_LOG_SASH_RATIO,
     )
     DEFAULT_GLOSSARY_SASH_RATIO = fws_common_master.get_code_value(
         CODE_GROUP_WINDOW_SETTINGS,

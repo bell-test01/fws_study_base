@@ -8,7 +8,7 @@ Description:
 Attachment:
     なし
 Version:
-    1.5.0.0
+    1.6.0.0
 """
 
 #region imports
@@ -95,13 +95,16 @@ class FwsDatabaseAccessFileWorkflowFilerPreset:
             # -> {'preset_name': '日次集計', 'source_blocks': [...], ...}
         """
         parent_sql: str = (
-            "SELECT preset_name, work_root_dir, dest_root_dir, "
-            "batch_file_path, created_at, updated_at "
+            "SELECT preset_name, work_root_dir, dest_root_dir, batch_file_path, "
+            "work_sort_column, work_sort_descending, work_search_query, work_search_target, "
+            "dest_sort_column, dest_sort_descending, dest_search_query, dest_search_target, "
+            "created_at, updated_at "
             "FROM workflow_presets "
             "WHERE preset_name = ?;"
         )
         blocks_sql: str = (
-            "SELECT block_type, title, target_value, height_lines, is_collapsed "
+            "SELECT block_type, title, target_value, height_lines, is_collapsed, "
+            "sort_column, sort_descending, search_query, search_target "
             "FROM workflow_preset_source_blocks "
             "WHERE preset_name = ? "
             "ORDER BY block_order ASC;"
@@ -124,6 +127,14 @@ class FwsDatabaseAccessFileWorkflowFilerPreset:
             "work_root_dir": parent_row["work_root_dir"],
             "dest_root_dir": parent_row["dest_root_dir"],
             "batch_file_path": parent_row["batch_file_path"],
+            "work_sort_column": parent_row["work_sort_column"],
+            "work_sort_descending": bool(parent_row["work_sort_descending"]),
+            "work_search_query": parent_row["work_search_query"],
+            "work_search_target": parent_row["work_search_target"],
+            "dest_sort_column": parent_row["dest_sort_column"],
+            "dest_sort_descending": bool(parent_row["dest_sort_descending"]),
+            "dest_search_query": parent_row["dest_search_query"],
+            "dest_search_target": parent_row["dest_search_target"],
             "created_at": parent_row["created_at"],
             "updated_at": parent_row["updated_at"],
         }
@@ -135,6 +146,14 @@ class FwsDatabaseAccessFileWorkflowFilerPreset:
         work_root_dir: str,
         dest_root_dir: str,
         batch_file_path: str,
+        work_sort_column: str,
+        work_sort_descending: bool,
+        work_search_query: str,
+        work_search_target: str,
+        dest_sort_column: str,
+        dest_sort_descending: bool,
+        dest_search_query: str,
+        dest_search_target: str,
     ) -> None:
         """
         Summary:
@@ -148,26 +167,64 @@ class FwsDatabaseAccessFileWorkflowFilerPreset:
             work_root_dir: str - 作業領域（中央ペイン）ルートディレクトリパス。
             dest_root_dir: str - 出力先（右ペイン）ルートディレクトリパス。
             batch_file_path: str - 実行バッチ／VBSファイルパス。
+            work_sort_column: str - 作業領域のソート列（NAME / MTIME / SIZE）。
+            work_sort_descending: bool - 作業領域の降順ソートフラグ。
+            work_search_query: str - 作業領域の検索クエリ。
+            work_search_target: str - 作業領域の検索対象区分（BOTH / FOLDER / FILE）。
+            dest_sort_column: str - 出力先のソート列（NAME / MTIME / SIZE）。
+            dest_sort_descending: bool - 出力先の降順ソートフラグ。
+            dest_search_query: str - 出力先の検索クエリ。
+            dest_search_target: str - 出力先の検索対象区分（BOTH / FOLDER / FILE）。
         Returns:
             None - 戻り値なし。
         Example:
             fws_database_access_file_workflow_filer_preset_obj.upsert_preset(
                 "日次集計",
-                [{"block_type": "DIRTREE", "title": "", "target_value": "C:/src", "height_lines": 8, "is_collapsed": False}],
+                [
+                    {
+                        "block_type": "DIRTREE",
+                        "title": "",
+                        "target_value": "C:/src",
+                        "height_lines": 8,
+                        "is_collapsed": False,
+                        "sort_column": "NAME",
+                        "sort_descending": False,
+                        "search_query": "",
+                        "search_target": "BOTH",
+                    }
+                ],
                 "C:/work",
                 "C:/dest",
                 "C:/tools/run.bat",
+                "NAME",
+                False,
+                "",
+                "BOTH",
+                "NAME",
+                False,
+                "",
+                "BOTH",
             )
             # -> None
         """
         upsert_parent_sql: str = (
             "INSERT INTO workflow_presets ("
-            "preset_name, work_root_dir, dest_root_dir, batch_file_path"
-            ") VALUES (?, ?, ?, ?) "
+            "preset_name, work_root_dir, dest_root_dir, batch_file_path, "
+            "work_sort_column, work_sort_descending, work_search_query, work_search_target, "
+            "dest_sort_column, dest_sort_descending, dest_search_query, dest_search_target"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(preset_name) DO UPDATE SET "
             "work_root_dir = excluded.work_root_dir, "
             "dest_root_dir = excluded.dest_root_dir, "
             "batch_file_path = excluded.batch_file_path, "
+            "work_sort_column = excluded.work_sort_column, "
+            "work_sort_descending = excluded.work_sort_descending, "
+            "work_search_query = excluded.work_search_query, "
+            "work_search_target = excluded.work_search_target, "
+            "dest_sort_column = excluded.dest_sort_column, "
+            "dest_sort_descending = excluded.dest_sort_descending, "
+            "dest_search_query = excluded.dest_search_query, "
+            "dest_search_target = excluded.dest_search_target, "
             "updated_at = datetime('now', 'localtime');"
         )
         delete_blocks_sql: str = (
@@ -176,13 +233,27 @@ class FwsDatabaseAccessFileWorkflowFilerPreset:
         insert_block_sql: str = (
             "INSERT INTO workflow_preset_source_blocks ("
             "preset_name, block_order, block_type, title, "
-            "target_value, height_lines, is_collapsed"
-            ") VALUES (?, ?, ?, ?, ?, ?, ?);"
+            "target_value, height_lines, is_collapsed, "
+            "sort_column, sort_descending, search_query, search_target"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"
         )
         with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
             fws_sqlite_obj.execute_non_query(
                 upsert_parent_sql,
-                (preset_name, work_root_dir, dest_root_dir, batch_file_path),
+                (
+                    preset_name,
+                    work_root_dir,
+                    dest_root_dir,
+                    batch_file_path,
+                    work_sort_column,
+                    1 if work_sort_descending else 0,
+                    work_search_query,
+                    work_search_target,
+                    dest_sort_column,
+                    1 if dest_sort_descending else 0,
+                    dest_search_query,
+                    dest_search_target,
+                ),
             )
             fws_sqlite_obj.execute_non_query(delete_blocks_sql, (preset_name,))
             for idx, block in enumerate(source_blocks):
@@ -196,6 +267,10 @@ class FwsDatabaseAccessFileWorkflowFilerPreset:
                         block["target_value"],
                         block["height_lines"],
                         1 if block["is_collapsed"] else 0,
+                        block["sort_column"],
+                        1 if block["sort_descending"] else 0,
+                        block["search_query"],
+                        block["search_target"],
                     ),
                 )
 
@@ -241,6 +316,10 @@ class FwsDatabaseAccessFileWorkflowFilerPreset:
             "target_value": row["target_value"],
             "height_lines": int(row["height_lines"]),
             "is_collapsed": bool(row["is_collapsed"]),
+            "sort_column": row["sort_column"],
+            "sort_descending": bool(row["sort_descending"]),
+            "search_query": row["search_query"],
+            "search_target": row["search_target"],
         }
     #endregion
 #endregion

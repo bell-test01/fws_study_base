@@ -10,7 +10,7 @@ Description:
 Attachment:
     なし
 Version:
-    1.0.0.0
+    1.1.0.0
 """
 
 #region imports
@@ -60,6 +60,8 @@ class FwsDirectoryExplorer(ttk.Frame):
         enable_row_stripe: bool = False,
         enable_file_operations: bool = False,
         enable_search: bool = False,
+        enable_sort_header: bool = True,
+        confirm_preview_limit: int = 10,
         event_scope: str = "",
         style: str = "TFrame",
         padding: Any = 0,
@@ -80,6 +82,8 @@ class FwsDirectoryExplorer(ttk.Frame):
             enable_row_stripe: bool - ツリーの交互背景色（ストライプ表示）有効フラグ。既定値は False。
             enable_file_operations: bool - ツリーのファイル操作機能有効フラグ。既定値は False。
             enable_search: bool - ツリーの検索コントロール有効フラグ。既定値は False。
+            enable_sort_header: bool - ツリーの列ヘッダ表示・クリックソート有効フラグ。既定値は True。
+            confirm_preview_limit: int - ツリーの複数件削除確認ダイアログに表示する項目名の最大件数。既定値は 10。
             event_scope: str - イベント送出時に付与するスコープ名。既定値は空文字。
             style: str - フレームスタイル名。既定値は "TFrame"。
             padding: Any - フレーム内側余白。既定値は 0。
@@ -116,6 +120,8 @@ class FwsDirectoryExplorer(ttk.Frame):
             enable_row_stripe=enable_row_stripe,
             enable_file_operations=enable_file_operations,
             enable_search=enable_search,
+            enable_sort_header=enable_sort_header,
+            confirm_preview_limit=confirm_preview_limit,
         )
         self._bind_events()
         if root_dir:
@@ -128,6 +134,8 @@ class FwsDirectoryExplorer(ttk.Frame):
         enable_row_stripe: bool,
         enable_file_operations: bool,
         enable_search: bool,
+        enable_sort_header: bool,
+        confirm_preview_limit: int,
     ) -> None:
         """
         Summary:
@@ -138,6 +146,8 @@ class FwsDirectoryExplorer(ttk.Frame):
             enable_row_stripe: bool - ツリーの交互背景色（ストライプ表示）有効フラグ。
             enable_file_operations: bool - ツリーのファイル操作機能有効フラグ。
             enable_search: bool - ツリーの検索コントロール有効フラグ。
+            enable_sort_header: bool - ツリーの列ヘッダ表示・クリックソート有効フラグ。
+            confirm_preview_limit: int - ツリーの複数件削除確認ダイアログに表示する項目名の最大件数。
         Returns:
             None - 戻り値なし。
         """
@@ -174,6 +184,8 @@ class FwsDirectoryExplorer(ttk.Frame):
                 enable_row_stripe=enable_row_stripe,
                 enable_file_operations=enable_file_operations,
                 enable_search=enable_search,
+                enable_sort_header=enable_sort_header,
+                confirm_preview_limit=confirm_preview_limit,
                 event_scope=self._event_scope,
             )
         )

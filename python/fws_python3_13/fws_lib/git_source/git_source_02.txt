@@ -1,4 +1,158 @@
-<<<FWS_BUNDLE_META app="fws_lib" part="2/4" files="26" >>>
+<<<FWS_BUNDLE_META app="fws_lib" part="2/4" files="27" >>>
+<<<FWS_FILE_BEGIN path="demos/gui/widgets/fws_gui_wgt_status_bar_demo.py" sha256="83b90af36ef37bd8743f2e4b4b0dcd97c13e9d7d4b2474c9a4f72432e222c2f2" eof_nl="1" >>>
+"""
+Summary:
+    fws_gui_wgt_status_bar 単体動作確認デモモジュール。
+Description:
+    通常（INFO）・警告（WARNING）・エラー（ERROR）・クリアの各ボタン操作により、
+    FwsStatusBar の表示文言とレベル別配色切替を確認できるデモUIを構築します。
+Attachment:
+    なし
+Version:
+    1.0.0.0
+"""
+
+#region imports
+from collections.abc import Callable
+from functools import partial
+import tkinter as tk
+from tkinter import ttk
+
+from fws_lib.gui.widgets import fws_gui_wgt_status_bar
+#endregion
+
+#region Public Functions
+def build_demo(
+    parent: ttk.Frame,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        fws_gui_wgt_status_bar の単体動作確認ステージを構築します。
+    Description:
+        グローバルテーマや親ウィンドウを変更せず、ステージ内に配置した
+        FwsStatusBar の各レベル表示・クリア操作を確認できるボタン群を作成します。
+    Args:
+        parent: ttk.Frame - デモウィジェット配置先の親フレーム。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    Example:
+        build_demo(frm_stage, log_callback)
+        # -> None（デモUIを指定フレーム内へ構築）
+    """
+    parent.columnconfigure(0, weight=1)
+    parent.rowconfigure(0, weight=1)
+
+    frm_root: ttk.Frame = ttk.Frame(parent)
+    frm_root.grid(row=0, column=0, sticky=tk.NSEW)
+    frm_root.columnconfigure(0, weight=1)
+
+    fws_status_bar_obj: fws_gui_wgt_status_bar.FwsStatusBar = fws_gui_wgt_status_bar.FwsStatusBar(
+        frm_root,
+        initial_text="待機中",
+    )
+    fws_status_bar_obj.grid(row=0, column=0, pady=(0, 8), sticky=tk.EW)
+
+    frm_buttons: ttk.Frame = ttk.Frame(frm_root)
+    frm_buttons.grid(row=1, column=0, sticky=tk.W)
+
+    btn_info: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="通常 (INFO)",
+        command=partial(
+            _on_set_message_click,
+            fws_status_bar_obj,
+            "通常メッセージ（INFO）の表示テストです。",
+            fws_gui_wgt_status_bar.FwsStatusLevelEnum.INFO,
+            log_callback,
+        ),
+    )
+    btn_info.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_warning: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="警告 (WARNING)",
+        command=partial(
+            _on_set_message_click,
+            fws_status_bar_obj,
+            "警告メッセージ（WARNING）の表示テストです。",
+            fws_gui_wgt_status_bar.FwsStatusLevelEnum.WARNING,
+            log_callback,
+        ),
+    )
+    btn_warning.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_error: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="エラー (ERROR)",
+        command=partial(
+            _on_set_message_click,
+            fws_status_bar_obj,
+            "エラーメッセージ（ERROR）の表示テストです。",
+            fws_gui_wgt_status_bar.FwsStatusLevelEnum.ERROR,
+            log_callback,
+        ),
+    )
+    btn_error.pack(side=tk.LEFT, padx=(0, 6))
+
+    btn_clear: ttk.Button = ttk.Button(
+        frm_buttons,
+        text="クリア",
+        command=partial(_on_clear_click, fws_status_bar_obj, log_callback),
+    )
+    btn_clear.pack(side=tk.LEFT)
+#endregion
+
+#region Private Functions
+def _on_set_message_click(
+    fws_status_bar_obj: fws_gui_wgt_status_bar.FwsStatusBar,
+    text: str,
+    level: fws_gui_wgt_status_bar.FwsStatusLevelEnum,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        指定メッセージおよび重要度レベルをステータスバーへ反映します。
+    Description:
+        FwsStatusBar.set_message を実行し、適用内容をログへ通知します。
+    Args:
+        fws_status_bar_obj: fws_gui_wgt_status_bar.FwsStatusBar - 操作対象のステータスバー。
+        text: str - 表示するメッセージ文字列。
+        level: fws_gui_wgt_status_bar.FwsStatusLevelEnum - 表示重要度レベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    fws_status_bar_obj.set_message(text, level)
+    log_callback(
+        "fws_gui_wgt_status_bar",
+        f"set_message(level={fws_status_bar_obj.get_level()}) 実行: {fws_status_bar_obj.get_message()}",
+    )
+
+
+def _on_clear_click(
+    fws_status_bar_obj: fws_gui_wgt_status_bar.FwsStatusBar,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        ステータスバーの表示内容をクリアします。
+    Description:
+        FwsStatusBar.clear を実行し、クリア後の状態をログへ通知します。
+    Args:
+        fws_status_bar_obj: fws_gui_wgt_status_bar.FwsStatusBar - 操作対象のステータスバー。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    fws_status_bar_obj.clear()
+    log_callback(
+        "fws_gui_wgt_status_bar",
+        f"clear() 実行: level={fws_status_bar_obj.get_level()}, message='{fws_status_bar_obj.get_message()}'",
+    )
+#endregion
+<<<FWS_FILE_END path="demos/gui/widgets/fws_gui_wgt_status_bar_demo.py" >>>
 <<<FWS_FILE_BEGIN path="demos/gui/widgets/fws_gui_wgt_text_diff_demo.py" sha256="b1226729024752f15a3e33c9587548ba672294fbc3c10b67ceae8eaa6a2a7f3e" eof_nl="1" >>>
 """
 Summary:
@@ -8719,7 +8873,7 @@ def _on_escape_close(
 
 
 <<<FWS_FILE_END path="gui/utils/fws_gui_util_window.py" >>>
-<<<FWS_FILE_BEGIN path="gui/widgets/fws_gui_wgt_directory_explorer.py" sha256="db6f7bb5b37a65dcbc0cb85a56c3d07d2f3d82c8fd0b94f0329b2c3c5686c50f" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="gui/widgets/fws_gui_wgt_directory_explorer.py" sha256="e4671d3dba2bc2ea17bcf886e1045bf23c5209c4aeaf5c3346517d72c1424a7c" eof_nl="1" >>>
 """
 Summary:
     ルートディレクトリ入力・参照・ツリー表示を一体化した汎用ディレクトリエクスプローラウィジェットモジュール。
@@ -8732,7 +8886,7 @@ Description:
 Attachment:
     なし
 Version:
-    1.0.0.0
+    1.1.0.0
 """
 
 #region imports
@@ -8782,6 +8936,8 @@ class FwsDirectoryExplorer(ttk.Frame):
         enable_row_stripe: bool = False,
         enable_file_operations: bool = False,
         enable_search: bool = False,
+        enable_sort_header: bool = True,
+        confirm_preview_limit: int = 10,
         event_scope: str = "",
         style: str = "TFrame",
         padding: Any = 0,
@@ -8802,6 +8958,8 @@ class FwsDirectoryExplorer(ttk.Frame):
             enable_row_stripe: bool - ツリーの交互背景色（ストライプ表示）有効フラグ。既定値は False。
             enable_file_operations: bool - ツリーのファイル操作機能有効フラグ。既定値は False。
             enable_search: bool - ツリーの検索コントロール有効フラグ。既定値は False。
+            enable_sort_header: bool - ツリーの列ヘッダ表示・クリックソート有効フラグ。既定値は True。
+            confirm_preview_limit: int - ツリーの複数件削除確認ダイアログに表示する項目名の最大件数。既定値は 10。
             event_scope: str - イベント送出時に付与するスコープ名。既定値は空文字。
             style: str - フレームスタイル名。既定値は "TFrame"。
             padding: Any - フレーム内側余白。既定値は 0。
@@ -8838,6 +8996,8 @@ class FwsDirectoryExplorer(ttk.Frame):
             enable_row_stripe=enable_row_stripe,
             enable_file_operations=enable_file_operations,
             enable_search=enable_search,
+            enable_sort_header=enable_sort_header,
+            confirm_preview_limit=confirm_preview_limit,
         )
         self._bind_events()
         if root_dir:
@@ -8850,6 +9010,8 @@ class FwsDirectoryExplorer(ttk.Frame):
         enable_row_stripe: bool,
         enable_file_operations: bool,
         enable_search: bool,
+        enable_sort_header: bool,
+        confirm_preview_limit: int,
     ) -> None:
         """
         Summary:
@@ -8860,6 +9022,8 @@ class FwsDirectoryExplorer(ttk.Frame):
             enable_row_stripe: bool - ツリーの交互背景色（ストライプ表示）有効フラグ。
             enable_file_operations: bool - ツリーのファイル操作機能有効フラグ。
             enable_search: bool - ツリーの検索コントロール有効フラグ。
+            enable_sort_header: bool - ツリーの列ヘッダ表示・クリックソート有効フラグ。
+            confirm_preview_limit: int - ツリーの複数件削除確認ダイアログに表示する項目名の最大件数。
         Returns:
             None - 戻り値なし。
         """
@@ -8896,6 +9060,8 @@ class FwsDirectoryExplorer(ttk.Frame):
                 enable_row_stripe=enable_row_stripe,
                 enable_file_operations=enable_file_operations,
                 enable_search=enable_search,
+                enable_sort_header=enable_sort_header,
+                confirm_preview_limit=confirm_preview_limit,
                 event_scope=self._event_scope,
             )
         )

@@ -1,14 +1,14 @@
 """
 Summary:
-    行動記録ツールの左ペイン（登録・編集フォーム）コンポーネントモジュール。
+    行動記録ツールの左下ペイン（登録・編集フォーム）コンポーネントモジュール。
 Description:
     行動タグ（部分一致絞り込みコンボボックス）・日付・時間・複数行メモの入力欄、
     今日／今クイック入力ボタン、および新規・登録／更新・削除・クリア操作ボタンをまとめた
-    左ペイン用フレームコンポーネントを提供します。
+    左下ペイン用フレームコンポーネントを提供します。
 Attachment:
     なし
 Version:
-    1.0.0.0
+    1.2.0.0
 """
 #region imports
 import tkinter as tk
@@ -28,7 +28,7 @@ from fws_apps.tkinter.fws_work_log.constant import fws_types_work_log
 class FwsViewComponentWorkLogFormPane(ttk.Frame):
     """
     Summary:
-        行動記録の新規登録・編集入力欄をまとめた左ペインコンポーネントクラス。
+        行動記録の新規登録・編集入力欄をまとめた左下ペインコンポーネントクラス。
     Description:
         ttk.Frame を継承し、モード表示、行動タグコンボボックス、日付・時間入力欄、
         スクロール付きメモ欄（FwsTextScrolled）、および各種操作ボタンを配置します。
@@ -132,7 +132,7 @@ class FwsViewComponentWorkLogFormPane(ttk.Frame):
         self.columnconfigure(0, weight=1)
 
         frm_header: ttk.Frame = ttk.Frame(self)
-        frm_header.grid(row=0, column=0, sticky=tk.EW, pady=(0, 8))
+        frm_header.grid(row=0, column=0, sticky=tk.EW, pady=(0, 6))
         frm_header.columnconfigure(0, weight=1)
 
         self._lbl_mode = ttk.Label(frm_header, text="行動記録 [新規登録]")
@@ -145,13 +145,22 @@ class FwsViewComponentWorkLogFormPane(ttk.Frame):
         lbl_tag.grid(row=1, column=0, sticky=tk.W)
 
         self._cmb_action_tag = ttk.Combobox(self)
-        self._cmb_action_tag.grid(row=2, column=0, sticky=tk.EW, pady=(2, 8))
+        self._cmb_action_tag.grid(row=2, column=0, sticky=tk.EW, pady=(2, 6))
 
-        lbl_date: ttk.Label = ttk.Label(self, text="日付（YYYY-MM-DD）")
-        lbl_date.grid(row=3, column=0, sticky=tk.W)
+        # 左ペイン下段の縦スペースを有効活用するため、日付と時間を横並びに配置する
+        frm_datetime: ttk.Frame = ttk.Frame(self)
+        frm_datetime.grid(row=3, column=0, sticky=tk.EW, pady=(0, 6))
+        frm_datetime.columnconfigure(0, weight=1)
+        frm_datetime.columnconfigure(1, weight=1)
 
-        frm_date: ttk.Frame = ttk.Frame(self)
-        frm_date.grid(row=4, column=0, sticky=tk.EW, pady=(2, 8))
+        lbl_date: ttk.Label = ttk.Label(frm_datetime, text="日付（YYYY-MM-DD）")
+        lbl_date.grid(row=0, column=0, sticky=tk.W, padx=(0, 4))
+
+        lbl_time: ttk.Label = ttk.Label(frm_datetime, text="時間（HH:MM）")
+        lbl_time.grid(row=0, column=1, sticky=tk.W, padx=(4, 0))
+
+        frm_date: ttk.Frame = ttk.Frame(frm_datetime)
+        frm_date.grid(row=1, column=0, sticky=tk.EW, padx=(0, 4), pady=(2, 0))
         frm_date.columnconfigure(0, weight=1)
 
         self._ent_action_date = ttk.Entry(frm_date)
@@ -160,11 +169,8 @@ class FwsViewComponentWorkLogFormPane(ttk.Frame):
         self._btn_today = ttk.Button(frm_date, text="今日", width=6)
         self._btn_today.grid(row=0, column=1, sticky=tk.E)
 
-        lbl_time: ttk.Label = ttk.Label(self, text="時間（HH:MM）")
-        lbl_time.grid(row=5, column=0, sticky=tk.W)
-
-        frm_time: ttk.Frame = ttk.Frame(self)
-        frm_time.grid(row=6, column=0, sticky=tk.EW, pady=(2, 8))
+        frm_time: ttk.Frame = ttk.Frame(frm_datetime)
+        frm_time.grid(row=1, column=1, sticky=tk.EW, padx=(4, 0), pady=(2, 0))
         frm_time.columnconfigure(0, weight=1)
 
         self._ent_action_time = ttk.Entry(frm_time)
@@ -174,20 +180,20 @@ class FwsViewComponentWorkLogFormPane(ttk.Frame):
         self._btn_now.grid(row=0, column=1, sticky=tk.E)
 
         lbl_memo: ttk.Label = ttk.Label(self, text="メモ（日付: Ctrl+; / 時間: Ctrl+:）")
-        lbl_memo.grid(row=7, column=0, sticky=tk.W)
+        lbl_memo.grid(row=4, column=0, sticky=tk.W)
 
         # メモ入力欄をペインの余剰高さに合わせて伸縮させる
-        self.rowconfigure(8, weight=1)
+        self.rowconfigure(5, weight=1)
         self._fws_text_scrolled_memo_obj = fws_gui_wgt_text_scrolled.FwsTextScrolled(
             self,
             undo=True,
             wrap=tk.WORD,
-            height=8,
+            height=4,
         )
-        self._fws_text_scrolled_memo_obj.grid(row=8, column=0, sticky=tk.NSEW, pady=(2, 8))
+        self._fws_text_scrolled_memo_obj.grid(row=5, column=0, sticky=tk.NSEW, pady=(2, 6))
 
         frm_actions: ttk.Frame = ttk.Frame(self)
-        frm_actions.grid(row=9, column=0, sticky=tk.EW)
+        frm_actions.grid(row=6, column=0, sticky=tk.EW)
         frm_actions.columnconfigure(0, weight=2)
         frm_actions.columnconfigure(1, weight=1)
         frm_actions.columnconfigure(2, weight=1)

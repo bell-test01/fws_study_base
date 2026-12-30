@@ -1,17 +1,17 @@
 <<<FWS_BUNDLE_META app="fws_file_workflow_filer" part="1/1" files="11" >>>
-<<<FWS_FILE_BEGIN path="businesses/business/fws_business_file_workflow_filer.py" sha256="3f69073d2d6bf6a452ed4ace89fd8d1a3bd3815015e2e652a576438b8b1b98d3" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="businesses/business/fws_business_file_workflow_filer.py" sha256="aae7a5fd39e600d429e24eb29b71d2134a1286e49e2f8714337629c785806a4d" eof_nl="1" >>>
 """
 Summary:
     FWS 3ペインファイルワークフローの業務ロジックモジュール。
 Description:
     セッション読み書き、プリセット管理、対象ディレクトリ解決、参照元ルート保護判定、
-    コピー計画の検証・実行、参照元読み取り専用一時コピー作成、
+    コピー計画の検証・実行、移動計画の検証・移動元削除、参照元読み取り専用一時コピー作成、
     およびバッチ起動計画の検証・コマンド構築・起動処理を提供します。
     tkinter に依存せず、GUI 層から独立して動作します。
 Attachment:
     なし
 Version:
-    1.5.0.0
+    1.6.0.0
 """
 
 #region imports
@@ -29,6 +29,15 @@ from fws_apps.tkinter.fws_file_workflow_filer.businesses.database_access import 
 )
 from fws_apps.tkinter.fws_file_workflow_filer.constant import fws_const_file_workflow_filer
 from fws_apps.tkinter.fws_file_workflow_filer.constant import fws_types_file_workflow_filer
+#endregion
+
+
+#region constants
+_VALID_SORT_COLUMNS: frozenset[str] = frozenset({"NAME", "MTIME", "SIZE"})
+"""frozenset[str] - 有効なツリーソート列識別子集合"""
+
+_VALID_SEARCH_TARGETS: frozenset[str] = frozenset({"BOTH", "FOLDER", "FILE"})
+"""frozenset[str] - 有効なツリー検索対象区分集合"""
 #endregion
 
 
@@ -118,6 +127,42 @@ class FwsBusinessFileWorkflowFiler:
             self._fws_database_access_file_workflow_filer_preset_obj.select_all_preset_names()
         )
 
+    def normalize_sort_column(self, raw_value: Any) -> str:
+        """
+        Summary:
+            任意のソート列値を正規化し、有効値以外の場合は既定値 "NAME" を返します。
+        Args:
+            raw_value: Any - セッション JSON や DB、UI から渡されるソート列値。
+        Returns:
+            str - 正規化済みソート列識別子（"NAME" / "MTIME" / "SIZE"）。
+        Example:
+            col = fws_business_file_workflow_filer_obj.normalize_sort_column(" mtime ")
+            # -> 'MTIME'
+        """
+        if isinstance(raw_value, str):
+            normalized: str = raw_value.strip().upper()
+            if normalized in _VALID_SORT_COLUMNS:
+                return normalized
+        return "NAME"
+
+    def normalize_search_target(self, raw_value: Any) -> str:
+        """
+        Summary:
+            任意の検索対象区分を正規化し、有効値以外の場合は既定値 "BOTH" を返します。
+        Args:
+            raw_value: Any - セッション JSON や DB、UI から渡される検索対象区分。
+        Returns:
+            str - 正規化済み検索対象区分（"BOTH" / "FOLDER" / "FILE"）。
+        Example:
+            target = fws_business_file_workflow_filer_obj.normalize_search_target("file")
+            # -> 'FILE'
+        """
+        if isinstance(raw_value, str):
+            normalized: str = raw_value.strip().upper()
+            if normalized in _VALID_SEARCH_TARGETS:
+                return normalized
+        return "BOTH"
+
     def normalize_source_blocks(
         self,
         raw_blocks: Any,
@@ -129,7 +174,8 @@ class FwsBusinessFileWorkflowFiler:
             list 以外や不正要素（dict 以外・未知の block_type）を除外し、
             title は前後空白トリム、DIRTREE の target_value は意図的な末尾空白保持のため未トリム、
             HYPERLINK の target_value は前後空白トリムで正規化します。
-            height_lines は整数変換後に最小〜最大範囲へクランプします。
+            height_lines は整数変換後に最小〜最大範囲へクランプし、
+            sort_column・sort_descending・search_query（未トリム）・search_target を補完・正規化します。
         Args:
             raw_blocks: Any - セッション JSON や UI から渡される生のブロック配列。
         Returns:
@@ -138,7 +184,7 @@ class FwsBusinessFileWorkflowFiler:
             blocks = fws_business_file_workflow_filer_obj.normalize_source_blocks(
                 [{"block_type": "DIRTREE", "title": " A ", "target_value": "C:/src", "height_lines": 100, "is_collapsed": 0}]
             )
-            # -> [{'block_type': 'DIRTREE', 'title': 'A', 'target_value': 'C:/src', 'height_lines': 40, 'is_collapsed': False}]
+            # -> [{'block_type': 'DIRTREE', 'title': 'A', 'target_value': 'C:/src', 'height_lines': 40, 'is_collapsed': False, 'sort_column': 'NAME', 'sort_descending': False, 'search_query': '', 'search_target': 'BOTH'}]
         """
         if not isinstance(raw_blocks, list):
             return []
@@ -192,6 +238,11 @@ class FwsBusinessFileWorkflowFiler:
                 ),
             )
 
+            raw_search_query: Any = item.get("search_query", "")
+            search_query: str = (
+                raw_search_query if isinstance(raw_search_query, str) else ""
+            )
+
             normalized.append(
                 {
                     "block_type": raw_type,
@@ -199,6 +250,14 @@ class FwsBusinessFileWorkflowFiler:
                     "target_value": target_value,
                     "height_lines": height_lines,
                     "is_collapsed": bool(item.get("is_collapsed", False)),
+                    "sort_column": self.normalize_sort_column(
+                        item.get("sort_column", "NAME")
+                    ),
+                    "sort_descending": bool(item.get("sort_descending", False)),
+                    "search_query": search_query,
+                    "search_target": self.normalize_search_target(
+                        item.get("search_target", "BOTH")
+                    ),
                 }
             )
         return normalized
@@ -236,13 +295,22 @@ class FwsBusinessFileWorkflowFiler:
         work_root_dir: str,
         dest_root_dir: str,
         batch_file_path: str,
+        work_sort_column: str,
+        work_sort_descending: bool,
+        work_search_query: str,
+        work_search_target: str,
+        dest_sort_column: str,
+        dest_sort_descending: bool,
+        dest_search_query: str,
+        dest_search_target: str,
     ) -> str:
         """
         Summary:
-            現在の参照元ブロック一覧・作業領域・出力先ルートおよびバッチファイルパスをプリセットとして保存します。
+            現在の参照元ブロック一覧・作業領域・出力先ルートおよび表示状態・バッチファイルパスをプリセットとして保存します。
         Description:
-            プリセット名の前後空白のみトリムして空名チェックを行い、source_blocks は正規化して保存します。
-            作業領域・出力先ルートパスは意図的な末尾空白等の破壊を避けるため自動トリムせず永続化し、
+            プリセット名の前後空白のみトリムして空名チェックを行い、source_blocks および
+            中央・右ペインのソート列・検索対象区分を正規化して保存します。
+            作業領域・出力先ルートパスおよび検索クエリは自動トリムせず永続化し、
             バッチファイルパスは前後空白をトリムして保存します。
         Args:
             preset_name: str - 保存するプリセット名。
@@ -250,6 +318,14 @@ class FwsBusinessFileWorkflowFiler:
             work_root_dir: str - 作業領域（中央ペイン）ルートディレクトリパス。
             dest_root_dir: str - 出力先（右ペイン）ルートディレクトリパス。
             batch_file_path: str - 実行バッチ／VBSファイルパス。
+            work_sort_column: str - 作業領域のソート列。
+            work_sort_descending: bool - 作業領域の降順ソートフラグ。
+            work_search_query: str - 作業領域の検索クエリ。
+            work_search_target: str - 作業領域の検索対象区分。
+            dest_sort_column: str - 出力先のソート列。
+            dest_sort_descending: bool - 出力先の降順ソートフラグ。
+            dest_search_query: str - 出力先の検索クエリ。
+            dest_search_target: str - 出力先の検索対象区分。
         Returns:
             str - 保存に使用した正規化済みプリセット名。
         Raises:
@@ -257,10 +333,30 @@ class FwsBusinessFileWorkflowFiler:
         Example:
             saved_name = fws_business_file_workflow_filer_obj.save_preset(
                 "日次集計",
-                [{"block_type": "DIRTREE", "title": "", "target_value": "C:/src", "height_lines": 8, "is_collapsed": False}],
+                [
+                    {
+                        "block_type": "DIRTREE",
+                        "title": "",
+                        "target_value": "C:/src",
+                        "height_lines": 8,
+                        "is_collapsed": False,
+                        "sort_column": "NAME",
+                        "sort_descending": False,
+                        "search_query": "",
+                        "search_target": "BOTH",
+                    }
+                ],
                 "C:/work",
                 "C:/dest",
                 "C:/tools/run.bat",
+                "NAME",
+                False,
+                "",
+                "BOTH",
+                "NAME",
+                False,
+                "",
+                "BOTH",
             )
             # -> '日次集計'
         """
@@ -280,6 +376,14 @@ class FwsBusinessFileWorkflowFiler:
             work_root_dir,
             dest_root_dir,
             batch_file_path.strip(),
+            self.normalize_sort_column(work_sort_column),
+            bool(work_sort_descending),
+            work_search_query if isinstance(work_search_query, str) else "",
+            self.normalize_search_target(work_search_target),
+            self.normalize_sort_column(dest_sort_column),
+            bool(dest_sort_descending),
+            dest_search_query if isinstance(dest_search_query, str) else "",
+            self.normalize_search_target(dest_search_target),
         )
         return cleaned_name
 
@@ -375,53 +479,40 @@ class FwsBusinessFileWorkflowFiler:
             self._find_matching_protected_dir(target_path, protected_root_dirs)
         )
 
-    def build_copy_plan(
+    def build_copy_plans(
         self,
-        source_path: str,
+        source_paths: Sequence[str],
         dest_selected_path: str,
         dest_root_dir: str,
         source_root_dirs: Sequence[str],
-    ) -> fws_types_file_workflow_filer.FwsCopyPlan:
+    ) -> list[fws_types_file_workflow_filer.FwsCopyPlan]:
         """
         Summary:
-            コピー元・コピー先の安全性を検証してコピー計画を構築します。
+            複数選択されたコピー元・コピー先の安全性を一括検証してコピー計画リストを構築します。
         Description:
-            コピー元存在、コピー先ディレクトリ解決、参照元（左ペイン）複数ルート保護、
-            自己コピー・配下再帰コピー防止、および同名異種別衝突の5項目を検証し、
-            違反時は該当メッセージ付きの ValueError を送出します。
+            コピー元存在確認・親子包含重複除外、コピー先ディレクトリ解決、
+            参照元（左ペイン）複数ルート保護、コピー先内での同名衝突（大文字小文字無視）、
+            自己コピー・配下再帰コピー防止、および同名異種別衝突を事前一括検証し、
+            1件でも違反があれば ValueError を送出します。
         Args:
-            source_path: str - コピー元ファイルまたはディレクトリパス。
-            dest_selected_path: str - コピー先ペインで選択中のパス。
+            source_paths: Sequence[str] - コピー元ファイルまたはディレクトリパス列。
+            dest_selected_path: str - コピー先ペインで選択中の基準パス。
             dest_root_dir: str - コピー先ペインのルートディレクトリパス。
             source_root_dirs: Sequence[str] - 保護対象の参照元（左ペイン）ルートディレクトリパス列。
         Returns:
-            fws_types_file_workflow_filer.FwsCopyPlan - 検証済みのコピー計画辞書。
+            list[fws_types_file_workflow_filer.FwsCopyPlan] - 検証済みのコピー計画辞書リスト。
         Raises:
-            ValueError - 5項目の安全検証のいずれかに違反した場合。
+            ValueError - 安全検証またはコピー先内同名衝突のいずれかに違反した場合。
         Example:
-            plan = fws_business_file_workflow_filer_obj.build_copy_plan(
-                "C:/src/a.txt",
+            plans = fws_business_file_workflow_filer_obj.build_copy_plans(
+                ["C:/src/a.txt", "C:/src/b.txt"],
                 "",
                 "C:/work",
                 ["C:/src"],
             )
-            # -> {'source_path': 'C:\\src\\a.txt', 'dest_dir': 'C:\\work', ...}
+            # -> [{'source_path': 'C:\\src\\a.txt', 'dest_dir': 'C:\\work', ...}, ...]
         """
-        cleaned_source: str = source_path.strip()
-        if not cleaned_source:
-            raise ValueError(
-                fws_const_file_workflow_filer.get_message(
-                    fws_const_file_workflow_filer.MSG_WARN_SOURCE_NOT_SELECTED
-                )
-            )
-        src_path: Path = Path(cleaned_source).resolve()
-        is_dir: bool = src_path.is_dir()
-        if not is_dir and not src_path.is_file():
-            raise ValueError(
-                fws_const_file_workflow_filer.get_message(
-                    fws_const_file_workflow_filer.MSG_WARN_SOURCE_NOT_SELECTED
-                )
-            )
+        deduped_sources: list[Path] = self._deduplicate_selected_paths(source_paths)
 
         dest_dir_str: str = self.resolve_target_dir(dest_selected_path, dest_root_dir)
         if not dest_dir_str:
@@ -443,65 +534,74 @@ class FwsBusinessFileWorkflowFiler:
                     [matched_dest_root],
                 )
             )
-        dest_path, exists = self._validate_copy_target(
-            src_path,
-            is_dir,
-            dest_dir_path,
-            source_root_dirs,
-        )
 
-        return {
-            "source_path": str(src_path),
-            "dest_dir": str(dest_dir_path),
-            "dest_path": str(dest_path),
-            "is_dir": is_dir,
-            "exists": exists,
-        }
+        # 異なる親フォルダから同名エントリを同時コピーする際の衝突を事前一括検知する
+        seen_dest_names: set[str] = set()
+        plans: list[fws_types_file_workflow_filer.FwsCopyPlan] = []
+        for src_path in deduped_sources:
+            name_key: str = src_path.name.lower()
+            if name_key in seen_dest_names:
+                raise ValueError(
+                    fws_const_file_workflow_filer.get_message(
+                        fws_const_file_workflow_filer.MSG_WARN_COPY_DEST_NAME_CONFLICT,
+                        [src_path.name],
+                    )
+                )
+            seen_dest_names.add(name_key)
 
-    def execute_copy(
+            is_dir: bool = src_path.is_dir()
+            dest_path, exists = self._validate_copy_target(
+                src_path,
+                is_dir,
+                dest_dir_path,
+                source_root_dirs,
+            )
+            plans.append(
+                {
+                    "source_path": str(src_path),
+                    "dest_dir": str(dest_dir_path),
+                    "dest_path": str(dest_path),
+                    "is_dir": is_dir,
+                    "exists": exists,
+                }
+            )
+        return plans
+
+    def execute_copy_plans(
         self,
-        plan: fws_types_file_workflow_filer.FwsCopyPlan,
+        plans: Sequence[fws_types_file_workflow_filer.FwsCopyPlan],
         source_root_dirs: Sequence[str],
         dest_root_dir: str,
-    ) -> fws_types_file_workflow_filer.FwsCopyResult:
+    ) -> list[fws_types_file_workflow_filer.FwsCopyResult]:
         """
         Summary:
-            検証済みコピー計画に従ってファイルまたはディレクトリをコピーします。
+            検証済みコピー計画リストを全件再検証した上で順次コピー実行します。
         Description:
             確認ダイアログ表示中の状態変化・シンボリックリンク差し替え（TOCTOU）に備え、
-            実行直前にコピー元・コピー先ディレクトリ・コピー先ペインルートおよび参照元複数ルート一致・
-            自己/配下再帰・種別整合を再検証した上で、ディレクトリは shutil.copytree(dirs_exist_ok=True)、
-            ファイルは fws_file.copy_file() で複製します。
+            コピー実行前に全件の存在・種別・コピー先ディレクトリ・参照元複数ルート保護・
+            コピー先内同名衝突・自己/配下再帰・種別整合を再検証します。
+            全件通過後にディレクトリは shutil.copytree(dirs_exist_ok=True)、
+            ファイルは fws_file.copy_file() で順次複製します。
         Args:
-            plan: fws_types_file_workflow_filer.FwsCopyPlan - build_copy_plan() が返したコピー計画。
+            plans: Sequence[fws_types_file_workflow_filer.FwsCopyPlan] - build_copy_plans() が返したコピー計画列。
             source_root_dirs: Sequence[str] - 保護対象の参照元（左ペイン）ルートディレクトリパス列。
             dest_root_dir: str - コピー先ペインのルートディレクトリパス。
         Returns:
-            fws_types_file_workflow_filer.FwsCopyResult - コピー実行結果辞書。
+            list[fws_types_file_workflow_filer.FwsCopyResult] - コピー実行結果辞書リスト。
         Raises:
-            ValueError - 実行直前の再検証でコピー元消失・コピー先無効・保護違反・再帰・種別不一致を検出した場合。
+            ValueError - 実行直前の全件再検証で違反・衝突を検出した場合。
         Example:
-            result = fws_business_file_workflow_filer_obj.execute_copy(
-                plan,
+            results = fws_business_file_workflow_filer_obj.execute_copy_plans(
+                plans,
                 ["C:/src"],
                 "C:/work",
             )
-            # -> {'source_path': '...', 'dest_path': '...', 'is_dir': False, 'overwritten': False}
+            # -> [{'source_path': '...', 'dest_path': '...', 'is_dir': False, 'overwritten': False}]
         """
-        src_path: Path = Path(plan["source_path"]).resolve()
-        is_dir: bool = src_path.is_dir()
-        if (not is_dir and not src_path.is_file()) or is_dir != plan["is_dir"]:
+        if not plans:
             raise ValueError(
                 fws_const_file_workflow_filer.get_message(
                     fws_const_file_workflow_filer.MSG_WARN_SOURCE_NOT_SELECTED
-                )
-            )
-
-        dest_dir_path: Path = Path(plan["dest_dir"]).resolve()
-        if not dest_dir_path.is_dir():
-            raise ValueError(
-                fws_const_file_workflow_filer.get_message(
-                    fws_const_file_workflow_filer.MSG_WARN_DEST_DIR_INVALID
                 )
             )
 
@@ -518,25 +618,225 @@ class FwsBusinessFileWorkflowFiler:
                 )
             )
 
-        dest_path, _ = self._validate_copy_target(
-            src_path,
-            is_dir,
-            dest_dir_path,
+        # フェーズ1: 1件も実行する前に全件の整合性と衝突を一括再検証する
+        seen_dest_names: set[str] = set()
+        validated_targets: list[tuple[Path, bool, Path]] = []
+        for plan in plans:
+            src_path: Path = Path(plan["source_path"]).resolve()
+            is_dir: bool = src_path.is_dir()
+            if (not is_dir and not src_path.is_file()) or is_dir != plan["is_dir"]:
+                raise ValueError(
+                    fws_const_file_workflow_filer.get_message(
+                        fws_const_file_workflow_filer.MSG_WARN_SOURCE_NOT_SELECTED
+                    )
+                )
+
+            dest_dir_path: Path = Path(plan["dest_dir"]).resolve()
+            if not dest_dir_path.is_dir():
+                raise ValueError(
+                    fws_const_file_workflow_filer.get_message(
+                        fws_const_file_workflow_filer.MSG_WARN_DEST_DIR_INVALID
+                    )
+                )
+
+            name_key: str = src_path.name.lower()
+            if name_key in seen_dest_names:
+                raise ValueError(
+                    fws_const_file_workflow_filer.get_message(
+                        fws_const_file_workflow_filer.MSG_WARN_COPY_DEST_NAME_CONFLICT,
+                        [src_path.name],
+                    )
+                )
+            seen_dest_names.add(name_key)
+
+            dest_path, _ = self._validate_copy_target(
+                src_path,
+                is_dir,
+                dest_dir_path,
+                source_root_dirs,
+            )
+            validated_targets.append((src_path, is_dir, dest_path))
+
+        # フェーズ2: 再検証を通過した計画を順次コピー実行する
+        results: list[fws_types_file_workflow_filer.FwsCopyResult] = []
+        for src_path, is_dir, dest_path in validated_targets:
+            overwritten: bool = dest_path.exists()
+            if is_dir:
+                shutil.copytree(src_path, dest_path, dirs_exist_ok=True)
+            else:
+                fws_file.copy_file(src_path, dest_path)
+            results.append(
+                {
+                    "source_path": str(src_path),
+                    "dest_path": str(dest_path),
+                    "is_dir": is_dir,
+                    "overwritten": overwritten,
+                }
+            )
+        return results
+
+    def build_move_plans(
+        self,
+        source_paths: Sequence[str],
+        work_root_dir: str,
+        dest_selected_path: str,
+        dest_root_dir: str,
+        source_root_dirs: Sequence[str],
+    ) -> list[fws_types_file_workflow_filer.FwsCopyPlan]:
+        """
+        Summary:
+            作業領域から出力先への移動対象と移動先の安全性を一括検証して計画リストを構築します。
+        Description:
+            まず作業領域ルート自体が参照元（左ペイン）保護ルートと完全一致していないか検証し、
+            次に build_copy_plans() でコピー計画全件を事前検証します。
+            最後に各移動元が作業領域ルート自身または参照元保護ルートと一致しないことを検証し、
+            1件でも違反があれば ValueError を送出します。
+        Args:
+            source_paths: Sequence[str] - 移動元ファイルまたはディレクトリパス列。
+            work_root_dir: str - 作業領域（中央ペイン）のルートディレクトリパス。
+            dest_selected_path: str - 出力先（右ペイン）で選択中の基準パス。
+            dest_root_dir: str - 出力先（右ペイン）のルートディレクトリパス。
+            source_root_dirs: Sequence[str] - 保護対象の参照元（左ペイン）ルートディレクトリパス列。
+        Returns:
+            list[fws_types_file_workflow_filer.FwsCopyPlan] - 検証済みの移動計画辞書リスト。
+        Raises:
+            ValueError - コピー計画検証違反、移動元の参照元ルート一致、または作業領域ルート自体の移動に該当する場合。
+        Example:
+            plans = fws_business_file_workflow_filer_obj.build_move_plans(
+                ["C:/work/a.txt"],
+                "C:/work",
+                "",
+                "C:/dest",
+                ["C:/src"],
+            )
+            # -> [{'source_path': 'C:\\work\\a.txt', 'dest_dir': 'C:\\dest', ...}]
+        """
+        matched_work_root: str = self._find_matching_protected_dir(
+            work_root_dir,
+            source_root_dirs,
+        )
+        if matched_work_root:
+            raise ValueError(
+                fws_const_file_workflow_filer.get_message(
+                    fws_const_file_workflow_filer.MSG_WARN_MOVE_SOURCE_PROTECTED,
+                    [matched_work_root],
+                )
+            )
+
+        plans: list[fws_types_file_workflow_filer.FwsCopyPlan] = self.build_copy_plans(
+            source_paths,
+            dest_selected_path,
+            dest_root_dir,
             source_root_dirs,
         )
 
-        overwritten: bool = dest_path.exists()
-        if is_dir:
-            shutil.copytree(src_path, dest_path, dirs_exist_ok=True)
-        else:
-            fws_file.copy_file(src_path, dest_path)
+        # 全件のコピー計画が通った後で、移動元固有の削除禁止条件（ルート自身・保護ルート一致）を検証する
+        resolved_work_root: Path | None = (
+            Path(work_root_dir).resolve() if work_root_dir.strip() else None
+        )
+        for plan in plans:
+            src_path: Path = Path(plan["source_path"]).resolve()
+            if resolved_work_root is not None and src_path == resolved_work_root:
+                raise ValueError(
+                    fws_const_file_workflow_filer.get_message(
+                        fws_const_file_workflow_filer.MSG_WARN_MOVE_SOURCE_ROOT_INVALID,
+                        [str(src_path)],
+                    )
+                )
+            matched_source_root: str = self._find_matching_protected_dir(
+                src_path,
+                source_root_dirs,
+            )
+            if matched_source_root:
+                raise ValueError(
+                    fws_const_file_workflow_filer.get_message(
+                        fws_const_file_workflow_filer.MSG_WARN_MOVE_SOURCE_PROTECTED,
+                        [matched_source_root],
+                    )
+                )
+        return plans
 
-        return {
-            "source_path": str(src_path),
-            "dest_path": str(dest_path),
-            "is_dir": is_dir,
-            "overwritten": overwritten,
-        }
+    def delete_moved_sources(
+        self,
+        plans: Sequence[fws_types_file_workflow_filer.FwsCopyPlan],
+        work_root_dir: str,
+        source_root_dirs: Sequence[str],
+    ) -> None:
+        """
+        Summary:
+            コピー完了後の移動元ファイル・フォルダを安全再検証した上で順次削除します。
+        Description:
+            削除直前に作業領域ルートおよび全移動元の参照元保護ルート一致・作業領域ルート自身一致を
+            再検証（TOCTOU対策）し、安全確認通過後に削除を実行します。
+            複数件中に削除エラー（OSError）が発生した場合は他件の削除も継続し、
+            最後にエラー内容を集約して OSError を送出します。
+        Args:
+            plans: Sequence[fws_types_file_workflow_filer.FwsCopyPlan] - コピー完了済みの移動計画列。
+            work_root_dir: str - 作業領域（中央ペイン）のルートディレクトリパス。
+            source_root_dirs: Sequence[str] - 保護対象の参照元（左ペイン）ルートディレクトリパス列。
+        Returns:
+            None - 戻り値なし。
+        Raises:
+            ValueError - 削除直前の再検証で保護ルート一致または作業領域ルート自身一致を検出した場合。
+            OSError - 1件以上の移動元削除に失敗した場合。
+        Example:
+            fws_business_file_workflow_filer_obj.delete_moved_sources(
+                plans,
+                "C:/work",
+                ["C:/src"],
+            )
+            # -> None
+        """
+        matched_work_root: str = self._find_matching_protected_dir(
+            work_root_dir,
+            source_root_dirs,
+        )
+        if matched_work_root:
+            raise ValueError(
+                fws_const_file_workflow_filer.get_message(
+                    fws_const_file_workflow_filer.MSG_WARN_MOVE_SOURCE_PROTECTED,
+                    [matched_work_root],
+                )
+            )
+
+        # フェーズ1: 削除直前に全件の TOCTOU 再検証を実施する
+        resolved_work_root: Path | None = (
+            Path(work_root_dir).resolve() if work_root_dir.strip() else None
+        )
+        for plan in plans:
+            resolved_src: Path = Path(plan["source_path"]).resolve()
+            if resolved_work_root is not None and resolved_src == resolved_work_root:
+                raise ValueError(
+                    fws_const_file_workflow_filer.get_message(
+                        fws_const_file_workflow_filer.MSG_WARN_MOVE_SOURCE_ROOT_INVALID,
+                        [str(resolved_src)],
+                    )
+                )
+            matched_source_root: str = self._find_matching_protected_dir(
+                resolved_src,
+                source_root_dirs,
+            )
+            if matched_source_root:
+                raise ValueError(
+                    fws_const_file_workflow_filer.get_message(
+                        fws_const_file_workflow_filer.MSG_WARN_MOVE_SOURCE_PROTECTED,
+                        [matched_source_root],
+                    )
+                )
+
+        # フェーズ2: 全件検証通過後に削除を実行し、個別エラーは集約して送出する
+        errors: list[str] = []
+        for plan in plans:
+            src_path: Path = Path(plan["source_path"])
+            try:
+                if src_path.is_dir() and not src_path.is_symlink():
+                    shutil.rmtree(src_path)
+                elif src_path.exists() or src_path.is_symlink():
+                    src_path.unlink()
+            except OSError as err:
+                errors.append(f"{src_path}: {err}")
+        if errors:
+            raise OSError("\n".join(errors))
 
     def create_readonly_preview_copy(
         self,
@@ -571,11 +871,11 @@ class FwsBusinessFileWorkflowFiler:
         Summary:
             バッチ／VBSファイルおよび作業ディレクトリを検証し、起動計画を構築します。
         Description:
-            ファイル存在・拡張子（.bat / .cmd / .vbs、大文字小文字無視）・作業ディレクトリ解決・
-            左ペイン同一ルート保護を検証した上で、拡張子に応じた起動設定を返します。
-            .vbs はダブルクリック相当の再現として引数なし・スクリプト親フォルダを cwd とし、
+            ファイル存在・拡張子（共通マスタ GC0002 / GC0003、既定 .bat / .cmd / .vbs / .vbe、大文字小文字無視）・
+            作業ディレクトリ解決・左ペイン同一ルート保護を検証した上で、拡張子に応じた起動設定を返します。
+            GC0003（既定 .vbs / .vbe）はダブルクリック相当の再現として引数なし・スクリプト親フォルダを cwd とし、
             wscript.exe //nologo による同期実行計画を構築します。
-            .bat / .cmd は Windows cmd.exe /c のクォート剥がし不具合を回避する
+            GC0002（既定 .bat / .cmd）は Windows cmd.exe /c のクォート剥がし不具合を回避する
             call 経由の引数配列・作業ディレクトリ cwd による非同期実行計画を構築します。
         Args:
             batch_file_path: str - 実行するバッチまたは VBS ファイルパス。
@@ -596,24 +896,28 @@ class FwsBusinessFileWorkflowFiler:
             # -> {'batch_path': 'C:\\tools\\run.bat', 'work_dir': 'C:\\work', 'cwd': 'C:\\work', ...}
         """
         cleaned_batch: str = batch_file_path.strip()
+        supported_label: str = " / ".join(
+            fws_const_file_workflow_filer.SUPPORTED_BATCH_EXTENSIONS
+        )
         if not cleaned_batch:
             raise ValueError(
                 fws_const_file_workflow_filer.get_message(
-                    fws_const_file_workflow_filer.MSG_WARN_BATCH_FILE_INVALID,
-                    [cleaned_batch],
+                    fws_const_file_workflow_filer.MSG_WARN_BATCH_FILE_EXT_INVALID,
+                    [cleaned_batch, supported_label],
                 )
             )
         # シンボリックリンク偽装（run.bat -> target.exe 等）を遮断するため解決後の実体で種別・拡張子を検証する
         batch_path: Path = Path(cleaned_batch).resolve()
+        suffix_lower: str = batch_path.suffix.lower()
         if (
             not batch_path.is_file()
-            or batch_path.suffix.lower()
+            or suffix_lower
             not in fws_const_file_workflow_filer.SUPPORTED_BATCH_EXTENSIONS
         ):
             raise ValueError(
                 fws_const_file_workflow_filer.get_message(
-                    fws_const_file_workflow_filer.MSG_WARN_BATCH_FILE_INVALID,
-                    [cleaned_batch],
+                    fws_const_file_workflow_filer.MSG_WARN_BATCH_FILE_EXT_INVALID,
+                    [cleaned_batch, supported_label],
                 )
             )
 
@@ -649,9 +953,8 @@ class FwsBusinessFileWorkflowFiler:
                 )
             )
 
-        is_vbs: bool = batch_path.suffix.lower() == ".vbs"
-        if is_vbs:
-            # .vbs はダブルクリック相当を再現するため引数なし・スクリプト親フォルダを cwd とし、wscript で同期実行する
+        if suffix_lower in fws_const_file_workflow_filer.WSCRIPT_BATCH_EXTENSIONS:
+            # WScript 対象拡張子はダブルクリック相当を再現するため引数なし・スクリプト親フォルダを cwd として同期実行する
             command_args: list[str] = ["wscript.exe", "//nologo", resolved_batch]
             cwd: str = str(batch_path.parent)
             wait_for_exit: bool = True
@@ -740,6 +1043,77 @@ class FwsBusinessFileWorkflowFiler:
     #endregion
 
     #region Private Methods
+    def _deduplicate_selected_paths(
+        self,
+        source_paths: Sequence[str],
+    ) -> list[Path]:
+        """
+        Summary:
+            複数選択パスの存在検証および親子包含・完全重複の除外を行います。
+        Description:
+            空文字除外後に1件でも不存在パスがあれば ValueError を送出します。
+            階層が浅い順に評価し、既に採用済みディレクトリの配下（is_relative_to）にあたる子パスと
+            同一パスを除外した上で、元の選択順を保って返却します。
+        Args:
+            source_paths: Sequence[str] - 選択されたコピー元パス列。
+        Returns:
+            list[Path] - 存在確認・重複除外済みの解決済み Path リスト。
+        Raises:
+            ValueError - 選択件数が0件または不存在パスが含まれる場合。
+        """
+        resolved_paths: list[Path] = []
+        for raw_path in source_paths:
+            cleaned: str = raw_path.strip()
+            if not cleaned:
+                continue
+            resolved: Path = Path(cleaned).resolve()
+            if not resolved.is_dir() and not resolved.is_file():
+                raise ValueError(
+                    fws_const_file_workflow_filer.get_message(
+                        fws_const_file_workflow_filer.MSG_WARN_SOURCE_NOT_SELECTED
+                    )
+                )
+            resolved_paths.append(resolved)
+
+        if not resolved_paths:
+            raise ValueError(
+                fws_const_file_workflow_filer.get_message(
+                    fws_const_file_workflow_filer.MSG_WARN_SOURCE_NOT_SELECTED
+                )
+            )
+
+        # 浅い階層から採用することで親フォルダ選択時にその配下の子選択を確実に除外する
+        kept_entries: list[tuple[Path, bool]] = []
+        kept_paths_set: set[Path] = set()
+        for path in sorted(resolved_paths, key=self._get_path_depth):
+            if any(
+                path == kept_path or (kept_is_dir and path.is_relative_to(kept_path))
+                for kept_path, kept_is_dir in kept_entries
+            ):
+                continue
+            kept_entries.append((path, path.is_dir()))
+            kept_paths_set.add(path)
+
+        ordered_unique: list[Path] = []
+        emitted: set[Path] = set()
+        for path in resolved_paths:
+            if path in kept_paths_set and path not in emitted:
+                ordered_unique.append(path)
+                emitted.add(path)
+        return ordered_unique
+
+    @staticmethod
+    def _get_path_depth(path: Path) -> int:
+        """
+        Summary:
+            パスの階層深さ（parts 長）を返します。
+        Args:
+            path: Path - 判定対象のパス。
+        Returns:
+            int - パスの構成要素数。
+        """
+        return len(path.parts)
+
     def _find_matching_protected_dir(
         self,
         target_path: str | Path,
@@ -777,7 +1151,7 @@ class FwsBusinessFileWorkflowFiler:
         Summary:
             コピー先フルパスを解決し、保護・再帰・種別整合を検証します。
         Description:
-            build_copy_plan() と execute_copy() の双方から共通利用し、
+            build_copy_plans() と execute_copy_plans() の双方から共通利用し、
             左ペイン保護違反、自己・配下再帰コピー（シンボリックリンク解決後を含む）、
             および壊れたシンボリックリンクを含む同名異種別衝突を検出します。
         Args:
@@ -832,7 +1206,7 @@ class FwsBusinessFileWorkflowFiler:
     #endregion
 #endregion
 <<<FWS_FILE_END path="businesses/business/fws_business_file_workflow_filer.py" >>>
-<<<FWS_FILE_BEGIN path="businesses/database_access/fws_database_access_file_workflow_filer_preset.py" sha256="a4182009919dfb13c2c646e304638fd1f158839b66b3902cb9bd62b1b2a52612" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="businesses/database_access/fws_database_access_file_workflow_filer_preset.py" sha256="0226b5d43db119acd3c3ad8331ac48d8bf84ae4c9c194012da08b254da6cea27" eof_nl="1" >>>
 """
 Summary:
     FWS 3ペインファイルワークフローのプリセットデータアクセスモジュール。
@@ -843,7 +1217,7 @@ Description:
 Attachment:
     なし
 Version:
-    1.5.0.0
+    1.6.0.0
 """
 
 #region imports
@@ -930,13 +1304,16 @@ class FwsDatabaseAccessFileWorkflowFilerPreset:
             # -> {'preset_name': '日次集計', 'source_blocks': [...], ...}
         """
         parent_sql: str = (
-            "SELECT preset_name, work_root_dir, dest_root_dir, "
-            "batch_file_path, created_at, updated_at "
+            "SELECT preset_name, work_root_dir, dest_root_dir, batch_file_path, "
+            "work_sort_column, work_sort_descending, work_search_query, work_search_target, "
+            "dest_sort_column, dest_sort_descending, dest_search_query, dest_search_target, "
+            "created_at, updated_at "
             "FROM workflow_presets "
             "WHERE preset_name = ?;"
         )
         blocks_sql: str = (
-            "SELECT block_type, title, target_value, height_lines, is_collapsed "
+            "SELECT block_type, title, target_value, height_lines, is_collapsed, "
+            "sort_column, sort_descending, search_query, search_target "
             "FROM workflow_preset_source_blocks "
             "WHERE preset_name = ? "
             "ORDER BY block_order ASC;"
@@ -959,6 +1336,14 @@ class FwsDatabaseAccessFileWorkflowFilerPreset:
             "work_root_dir": parent_row["work_root_dir"],
             "dest_root_dir": parent_row["dest_root_dir"],
             "batch_file_path": parent_row["batch_file_path"],
+            "work_sort_column": parent_row["work_sort_column"],
+            "work_sort_descending": bool(parent_row["work_sort_descending"]),
+            "work_search_query": parent_row["work_search_query"],
+            "work_search_target": parent_row["work_search_target"],
+            "dest_sort_column": parent_row["dest_sort_column"],
+            "dest_sort_descending": bool(parent_row["dest_sort_descending"]),
+            "dest_search_query": parent_row["dest_search_query"],
+            "dest_search_target": parent_row["dest_search_target"],
             "created_at": parent_row["created_at"],
             "updated_at": parent_row["updated_at"],
         }
@@ -970,6 +1355,14 @@ class FwsDatabaseAccessFileWorkflowFilerPreset:
         work_root_dir: str,
         dest_root_dir: str,
         batch_file_path: str,
+        work_sort_column: str,
+        work_sort_descending: bool,
+        work_search_query: str,
+        work_search_target: str,
+        dest_sort_column: str,
+        dest_sort_descending: bool,
+        dest_search_query: str,
+        dest_search_target: str,
     ) -> None:
         """
         Summary:
@@ -983,26 +1376,64 @@ class FwsDatabaseAccessFileWorkflowFilerPreset:
             work_root_dir: str - 作業領域（中央ペイン）ルートディレクトリパス。
             dest_root_dir: str - 出力先（右ペイン）ルートディレクトリパス。
             batch_file_path: str - 実行バッチ／VBSファイルパス。
+            work_sort_column: str - 作業領域のソート列（NAME / MTIME / SIZE）。
+            work_sort_descending: bool - 作業領域の降順ソートフラグ。
+            work_search_query: str - 作業領域の検索クエリ。
+            work_search_target: str - 作業領域の検索対象区分（BOTH / FOLDER / FILE）。
+            dest_sort_column: str - 出力先のソート列（NAME / MTIME / SIZE）。
+            dest_sort_descending: bool - 出力先の降順ソートフラグ。
+            dest_search_query: str - 出力先の検索クエリ。
+            dest_search_target: str - 出力先の検索対象区分（BOTH / FOLDER / FILE）。
         Returns:
             None - 戻り値なし。
         Example:
             fws_database_access_file_workflow_filer_preset_obj.upsert_preset(
                 "日次集計",
-                [{"block_type": "DIRTREE", "title": "", "target_value": "C:/src", "height_lines": 8, "is_collapsed": False}],
+                [
+                    {
+                        "block_type": "DIRTREE",
+                        "title": "",
+                        "target_value": "C:/src",
+                        "height_lines": 8,
+                        "is_collapsed": False,
+                        "sort_column": "NAME",
+                        "sort_descending": False,
+                        "search_query": "",
+                        "search_target": "BOTH",
+                    }
+                ],
                 "C:/work",
                 "C:/dest",
                 "C:/tools/run.bat",
+                "NAME",
+                False,
+                "",
+                "BOTH",
+                "NAME",
+                False,
+                "",
+                "BOTH",
             )
             # -> None
         """
         upsert_parent_sql: str = (
             "INSERT INTO workflow_presets ("
-            "preset_name, work_root_dir, dest_root_dir, batch_file_path"
-            ") VALUES (?, ?, ?, ?) "
+            "preset_name, work_root_dir, dest_root_dir, batch_file_path, "
+            "work_sort_column, work_sort_descending, work_search_query, work_search_target, "
+            "dest_sort_column, dest_sort_descending, dest_search_query, dest_search_target"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(preset_name) DO UPDATE SET "
             "work_root_dir = excluded.work_root_dir, "
             "dest_root_dir = excluded.dest_root_dir, "
             "batch_file_path = excluded.batch_file_path, "
+            "work_sort_column = excluded.work_sort_column, "
+            "work_sort_descending = excluded.work_sort_descending, "
+            "work_search_query = excluded.work_search_query, "
+            "work_search_target = excluded.work_search_target, "
+            "dest_sort_column = excluded.dest_sort_column, "
+            "dest_sort_descending = excluded.dest_sort_descending, "
+            "dest_search_query = excluded.dest_search_query, "
+            "dest_search_target = excluded.dest_search_target, "
             "updated_at = datetime('now', 'localtime');"
         )
         delete_blocks_sql: str = (
@@ -1011,13 +1442,27 @@ class FwsDatabaseAccessFileWorkflowFilerPreset:
         insert_block_sql: str = (
             "INSERT INTO workflow_preset_source_blocks ("
             "preset_name, block_order, block_type, title, "
-            "target_value, height_lines, is_collapsed"
-            ") VALUES (?, ?, ?, ?, ?, ?, ?);"
+            "target_value, height_lines, is_collapsed, "
+            "sort_column, sort_descending, search_query, search_target"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"
         )
         with fws_sqlite.FwsSqlite(self._db_path) as fws_sqlite_obj:
             fws_sqlite_obj.execute_non_query(
                 upsert_parent_sql,
-                (preset_name, work_root_dir, dest_root_dir, batch_file_path),
+                (
+                    preset_name,
+                    work_root_dir,
+                    dest_root_dir,
+                    batch_file_path,
+                    work_sort_column,
+                    1 if work_sort_descending else 0,
+                    work_search_query,
+                    work_search_target,
+                    dest_sort_column,
+                    1 if dest_sort_descending else 0,
+                    dest_search_query,
+                    dest_search_target,
+                ),
             )
             fws_sqlite_obj.execute_non_query(delete_blocks_sql, (preset_name,))
             for idx, block in enumerate(source_blocks):
@@ -1031,6 +1476,10 @@ class FwsDatabaseAccessFileWorkflowFilerPreset:
                         block["target_value"],
                         block["height_lines"],
                         1 if block["is_collapsed"] else 0,
+                        block["sort_column"],
+                        1 if block["sort_descending"] else 0,
+                        block["search_query"],
+                        block["search_target"],
                     ),
                 )
 
@@ -1076,11 +1525,15 @@ class FwsDatabaseAccessFileWorkflowFilerPreset:
             "target_value": row["target_value"],
             "height_lines": int(row["height_lines"]),
             "is_collapsed": bool(row["is_collapsed"]),
+            "sort_column": row["sort_column"],
+            "sort_descending": bool(row["sort_descending"]),
+            "search_query": row["search_query"],
+            "search_target": row["search_target"],
         }
     #endregion
 #endregion
 <<<FWS_FILE_END path="businesses/database_access/fws_database_access_file_workflow_filer_preset.py" >>>
-<<<FWS_FILE_BEGIN path="constant/fws_const_file_workflow_filer.py" sha256="c9bdc23be39350d997d05243489870de2d49b45ec95a78d60313701c75fda05a" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="constant/fws_const_file_workflow_filer.py" sha256="9a15efc02e7b0363575ad666a110958a479b4254a3c72a65a2b7f9383a77ebda" eof_nl="1" >>>
 """
 Summary:
     FWS 3ペインファイルワークフロー共通の定数および初期化モジュール。
@@ -1092,7 +1545,7 @@ Description:
 Attachment:
     なし
 Version:
-    1.5.0.0
+    1.6.0.0
 """
 
 #region imports
@@ -1108,7 +1561,7 @@ from fws_lib.gui.utils import fws_gui_util_exception_handler
 
 
 #region constants
-APP_VERSION: str = "1.5.0.0"
+APP_VERSION: str = "1.6.0.0"
 """str - アプリケーションバージョン"""
 
 APP_TOOL_ID: str = "T0008"
@@ -1119,12 +1572,6 @@ APP_NAME_ENGLISH: str = "fws_file_workflow_filer"
 
 WINDOW_TITLE: str = "FWS 3ペインファイルワークフロー"
 """str - メインウィンドウおよびダイアログのタイトル文字列"""
-
-SUPPORTED_BATCH_EXTENSIONS: tuple[str, ...] = (".bat", ".cmd", ".vbs")
-"""tuple[str, ...] - 実行許可するバッチ・VBSファイル拡張子（小文字）"""
-
-BATCH_POLL_INTERVAL_MS: int = 500
-"""int - 非同期バッチプロセス終了監視の間隔（ミリ秒）"""
 
 SESSION_SECTION_MAIN: str = "main"
 """str - セッションJSON上のメイン画面セクション名"""
@@ -1153,23 +1600,35 @@ SESSION_KEY_MAIN_SASH_POSITIONS: str = "main_sash_positions"
 SESSION_KEY_SOURCE_BLOCKS: str = "source_blocks"
 """str - セッションJSON上の参照元（左ペイン）ブロック一覧キー"""
 
-SOURCE_TREE_DEFAULT_HEIGHT_LINES: int = 8
-"""int - 参照元ディレクトリツリーの既定表示行数"""
-
-SOURCE_TREE_MIN_HEIGHT_LINES: int = 3
-"""int - 参照元ディレクトリツリーの最小表示行数"""
-
-SOURCE_TREE_MAX_HEIGHT_LINES: int = 40
-"""int - 参照元ディレクトリツリーの最大表示行数"""
-
-SOURCE_TREE_LINE_HEIGHT_PX: int = 20
-"""int - 参照元ディレクトリツリーのリサイズ計算用1行あたりピクセル高さ"""
-
 SESSION_KEY_WORK_ROOT_DIR: str = "work_root_dir"
 """str - セッションJSON上の作業領域（中央ペイン）ルートディレクトリキー"""
 
+SESSION_KEY_WORK_SORT_COLUMN: str = "work_sort_column"
+"""str - セッションJSON上の作業領域（中央ペイン）ソート列キー"""
+
+SESSION_KEY_WORK_SORT_DESCENDING: str = "work_sort_descending"
+"""str - セッションJSON上の作業領域（中央ペイン）降順ソートフラグキー"""
+
+SESSION_KEY_WORK_SEARCH_QUERY: str = "work_search_query"
+"""str - セッションJSON上の作業領域（中央ペイン）検索クエリキー"""
+
+SESSION_KEY_WORK_SEARCH_TARGET: str = "work_search_target"
+"""str - セッションJSON上の作業領域（中央ペイン）検索対象区分キー"""
+
 SESSION_KEY_DEST_ROOT_DIR: str = "dest_root_dir"
 """str - セッションJSON上の出力先（右ペイン）ルートディレクトリキー"""
+
+SESSION_KEY_DEST_SORT_COLUMN: str = "dest_sort_column"
+"""str - セッションJSON上の出力先（右ペイン）ソート列キー"""
+
+SESSION_KEY_DEST_SORT_DESCENDING: str = "dest_sort_descending"
+"""str - セッションJSON上の出力先（右ペイン）降順ソートフラグキー"""
+
+SESSION_KEY_DEST_SEARCH_QUERY: str = "dest_search_query"
+"""str - セッションJSON上の出力先（右ペイン）検索クエリキー"""
+
+SESSION_KEY_DEST_SEARCH_TARGET: str = "dest_search_target"
+"""str - セッションJSON上の出力先（右ペイン）検索対象区分キー"""
 
 SESSION_KEY_BATCH_FILE_PATH: str = "batch_file_path"
 """str - セッションJSON上の実行バッチファイルパスキー"""
@@ -1207,6 +1666,33 @@ CODE_ID_DEFAULT_MAIN_SASH_RATIO_1: str = "C0005"
 CODE_ID_DEFAULT_MAIN_SASH_RATIO_2: str = "C0006"
 """str - 横3分割第2サッシュ初期比率の固定値ID"""
 
+CODE_GROUP_CMD_EXTENSIONS: str = "GC0002"
+"""str - CMD 非同期実行対象拡張子の固定値グループID"""
+
+CODE_GROUP_WSCRIPT_EXTENSIONS: str = "GC0003"
+"""str - WScript 同期実行対象拡張子の固定値グループID"""
+
+CODE_GROUP_APP_SETTINGS: str = "GC0004"
+"""str - 動作・UI チューニング設定の固定値グループID"""
+
+CODE_ID_BATCH_POLL_INTERVAL_MS: str = "C0011"
+"""str - 非同期バッチ終了監視間隔（ms）の固定値ID"""
+
+CODE_ID_SOURCE_TREE_DEFAULT_HEIGHT_LINES: str = "C0012"
+"""str - 参照元ツリー既定表示行数の固定値ID"""
+
+CODE_ID_SOURCE_TREE_MIN_HEIGHT_LINES: str = "C0013"
+"""str - 参照元ツリー最小表示行数の固定値ID"""
+
+CODE_ID_SOURCE_TREE_MAX_HEIGHT_LINES: str = "C0014"
+"""str - 参照元ツリー最大表示行数の固定値ID"""
+
+CODE_ID_SOURCE_TREE_LINE_HEIGHT_PX: str = "C0015"
+"""str - 参照元ツリー1行あたり高さ（px）の固定値ID"""
+
+CODE_ID_CONFIRM_DIALOG_MAX_PREVIEW_ITEMS: str = "C0016"
+"""str - 確認ダイアログ最大一覧表示件数の固定値ID"""
+
 MSG_INFO_READY: str = "I001"
 """str - ステータスバー初期待機表示メッセージID"""
 
@@ -1234,6 +1720,15 @@ MSG_INFO_PRESET_LOADED: str = "I107"
 MSG_INFO_PRESET_DELETED: str = "I108"
 """str - フロー削除完了通知メッセージID"""
 
+MSG_INFO_COPY_MULTI_COMPLETED: str = "I109"
+"""str - 複数件コピー完了通知メッセージID"""
+
+MSG_INFO_MOVE_COMPLETED: str = "I110"
+"""str - 移動完了通知メッセージID"""
+
+MSG_INFO_MOVE_MULTI_COMPLETED: str = "I111"
+"""str - 複数移動完了通知メッセージID"""
+
 MSG_WARN_ROOT_DIR_INVALID: str = "W101"
 """str - ルートディレクトリ不正警告メッセージID"""
 
@@ -1254,9 +1749,6 @@ MSG_WARN_COPY_TYPE_MISMATCH: str = "W106"
 
 MSG_WARN_COPY_CANCELED: str = "W107"
 """str - 上書きコピー確認キャンセル通知メッセージID"""
-
-MSG_WARN_BATCH_FILE_INVALID: str = "W108"
-"""str - バッチファイル不正警告メッセージID"""
 
 MSG_WARN_BATCH_WORK_DIR_INVALID: str = "W109"
 """str - バッチ作業ディレクトリ無効警告メッセージID"""
@@ -1282,6 +1774,21 @@ MSG_WARN_PRESET_NOT_FOUND: str = "W115"
 MSG_WARN_PRESET_LOADED_WITH_INVALID_DIRS: str = "W116"
 """str - 不存在ディレクトリ含むフロー読込警告メッセージID"""
 
+MSG_WARN_COPY_DEST_NAME_CONFLICT: str = "W117"
+"""str - 複数選択コピー時の同名衝突警告メッセージID"""
+
+MSG_WARN_BATCH_FILE_EXT_INVALID: str = "W118"
+"""str - 実行対象ファイル拡張子不正・不存在警告メッセージID"""
+
+MSG_WARN_MOVE_CANCELED: str = "W119"
+"""str - 上書き移動確認キャンセル通知メッセージID"""
+
+MSG_WARN_MOVE_SOURCE_PROTECTED: str = "W120"
+"""str - 参照元ルート同一時の移動拒否警告メッセージID"""
+
+MSG_WARN_MOVE_SOURCE_ROOT_INVALID: str = "W121"
+"""str - 作業領域ルート自体の移動拒否警告メッセージID"""
+
 MSG_ERR_COPY_FAILED: str = "E101"
 """str - コピー処理エラーメッセージID"""
 
@@ -1297,6 +1804,12 @@ MSG_ERR_REFRESH_FAILED: str = "E104"
 MSG_ERR_PRESET_OPERATION_FAILED: str = "E105"
 """str - フロー操作エラーメッセージID"""
 
+MSG_ERR_MOVE_FAILED: str = "E106"
+"""str - 移動コピー処理エラーメッセージID"""
+
+MSG_ERR_MOVE_DELETE_FAILED: str = "E107"
+"""str - 移動後元削除エラーメッセージID"""
+
 MSG_CONFIRM_COPY_OVERWRITE: str = "Q101"
 """str - 上書きコピー実行前確認メッセージID"""
 
@@ -1305,6 +1818,27 @@ MSG_CONFIRM_PRESET_OVERWRITE: str = "Q102"
 
 MSG_CONFIRM_PRESET_DELETE: str = "Q103"
 """str - フロー削除確認メッセージID"""
+
+MSG_CONFIRM_COPY_MULTI_OVERWRITE: str = "Q104"
+"""str - 複数件上書きコピー実行前確認メッセージID"""
+
+MSG_CONFIRM_MOVE_OVERWRITE: str = "Q105"
+"""str - 単一上書き移動確認メッセージID"""
+
+MSG_CONFIRM_MOVE_MULTI_OVERWRITE: str = "Q106"
+"""str - 複数上書き移動確認メッセージID"""
+
+MSG_CONFIRM_COPY: str = "Q107"
+"""str - 単一コピー実行前確認メッセージID"""
+
+MSG_CONFIRM_COPY_MULTI: str = "Q108"
+"""str - 複数コピー実行前確認メッセージID"""
+
+MSG_CONFIRM_MOVE: str = "Q109"
+"""str - 単一移動実行前確認メッセージID"""
+
+MSG_CONFIRM_MOVE_MULTI: str = "Q110"
+"""str - 複数移動実行前確認メッセージID"""
 
 FWS_APP_PATHS: fws_app_paths.FwsAppPaths
 """fws_app_paths.FwsAppPaths - アプリケーションパス集約オブジェクト（実行時設定）"""
@@ -1335,6 +1869,33 @@ DEFAULT_MAIN_SASH_RATIO_1: float
 
 DEFAULT_MAIN_SASH_RATIO_2: float
 """float - 横3分割第2サッシュ初期比率（0.0〜1.0・共通マスタから読込）"""
+
+CMD_BATCH_EXTENSIONS: tuple[str, ...]
+"""tuple[str, ...] - CMD 非同期実行対象の拡張子タプル（小文字・ドット付き・共通マスタから読込）"""
+
+WSCRIPT_BATCH_EXTENSIONS: tuple[str, ...]
+"""tuple[str, ...] - WScript 同期実行対象の拡張子タプル（小文字・ドット付き・共通マスタから読込）"""
+
+SUPPORTED_BATCH_EXTENSIONS: tuple[str, ...]
+"""tuple[str, ...] - 実行許可する全拡張子タプル（CMD + WScript・重複除去済み）"""
+
+BATCH_POLL_INTERVAL_MS: int
+"""int - 非同期バッチプロセス終了監視の間隔（ミリ秒・共通マスタから読込）"""
+
+SOURCE_TREE_DEFAULT_HEIGHT_LINES: int
+"""int - 参照元ディレクトリツリーの既定表示行数（共通マスタから読込）"""
+
+SOURCE_TREE_MIN_HEIGHT_LINES: int
+"""int - 参照元ディレクトリツリーの最小表示行数（共通マスタから読込）"""
+
+SOURCE_TREE_MAX_HEIGHT_LINES: int
+"""int - 参照元ディレクトリツリーの最大表示行数（共通マスタから読込）"""
+
+SOURCE_TREE_LINE_HEIGHT_PX: int
+"""int - 参照元ディレクトリツリーのリサイズ計算用1行あたりピクセル高さ（共通マスタから読込）"""
+
+CONFIRM_DIALOG_MAX_PREVIEW_ITEMS: int
+"""int - 複数件確認ダイアログの最大一覧表示件数（共通マスタから読込）"""
 #endregion
 
 
@@ -1358,7 +1919,7 @@ def initialize_application(project_dir: Path, app_dir: Path) -> None:
             Path("fws_python3_13/fws_apps/tkinter/fws_file_workflow_filer"),
         )
         print(APP_VERSION)
-        # -> 1.5.0.0
+        # -> 1.6.0.0
     """
     global FWS_APP_PATHS, APP_LOGGER
     FWS_APP_PATHS = fws_app_paths.create_app_paths(project_dir, app_dir, APP_NAME_ENGLISH)
@@ -1379,9 +1940,10 @@ def initialize_application(project_dir: Path, app_dir: Path) -> None:
 def reload_master_values() -> None:
     """
     Summary:
-        共通マスタキャッシュから実行時設定値8項目を再読み込みして反映します。
+        共通マスタキャッシュから全実行時設定値（GC0001〜GC0004・APP_FONT）を再読み込みして反映します。
     Description:
-        フォント設定およびウィンドウ・横3分割ペイン設定を fws_common_master.get_code_value() から取得し、
+        フォント設定、ウィンドウ・横3分割ペイン設定、CMD/WScript 実行対象拡張子、
+        および動作・UI チューニング設定を fws_common_master.get_code_value() から取得し、
         モジュール変数へ反映します。未登録キーがある場合は KeyError をそのまま送出します。
     Args:
         なし
@@ -1398,6 +1960,12 @@ def reload_master_values() -> None:
     global DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT
     global MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT
     global DEFAULT_MAIN_SASH_RATIO_1, DEFAULT_MAIN_SASH_RATIO_2
+    global CMD_BATCH_EXTENSIONS, WSCRIPT_BATCH_EXTENSIONS, SUPPORTED_BATCH_EXTENSIONS
+    global BATCH_POLL_INTERVAL_MS
+    global SOURCE_TREE_DEFAULT_HEIGHT_LINES, SOURCE_TREE_MIN_HEIGHT_LINES
+    global SOURCE_TREE_MAX_HEIGHT_LINES, SOURCE_TREE_LINE_HEIGHT_PX
+    global CONFIRM_DIALOG_MAX_PREVIEW_ITEMS
+
     APP_FONT_NAME = fws_common_master.get_code_value(
         CODE_GROUP_APP_FONT,
         CODE_ID_FONT_NAME,
@@ -1431,6 +1999,39 @@ def reload_master_values() -> None:
         CODE_ID_DEFAULT_MAIN_SASH_RATIO_2,
     )
 
+    CMD_BATCH_EXTENSIONS = _load_normalized_extensions(CODE_GROUP_CMD_EXTENSIONS)
+    WSCRIPT_BATCH_EXTENSIONS = _load_normalized_extensions(
+        CODE_GROUP_WSCRIPT_EXTENSIONS
+    )
+    SUPPORTED_BATCH_EXTENSIONS = tuple(
+        dict.fromkeys((*CMD_BATCH_EXTENSIONS, *WSCRIPT_BATCH_EXTENSIONS))
+    )
+
+    BATCH_POLL_INTERVAL_MS = fws_common_master.get_code_value(
+        CODE_GROUP_APP_SETTINGS,
+        CODE_ID_BATCH_POLL_INTERVAL_MS,
+    )
+    SOURCE_TREE_DEFAULT_HEIGHT_LINES = fws_common_master.get_code_value(
+        CODE_GROUP_APP_SETTINGS,
+        CODE_ID_SOURCE_TREE_DEFAULT_HEIGHT_LINES,
+    )
+    SOURCE_TREE_MIN_HEIGHT_LINES = fws_common_master.get_code_value(
+        CODE_GROUP_APP_SETTINGS,
+        CODE_ID_SOURCE_TREE_MIN_HEIGHT_LINES,
+    )
+    SOURCE_TREE_MAX_HEIGHT_LINES = fws_common_master.get_code_value(
+        CODE_GROUP_APP_SETTINGS,
+        CODE_ID_SOURCE_TREE_MAX_HEIGHT_LINES,
+    )
+    SOURCE_TREE_LINE_HEIGHT_PX = fws_common_master.get_code_value(
+        CODE_GROUP_APP_SETTINGS,
+        CODE_ID_SOURCE_TREE_LINE_HEIGHT_PX,
+    )
+    CONFIRM_DIALOG_MAX_PREVIEW_ITEMS = fws_common_master.get_code_value(
+        CODE_GROUP_APP_SETTINGS,
+        CODE_ID_CONFIRM_DIALOG_MAX_PREVIEW_ITEMS,
+    )
+
 
 def get_message(
     message_id: str,
@@ -1452,8 +2053,34 @@ def get_message(
     """
     return fws_common_master.get_message(message_id, params)
 #endregion
+
+
+#region Private Functions
+def _load_normalized_extensions(code_group_id: str) -> tuple[str, ...]:
+    """
+    Summary:
+        共通マスタの指定コードグループから拡張子一覧を正規化して取得します。
+    Description:
+        辞書キーを前後空白トリム・小文字化し、空文字を除外した上で先頭ドットを補完し、
+        登録順を維持して重複除去したタプルを返却します。
+    Args:
+        code_group_id: str - 読み込む拡張子コードグループID。
+    Returns:
+        tuple[str, ...] - 正規化済み拡張子タプル（例: (".bat", ".cmd")）。
+    """
+    raw_values: dict[Any, str] = fws_common_master.get_code_value(code_group_id)
+    normalized_items: list[str] = []
+    for raw_ext in raw_values:
+        ext: str = str(raw_ext).strip().lower()
+        if not ext:
+            continue
+        if not ext.startswith("."):
+            ext = f".{ext}"
+        normalized_items.append(ext)
+    return tuple(dict.fromkeys(normalized_items))
+#endregion
 <<<FWS_FILE_END path="constant/fws_const_file_workflow_filer.py" >>>
-<<<FWS_FILE_BEGIN path="constant/fws_types_file_workflow_filer.py" sha256="08cdc3e9d354ebc897054ad70d3b0e7509158242cf3a35c8b75070e0e3e125d1" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="constant/fws_types_file_workflow_filer.py" sha256="fcb1bfcb0f450137a9b92423182563252c80e5852123294ca70d3ae7cf32dc77" eof_nl="1" >>>
 """
 Summary:
     FWS 3ペインファイルワークフロー用の TypedDict 型定義モジュール。
@@ -1463,7 +2090,7 @@ Description:
 Attachment:
     なし
 Version:
-    1.5.0.0
+    1.6.0.0
 """
 
 #region imports
@@ -1552,13 +2179,13 @@ class FwsBatchLaunchPlan(TypedDict):
     work_dir: str
     """str - 解決済み作業ディレクトリパス"""
     cwd: str
-    """str - subprocess 起動時のカレントディレクトリ（.bat/.cmd は作業ディレクトリ、.vbs はスクリプト親フォルダ）"""
+    """str - subprocess 起動時のカレントディレクトリ（GC0002 は作業ディレクトリ、GC0003 はスクリプト親フォルダ）"""
     command_args: list[str]
     """list[str] - subprocess へ渡す起動引数リスト"""
     wait_for_exit: bool
-    """bool - True の場合は完了まで同期待機（.vbs）、False の場合は非同期起動（.bat / .cmd）"""
+    """bool - True の場合は完了まで同期待機（GC0003、既定 .vbs / .vbe）、False の場合は非同期起動（GC0002、既定 .bat / .cmd）"""
     create_new_console: bool
-    """bool - True の場合は Windows で CREATE_NEW_CONSOLE を付与（.bat / .cmd）"""
+    """bool - True の場合は Windows で CREATE_NEW_CONSOLE を付与（GC0002、既定 .bat / .cmd）"""
 
 
 class FwsSourceBlockTypeEnum(StrEnum):
@@ -1585,7 +2212,7 @@ class FwsSourceBlock(TypedDict):
         参照元（左ペイン）の1ブロック分の構成情報を表す辞書型定義。
     Description:
         ブロック種別、任意の見出し、対象値（ルートディレクトリまたはURL/パス）、
-        ツリー表示行数、および折りたたみ状態を保持します。
+        ツリー表示行数、折りたたみ状態、ソート状態、および検索状態を保持します。
     Example:
         block: FwsSourceBlock = {
             "block_type": FwsSourceBlockTypeEnum.DIRTREE.value,
@@ -1593,6 +2220,10 @@ class FwsSourceBlock(TypedDict):
             "target_value": "C:/src",
             "height_lines": 8,
             "is_collapsed": False,
+            "sort_column": "NAME",
+            "sort_descending": False,
+            "search_query": "",
+            "search_target": "BOTH",
         }
         # -> {'block_type': 'DIRTREE', 'title': '入力元A', ...}
     """
@@ -1607,6 +2238,14 @@ class FwsSourceBlock(TypedDict):
     """int - DIRTREE ブロックのツリー表示行数"""
     is_collapsed: bool
     """bool - 折りたたみ状態の場合は True"""
+    sort_column: str
+    """str - DIRTREE ブロックのソート対象列（NAME / MTIME / SIZE）"""
+    sort_descending: bool
+    """bool - DIRTREE ブロックの降順ソートフラグ"""
+    search_query: str
+    """str - DIRTREE ブロックの検索クエリ文字列"""
+    search_target: str
+    """str - DIRTREE ブロックの検索対象区分（BOTH / FOLDER / FILE）"""
 
 
 class FwsWorkflowPreset(TypedDict):
@@ -1614,7 +2253,7 @@ class FwsWorkflowPreset(TypedDict):
     Summary:
         SQLite DB に永続化されるワークフロープリセット1件を表す辞書型定義。
     Description:
-        プリセット名、参照元ブロック一覧、作業領域・出力先の各ルートディレクトリ、
+        プリセット名、参照元ブロック一覧、作業領域・出力先の各ルートディレクトリおよび表示状態、
         バッチファイルパス、および作成・更新日時を保持します。
     Example:
         preset: FwsWorkflowPreset = {
@@ -1626,11 +2265,23 @@ class FwsWorkflowPreset(TypedDict):
                     "target_value": "C:/src",
                     "height_lines": 8,
                     "is_collapsed": False,
+                    "sort_column": "NAME",
+                    "sort_descending": False,
+                    "search_query": "",
+                    "search_target": "BOTH",
                 }
             ],
             "work_root_dir": "C:/work",
             "dest_root_dir": "C:/dest",
             "batch_file_path": "C:/tools/run.bat",
+            "work_sort_column": "NAME",
+            "work_sort_descending": False,
+            "work_search_query": "",
+            "work_search_target": "BOTH",
+            "dest_sort_column": "NAME",
+            "dest_sort_descending": False,
+            "dest_search_query": "",
+            "dest_search_target": "BOTH",
             "created_at": "2026-12-30 12:00:00",
             "updated_at": "2026-12-30 12:00:00",
         }
@@ -1647,13 +2298,29 @@ class FwsWorkflowPreset(TypedDict):
     """str - 出力先（右ペイン）ルートディレクトリパス"""
     batch_file_path: str
     """str - 実行バッチ／VBSファイルパス"""
+    work_sort_column: str
+    """str - 作業領域（中央ペイン）のソート対象列（NAME / MTIME / SIZE）"""
+    work_sort_descending: bool
+    """bool - 作業領域（中央ペイン）の降順ソートフラグ"""
+    work_search_query: str
+    """str - 作業領域（中央ペイン）の検索クエリ文字列"""
+    work_search_target: str
+    """str - 作業領域（中央ペイン）の検索対象区分（BOTH / FOLDER / FILE）"""
+    dest_sort_column: str
+    """str - 出力先（右ペイン）のソート対象列（NAME / MTIME / SIZE）"""
+    dest_sort_descending: bool
+    """bool - 出力先（右ペイン）の降順ソートフラグ"""
+    dest_search_query: str
+    """str - 出力先（右ペイン）の検索クエリ文字列"""
+    dest_search_target: str
+    """str - 出力先（右ペイン）の検索対象区分（BOTH / FOLDER / FILE）"""
     created_at: str
     """str - 登録日時文字列"""
     updated_at: str
     """str - 最終更新日時文字列"""
 #endregion
 <<<FWS_FILE_END path="constant/fws_types_file_workflow_filer.py" >>>
-<<<FWS_FILE_BEGIN path="data/init_db.sql" sha256="a2daa631ca3b57b707f8a3a8e9b888a4b5ceb739e5e2a10830736108124337ce" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="data/init_db.sql" sha256="6e78e539bb3bcc7e51666feb76ffefcdad4bfc698c644dfe76c555a626f99f34" eof_nl="1" >>>
 -- fws_file_workflow_filer DB初期化SQL（fws_master_common ATTACH 実行用）
 -- プリセットテーブル（自アプリDB側）
 CREATE TABLE IF NOT EXISTS workflow_presets (
@@ -1661,6 +2328,14 @@ CREATE TABLE IF NOT EXISTS workflow_presets (
     work_root_dir TEXT NOT NULL DEFAULT '',
     dest_root_dir TEXT NOT NULL DEFAULT '',
     batch_file_path TEXT NOT NULL DEFAULT '',
+    work_sort_column TEXT NOT NULL DEFAULT 'NAME',
+    work_sort_descending INTEGER NOT NULL DEFAULT 0,
+    work_search_query TEXT NOT NULL DEFAULT '',
+    work_search_target TEXT NOT NULL DEFAULT 'BOTH',
+    dest_sort_column TEXT NOT NULL DEFAULT 'NAME',
+    dest_sort_descending INTEGER NOT NULL DEFAULT 0,
+    dest_search_query TEXT NOT NULL DEFAULT '',
+    dest_search_target TEXT NOT NULL DEFAULT 'BOTH',
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
@@ -1673,6 +2348,10 @@ CREATE TABLE IF NOT EXISTS workflow_preset_source_blocks (
     target_value TEXT NOT NULL DEFAULT '',
     height_lines INTEGER NOT NULL DEFAULT 8,
     is_collapsed INTEGER NOT NULL DEFAULT 0,
+    sort_column TEXT NOT NULL DEFAULT 'NAME',
+    sort_descending INTEGER NOT NULL DEFAULT 0,
+    search_query TEXT NOT NULL DEFAULT '',
+    search_target TEXT NOT NULL DEFAULT 'BOTH',
     PRIMARY KEY (preset_name, block_order)
 );
 
@@ -1809,6 +2488,126 @@ INSERT OR IGNORE INTO fws_master_common.master_code_value (
     '0.67',
     '横3分割第2サッシュ初期比率',
     'メイン画面横3分割ペインの第2サッシュ初期位置比率（0.0〜1.0）'
+),
+(
+    'T0008',
+    'GC0002',
+    'C0007',
+    '2026-01-01',
+    '9999-12-31',
+    1,
+    'str',
+    '.bat',
+    'バッチファイル',
+    'CMD 非同期実行の対象拡張子（バッチファイル）'
+),
+(
+    'T0008',
+    'GC0002',
+    'C0008',
+    '2026-01-01',
+    '9999-12-31',
+    2,
+    'str',
+    '.cmd',
+    'コマンドスクリプト',
+    'CMD 非同期実行の対象拡張子（コマンドスクリプト）'
+),
+(
+    'T0008',
+    'GC0003',
+    'C0009',
+    '2026-01-01',
+    '9999-12-31',
+    1,
+    'str',
+    '.vbs',
+    'VBScript',
+    'WScript 同期実行の対象拡張子（VBScript）'
+),
+(
+    'T0008',
+    'GC0003',
+    'C0010',
+    '2026-01-01',
+    '9999-12-31',
+    2,
+    'str',
+    '.vbe',
+    '暗号化 VBScript',
+    'WScript 同期実行の対象拡張子（暗号化 VBScript）'
+),
+(
+    'T0008',
+    'GC0004',
+    'C0011',
+    '2026-01-01',
+    '9999-12-31',
+    1,
+    'int',
+    '500',
+    '非同期バッチ終了監視間隔(ms)',
+    '非同期バッチプロセスの終了状態をポーリング監視する間隔（ミリ秒）'
+),
+(
+    'T0008',
+    'GC0004',
+    'C0012',
+    '2026-01-01',
+    '9999-12-31',
+    2,
+    'int',
+    '8',
+    '参照元ツリー既定表示行数',
+    '参照元ディレクトリツリーブロック新規追加時の既定表示行数'
+),
+(
+    'T0008',
+    'GC0004',
+    'C0013',
+    '2026-01-01',
+    '9999-12-31',
+    3,
+    'int',
+    '3',
+    '参照元ツリー最小表示行数',
+    '参照元ディレクトリツリーブロックの最小表示行数'
+),
+(
+    'T0008',
+    'GC0004',
+    'C0014',
+    '2026-01-01',
+    '9999-12-31',
+    4,
+    'int',
+    '40',
+    '参照元ツリー最大表示行数',
+    '参照元ディレクトリツリーブロックの最大表示行数'
+),
+(
+    'T0008',
+    'GC0004',
+    'C0015',
+    '2026-01-01',
+    '9999-12-31',
+    5,
+    'int',
+    '20',
+    '参照元ツリー1行あたり高さ(px)',
+    '参照元ディレクトリツリーのリサイズ計算用1行あたりピクセル高さ'
+),
+(
+    'T0008',
+    'GC0004',
+    'C0016',
+    '2026-01-01',
+    '9999-12-31',
+    6,
+    'int',
+    '10',
+    '確認ダイアログ最大一覧表示件数',
+    '複数件上書きコピー・削除確認ダイアログへ一覧表示する対象件数の上限'
 );
 
 INSERT OR IGNORE INTO fws_master_common.master_messages (
@@ -1922,14 +2721,6 @@ INSERT OR IGNORE INTO fws_master_common.master_messages (
     '9999-12-31',
     'コピーをキャンセルしました。',
     '上書きコピー確認キャンセル通知'
-),
-(
-    'T0008',
-    'W108',
-    '2026-01-01',
-    '9999-12-31',
-    '有効なバッチまたは VBS ファイル（.bat / .cmd / .vbs）を指定してください: {0}',
-    'バッチ・VBSファイル不正警告'
 ),
 (
     'T0008',
@@ -2082,6 +2873,142 @@ INSERT OR IGNORE INTO fws_master_common.master_messages (
     '9999-12-31',
     'フロー「{0}」を削除しますか？',
     'フロー削除確認'
+),
+(
+    'T0008',
+    'I109',
+    '2026-01-01',
+    '9999-12-31',
+    '{0} 件のコピーが完了しました -> {1}',
+    '複数件コピー完了通知'
+),
+(
+    'T0008',
+    'W117',
+    '2026-01-01',
+    '9999-12-31',
+    '選択項目内にコピー先で同名衝突する項目が含まれているためコピーできません: {0}',
+    '複数選択コピー時の同名衝突警告'
+),
+(
+    'T0008',
+    'W118',
+    '2026-01-01',
+    '9999-12-31',
+    '有効な実行ファイル（{1}）を指定してください: {0}',
+    '実行対象ファイル拡張子不正・不存在警告'
+),
+(
+    'T0008',
+    'Q104',
+    '2026-01-01',
+    '9999-12-31',
+    'コピー先に同名のファイル・フォルダが {0} 件存在します。上書きコピーを実行しますか？\n\nコピー先: {1}\n対象:\n{2}',
+    '複数件上書きコピー実行前確認'
+),
+(
+    'T0008',
+    'I110',
+    '2026-01-01',
+    '9999-12-31',
+    '移動が完了しました: {0} -> {1}',
+    '移動完了通知'
+),
+(
+    'T0008',
+    'I111',
+    '2026-01-01',
+    '9999-12-31',
+    '{0} 件の移動が完了しました -> {1}',
+    '複数移動完了通知'
+),
+(
+    'T0008',
+    'W119',
+    '2026-01-01',
+    '9999-12-31',
+    '移動をキャンセルしました。',
+    '上書き移動確認キャンセル通知'
+),
+(
+    'T0008',
+    'W120',
+    '2026-01-01',
+    '9999-12-31',
+    '移動元が参照元（左ペイン）ルートと同一のため移動できません: {0}',
+    '参照元ルート同一時の移動拒否警告'
+),
+(
+    'T0008',
+    'W121',
+    '2026-01-01',
+    '9999-12-31',
+    '作業領域のルートフォルダ自体は移動できません: {0}',
+    '作業領域ルート自体の移動拒否警告'
+),
+(
+    'T0008',
+    'E106',
+    '2026-01-01',
+    '9999-12-31',
+    '移動に失敗しました: {0}',
+    '移動コピー処理エラー'
+),
+(
+    'T0008',
+    'E107',
+    '2026-01-01',
+    '9999-12-31',
+    '右ペインへのコピーは完了しましたが、移動元の削除に失敗しました: {0}',
+    '移動後元削除エラー'
+),
+(
+    'T0008',
+    'Q105',
+    '2026-01-01',
+    '9999-12-31',
+    '同名の{0}が既に存在します。上書き移動（コピー完了後に移動元を削除）を実行しますか？\n\n移動元: {1}\n移動先: {2}',
+    '単一上書き移動確認'
+),
+(
+    'T0008',
+    'Q106',
+    '2026-01-01',
+    '9999-12-31',
+    '移動先に同名のファイル・フォルダが {0} 件存在します。上書き移動（コピー完了後に移動元を削除）を実行しますか？\n\n移動先: {1}\n対象:\n{2}',
+    '複数上書き移動確認'
+),
+(
+    'T0008',
+    'Q107',
+    '2026-01-01',
+    '9999-12-31',
+    '次の{0}をコピーしますか？\n\nコピー元: {1}\nコピー先: {2}',
+    '単一コピー実行前確認'
+),
+(
+    'T0008',
+    'Q108',
+    '2026-01-01',
+    '9999-12-31',
+    '選択された {0} 件のファイル・フォルダをコピーしますか？\n\nコピー先: {1}\n対象:\n{2}',
+    '複数コピー実行前確認'
+),
+(
+    'T0008',
+    'Q109',
+    '2026-01-01',
+    '9999-12-31',
+    '次の{0}を移動（コピー完了後に移動元を削除）しますか？\n\n移動元: {1}\n移動先: {2}',
+    '単一移動実行前確認'
+),
+(
+    'T0008',
+    'Q110',
+    '2026-01-01',
+    '9999-12-31',
+    '選択された {0} 件のファイル・フォルダを移動（コピー完了後に移動元を削除）しますか？\n\n移動先: {1}\n対象:\n{2}',
+    '複数移動実行前確認'
 );
 <<<FWS_FILE_END path="data/init_db.sql" >>>
 <<<FWS_FILE_BEGIN path="fws_file_workflow_filer.pyw" sha256="5e97fad916944360cd5a535381f9b1d5d805e032d93cbac901c308eb84f88841" eof_nl="1" >>>
@@ -2148,7 +3075,7 @@ def main() -> None:
 if __name__ == "__main__":
     main()
 <<<FWS_FILE_END path="fws_file_workflow_filer.pyw" >>>
-<<<FWS_FILE_BEGIN path="views/event/fws_event_file_workflow_filer.py" sha256="c99200780aef343eca8dafd1c59800ecf2bef062ae451f3170099ba01fa1bbe8" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/event/fws_event_file_workflow_filer.py" sha256="746f543acfed980c15dbdef84fd6b44576669ee23fe0606e67a1c3933b3542b5" eof_nl="1" >>>
 """
 Summary:
     FWS 3ペインファイルワークフロー メイン画面のイベント制御モジュール。
@@ -2156,16 +3083,17 @@ Description:
     ビジネスロジックおよびメイン画面ビューを統括し、セッション復元・保存、
     ワークフロープリセットの選択・保存・削除、Ctrl+Alt+F5 全体リフレッシュ、
     3ペイン各ルート変更監視・参照元同一ルート時のファイル操作自動制御、
-    参照元の一時コピー閲覧起動、段階コピー（左→中央／中央→右）、およびバッチ実行・非同期終了監視を制御します。
+    参照元の一時コピー閲覧起動、段階コピー（左→中央／中央→右）、中央→右の移動、およびバッチ実行・非同期終了監視を制御します。
 ScreenName:
     FWS 3ペインファイルワークフロー メイン画面
 Attachment:
     なし
 Version:
-    1.5.0.0
+    1.6.0.0
 """
 
 #region imports
+from collections.abc import Sequence
 from pathlib import Path
 import tkinter as tk
 from typing import Any
@@ -2310,6 +3238,18 @@ class FwsEventFileWorkflowFiler:
                 fws_const_file_workflow_filer.APP_TOOL_ID,
             )
             fws_const_file_workflow_filer.reload_master_values()
+            preview_limit: int = (
+                fws_const_file_workflow_filer.CONFIRM_DIALOG_MAX_PREVIEW_ITEMS
+            )
+            self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_source_pane_obj.set_confirm_preview_limit_all(
+                preview_limit
+            )
+            self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.fws_directory_explorer_obj.fws_directory_viewer_obj.set_confirm_preview_limit(
+                preview_limit
+            )
+            self._fws_view_file_workflow_filer_obj.fws_directory_explorer_dest_obj.fws_directory_viewer_obj.set_confirm_preview_limit(
+                preview_limit
+            )
             self._fws_view_file_workflow_filer_obj.refresh_font_and_theme()
             self._reload_preset_names()
 
@@ -2395,8 +3335,22 @@ class FwsEventFileWorkflowFiler:
             fws_view_component_file_workflow_filer_source_pane_obj.set_source_blocks_data(
                 preset["source_blocks"]
             )
-            fws_directory_explorer_work_obj.set_root_dir(preset["work_root_dir"])
-            fws_directory_explorer_dest_obj.set_root_dir(preset["dest_root_dir"])
+            self._apply_explorer_view_state(
+                fws_directory_explorer_work_obj,
+                preset["work_root_dir"],
+                preset["work_sort_column"],
+                preset["work_sort_descending"],
+                preset["work_search_query"],
+                preset["work_search_target"],
+            )
+            self._apply_explorer_view_state(
+                fws_directory_explorer_dest_obj,
+                preset["dest_root_dir"],
+                preset["dest_sort_column"],
+                preset["dest_sort_descending"],
+                preset["dest_search_query"],
+                preset["dest_search_target"],
+            )
             self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.set_batch_file_path(
                 preset["batch_file_path"]
             )
@@ -2479,12 +3433,36 @@ class FwsEventFileWorkflowFiler:
                 ):
                     return
 
+            (
+                work_sort_column,
+                work_sort_descending,
+                work_search_query,
+                work_search_target,
+            ) = self._get_explorer_view_state(
+                self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.fws_directory_explorer_obj
+            )
+            (
+                dest_sort_column,
+                dest_sort_descending,
+                dest_search_query,
+                dest_search_target,
+            ) = self._get_explorer_view_state(
+                self._fws_view_file_workflow_filer_obj.fws_directory_explorer_dest_obj
+            )
             saved_name: str = self._fws_business_file_workflow_filer_obj.save_preset(
                 preset_name,
                 self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_source_pane_obj.get_source_blocks_data(),
                 self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.fws_directory_explorer_obj.get_root_dir(),
                 self._fws_view_file_workflow_filer_obj.fws_directory_explorer_dest_obj.get_root_dir(),
                 self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.get_batch_file_path(),
+                work_sort_column,
+                work_sort_descending,
+                work_search_query,
+                work_search_target,
+                dest_sort_column,
+                dest_sort_descending,
+                dest_search_query,
+                dest_search_target,
             )
             self._reload_preset_names()
             fws_view_component_file_workflow_filer_preset_bar_obj.set_preset_name(
@@ -2679,16 +3657,16 @@ class FwsEventFileWorkflowFiler:
     @fws_gui_wgt_window.on_event(
         fws_view_component_file_workflow_filer_source_pane.FwsViewComponentFileWorkflowFilerSourcePane.EVENT_BTN_COPY_TO_WORK_CLICK
     )
-    def btn_copy_to_work_click(self, source_selected_path: str) -> None:
+    def btn_copy_to_work_click(self, source_selected_paths: list[str]) -> None:
         """
         Summary:
             参照元（左ペイン）ブロックの選択項目を作業領域（中央ペイン）へコピーします。
         Args:
-            source_selected_path: str - コピー元ツリーブロックで選択中のパス。
+            source_selected_paths: list[str] - コピー元ツリーブロックで選択中のパスリスト。
         Returns:
             None - 戻り値なし。
         UserAction:
-            「中央へコピー →」ボタンクリック - 安全検証および必要時の上書き確認後に中央ペインへコピーされる。
+            「中央へコピー →」ボタンクリック - 安全検証および確認ダイアログ承認後に中央ペインへコピーされる。
         """
         fws_directory_explorer_work_obj: (
             fws_gui_wgt_directory_explorer.FwsDirectoryExplorer
@@ -2697,7 +3675,7 @@ class FwsEventFileWorkflowFiler:
             self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_source_pane_obj.get_all_dirtree_root_dirs()
         )
         self._execute_copy_between_panes(
-            source_selected_path,
+            source_selected_paths,
             fws_directory_explorer_work_obj,
             protected_source_roots,
         )
@@ -2734,7 +3712,7 @@ class FwsEventFileWorkflowFiler:
     def btn_browse_batch_click(self) -> None:
         """
         Summary:
-            バッチ参照ボタン押下時に .bat / .cmd / .vbs ファイル選択ダイアログを表示します。
+            バッチ参照ボタン押下時に実行対象ファイル（共通マスタ GC0002 / GC0003、既定 .bat / .cmd / .vbs / .vbe）の選択ダイアログを表示します。
         Args:
             なし
         Returns:
@@ -2757,14 +3735,42 @@ class FwsEventFileWorkflowFiler:
         elif work_root and Path(work_root).is_dir():
             initial_dir = work_root
 
+        filetypes_list: list[tuple[str, str]] = []
+        if fws_const_file_workflow_filer.SUPPORTED_BATCH_EXTENSIONS:
+            filetypes_list.append(
+                (
+                    "実行対象ファイル",
+                    " ".join(
+                        f"*{ext}"
+                        for ext in fws_const_file_workflow_filer.SUPPORTED_BATCH_EXTENSIONS
+                    ),
+                )
+            )
+        if fws_const_file_workflow_filer.CMD_BATCH_EXTENSIONS:
+            filetypes_list.append(
+                (
+                    "CMD バッチ",
+                    " ".join(
+                        f"*{ext}"
+                        for ext in fws_const_file_workflow_filer.CMD_BATCH_EXTENSIONS
+                    ),
+                )
+            )
+        if fws_const_file_workflow_filer.WSCRIPT_BATCH_EXTENSIONS:
+            filetypes_list.append(
+                (
+                    "WScript",
+                    " ".join(
+                        f"*{ext}"
+                        for ext in fws_const_file_workflow_filer.WSCRIPT_BATCH_EXTENSIONS
+                    ),
+                )
+            )
+        filetypes_list.append(("すべてのファイル", "*.*"))
+
         selected_file: str = fws_gui_util_dialog.ask_open_file(
             "実行バッチファイル選択",
-            filetypes=(
-                ("バッチ / VBS ファイル", "*.bat *.cmd *.vbs"),
-                ("バッチファイル", "*.bat *.cmd"),
-                ("VBScript ファイル", "*.vbs"),
-                ("すべてのファイル", "*.*"),
-            ),
+            filetypes=tuple(filetypes_list),
             initialdir=initial_dir,
             parent=self._fws_view_file_workflow_filer_obj,
         )
@@ -2780,18 +3786,18 @@ class FwsEventFileWorkflowFiler:
     def btn_run_batch_click(self) -> None:
         """
         Summary:
-            バッチ実行ボタン押下時に安全検証を行い、.vbs は同期実行、.bat / .cmd は非同期起動・終了監視します。
+            バッチ実行ボタン押下時に安全検証を行い、GC0003（既定 .vbs / .vbe）は同期実行、GC0002（既定 .bat / .cmd）は非同期起動・終了監視します。
         Description:
             起動計画の wait_for_exit に応じて実行方式を切り替えます。
-            .vbs の同期実行では開始通知の即時描画後に run_batch_sync() で完了まで待機し、
+            GC0003（既定 .vbs / .vbe）の同期実行では開始通知の即時描画後に run_batch_sync() で完了まで待機し、
             終了後に中央ペインを更新して結果を通知します。
-            .bat / .cmd の非同期実行では専用コンソールで起動し、after() ポーリングで終了を検知します。
+            GC0002（既定 .bat / .cmd）の非同期実行では専用コンソールで起動し、after() ポーリングで終了を検知します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         UserAction:
-            バッチ実行ボタンクリック - .vbs は完了まで待機し、.bat / .cmd は専用コンソールで起動して終了検知時に中央ペインが自動更新される。
+            バッチ実行ボタンクリック - GC0003（既定 .vbs / .vbe）は完了まで待機し、GC0002（既定 .bat / .cmd）は専用コンソールで起動して終了検知時に中央ペインが自動更新される。
         """
         fws_view_component_file_workflow_filer_work_pane_obj: (
             fws_view_component_file_workflow_filer_work_pane.FwsViewComponentFileWorkflowFilerWorkPane
@@ -2873,7 +3879,7 @@ class FwsEventFileWorkflowFiler:
         Returns:
             None - 戻り値なし。
         UserAction:
-            「右へコピー →」ボタンクリック - 安全検証および必要時の上書き確認後に右ペインへコピーされる。
+            「右へコピー →」ボタンクリック - 安全検証および確認ダイアログ承認後に右ペインへコピーされる。
         """
         fws_directory_explorer_work_obj: (
             fws_gui_wgt_directory_explorer.FwsDirectoryExplorer
@@ -2885,10 +3891,116 @@ class FwsEventFileWorkflowFiler:
             self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_source_pane_obj.get_all_dirtree_root_dirs()
         )
         self._execute_copy_between_panes(
-            fws_directory_explorer_work_obj.fws_directory_viewer_obj.get_selected_path(),
+            fws_directory_explorer_work_obj.fws_directory_viewer_obj.get_selected_paths(),
             fws_directory_explorer_dest_obj,
             protected_source_roots,
         )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_file_workflow_filer_work_pane.FwsViewComponentFileWorkflowFilerWorkPane.EVENT_BTN_MOVE_TO_DEST_CLICK
+    )
+    def btn_move_to_dest_click(self) -> None:
+        """
+        Summary:
+            作業領域（中央ペイン）の選択項目を出力先（右ペイン）へ移動します（コピー完了後に移動元を削除）。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            「右へ移動 →」ボタンクリック - 安全検証および確認ダイアログ承認後に右ペインへコピーし、完了後に移動元を削除する。
+        """
+        fws_directory_viewer_work_obj: (
+            fws_gui_wgt_directory_viewer.FwsDirectoryViewer
+        ) = self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.fws_directory_explorer_obj.fws_directory_viewer_obj
+        fws_directory_viewer_dest_obj: (
+            fws_gui_wgt_directory_viewer.FwsDirectoryViewer
+        ) = self._fws_view_file_workflow_filer_obj.fws_directory_explorer_dest_obj.fws_directory_viewer_obj
+        work_root: str = fws_directory_viewer_work_obj.get_root_dir()
+        dest_root: str = fws_directory_viewer_dest_obj.get_root_dir()
+        protected_source_roots: list[str] = (
+            self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_source_pane_obj.get_all_dirtree_root_dirs()
+        )
+
+        try:
+            plans: list[fws_types_file_workflow_filer.FwsCopyPlan] = (
+                self._fws_business_file_workflow_filer_obj.build_move_plans(
+                    fws_directory_viewer_work_obj.get_selected_paths(),
+                    work_root,
+                    fws_directory_viewer_dest_obj.get_primary_selected_path(),
+                    dest_root,
+                    protected_source_roots,
+                )
+            )
+        except ValueError as err:
+            self._notify_warning_text(str(err))
+            return
+
+        confirm_message: str = self._build_transfer_confirm_message(
+            plans,
+            fws_const_file_workflow_filer.MSG_CONFIRM_MOVE,
+            fws_const_file_workflow_filer.MSG_CONFIRM_MOVE_OVERWRITE,
+            fws_const_file_workflow_filer.MSG_CONFIRM_MOVE_MULTI,
+            fws_const_file_workflow_filer.MSG_CONFIRM_MOVE_MULTI_OVERWRITE,
+        )
+        if not fws_gui_util_dialog.ask_yes_no(
+            fws_const_file_workflow_filer.WINDOW_TITLE,
+            confirm_message,
+            parent=self._fws_view_file_workflow_filer_obj,
+        ):
+            self._notify_warning(
+                fws_const_file_workflow_filer.MSG_WARN_MOVE_CANCELED
+            )
+            return
+
+        # ステップ1: コピー完了まで移動元を保持するため先にコピーを実行する
+        try:
+            results: list[fws_types_file_workflow_filer.FwsCopyResult] = (
+                self._fws_business_file_workflow_filer_obj.execute_copy_plans(
+                    plans,
+                    protected_source_roots,
+                    dest_root,
+                )
+            )
+        except ValueError as err:
+            self._notify_warning_text(str(err))
+            return
+        except Exception as err:
+            self._notify_error(
+                fws_const_file_workflow_filer.MSG_ERR_MOVE_FAILED,
+                [str(err)],
+            )
+            return
+
+        # ステップ2: コピー成功後に移動元を削除する（失敗時は両ペイン更新の上で部分完了エラーを通知）
+        try:
+            self._fws_business_file_workflow_filer_obj.delete_moved_sources(
+                plans,
+                work_root,
+                protected_source_roots,
+            )
+        except Exception as err:
+            fws_directory_viewer_dest_obj.refresh(preserve_state=True)
+            fws_directory_viewer_work_obj.refresh(preserve_state=True)
+            self._notify_error(
+                fws_const_file_workflow_filer.MSG_ERR_MOVE_DELETE_FAILED,
+                [str(err)],
+            )
+            return
+
+        # ステップ3: 右ペイン・中央ペインを更新して完了通知を表示する
+        fws_directory_viewer_dest_obj.refresh(preserve_state=True)
+        fws_directory_viewer_work_obj.refresh(preserve_state=True)
+        if len(results) == 1:
+            self._notify_info(
+                fws_const_file_workflow_filer.MSG_INFO_MOVE_COMPLETED,
+                [results[0]["source_path"], results[0]["dest_path"]],
+            )
+        else:
+            self._notify_info(
+                fws_const_file_workflow_filer.MSG_INFO_MOVE_MULTI_COMPLETED,
+                [len(results), plans[0]["dest_dir"]],
+            )
 
     @fws_gui_wgt_window.on_event(
         fws_gui_wgt_directory_explorer.FwsDirectoryExplorer.EVENT_ENT_DIRECTORY_EXPLORER_ROOT_CHANGE,
@@ -3003,24 +4115,59 @@ class FwsEventFileWorkflowFiler:
             # 初回起動時（キー未存在）のみ空のツリーブロックを1件用意する
             fws_view_component_file_workflow_filer_source_pane_obj.add_dirtree_block()
 
-        # 保存済みルートが実在ディレクトリの場合のみ反映し、未設定・未存在時は空欄のまま維持する
-        pane_session_pairs: tuple[
-            tuple[fws_gui_wgt_directory_explorer.FwsDirectoryExplorer, str],
+        # 保存済みルートが実在ディレクトリの場合のみ反映し、未設定・未存在時は空欄のまま表示状態を復元する
+        pane_session_specs: tuple[
+            tuple[
+                fws_gui_wgt_directory_explorer.FwsDirectoryExplorer,
+                str,
+                str,
+                str,
+                str,
+                str,
+            ],
             ...,
         ] = (
             (
                 self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.fws_directory_explorer_obj,
                 fws_const_file_workflow_filer.SESSION_KEY_WORK_ROOT_DIR,
+                fws_const_file_workflow_filer.SESSION_KEY_WORK_SORT_COLUMN,
+                fws_const_file_workflow_filer.SESSION_KEY_WORK_SORT_DESCENDING,
+                fws_const_file_workflow_filer.SESSION_KEY_WORK_SEARCH_QUERY,
+                fws_const_file_workflow_filer.SESSION_KEY_WORK_SEARCH_TARGET,
             ),
             (
                 self._fws_view_file_workflow_filer_obj.fws_directory_explorer_dest_obj,
                 fws_const_file_workflow_filer.SESSION_KEY_DEST_ROOT_DIR,
+                fws_const_file_workflow_filer.SESSION_KEY_DEST_SORT_COLUMN,
+                fws_const_file_workflow_filer.SESSION_KEY_DEST_SORT_DESCENDING,
+                fws_const_file_workflow_filer.SESSION_KEY_DEST_SEARCH_QUERY,
+                fws_const_file_workflow_filer.SESSION_KEY_DEST_SEARCH_TARGET,
             ),
         )
-        for fws_directory_explorer_obj, session_key in pane_session_pairs:
-            saved_dir: Any = self._session_data.get(session_key)
-            if isinstance(saved_dir, str) and saved_dir and Path(saved_dir).is_dir():
-                fws_directory_explorer_obj.set_root_dir(saved_dir)
+        for (
+            fws_directory_explorer_obj,
+            root_key,
+            sort_col_key,
+            sort_desc_key,
+            search_query_key,
+            search_target_key,
+        ) in pane_session_specs:
+            saved_dir: Any = self._session_data.get(root_key)
+            valid_root_dir: str = (
+                saved_dir
+                if isinstance(saved_dir, str)
+                and saved_dir
+                and Path(saved_dir).is_dir()
+                else ""
+            )
+            self._apply_explorer_view_state(
+                fws_directory_explorer_obj,
+                valid_root_dir,
+                self._session_data.get(sort_col_key, "NAME"),
+                self._session_data.get(sort_desc_key, False),
+                self._session_data.get(search_query_key, ""),
+                self._session_data.get(search_target_key, "BOTH"),
+            )
 
         saved_batch: Any = self._session_data.get(
             fws_const_file_workflow_filer.SESSION_KEY_BATCH_FILE_PATH
@@ -3078,16 +4225,59 @@ class FwsEventFileWorkflowFiler:
                 fws_const_file_workflow_filer.SESSION_KEY_MAIN_SASH_POSITIONS
             ] = main_sash_positions
 
-        self._session_data.pop("source_root_dir", None)
         self._session_data[
             fws_const_file_workflow_filer.SESSION_KEY_SOURCE_BLOCKS
         ] = self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_source_pane_obj.get_source_blocks_data()
+        fws_directory_explorer_work_obj: (
+            fws_gui_wgt_directory_explorer.FwsDirectoryExplorer
+        ) = self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.fws_directory_explorer_obj
+        fws_directory_explorer_dest_obj: (
+            fws_gui_wgt_directory_explorer.FwsDirectoryExplorer
+        ) = self._fws_view_file_workflow_filer_obj.fws_directory_explorer_dest_obj
+        (
+            work_sort_column,
+            work_sort_descending,
+            work_search_query,
+            work_search_target,
+        ) = self._get_explorer_view_state(fws_directory_explorer_work_obj)
+        (
+            dest_sort_column,
+            dest_sort_descending,
+            dest_search_query,
+            dest_search_target,
+        ) = self._get_explorer_view_state(fws_directory_explorer_dest_obj)
+
         self._session_data[
             fws_const_file_workflow_filer.SESSION_KEY_WORK_ROOT_DIR
-        ] = self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.fws_directory_explorer_obj.get_root_dir()
+        ] = fws_directory_explorer_work_obj.get_root_dir()
+        self._session_data[
+            fws_const_file_workflow_filer.SESSION_KEY_WORK_SORT_COLUMN
+        ] = work_sort_column
+        self._session_data[
+            fws_const_file_workflow_filer.SESSION_KEY_WORK_SORT_DESCENDING
+        ] = work_sort_descending
+        self._session_data[
+            fws_const_file_workflow_filer.SESSION_KEY_WORK_SEARCH_QUERY
+        ] = work_search_query
+        self._session_data[
+            fws_const_file_workflow_filer.SESSION_KEY_WORK_SEARCH_TARGET
+        ] = work_search_target
+
         self._session_data[
             fws_const_file_workflow_filer.SESSION_KEY_DEST_ROOT_DIR
-        ] = self._fws_view_file_workflow_filer_obj.fws_directory_explorer_dest_obj.get_root_dir()
+        ] = fws_directory_explorer_dest_obj.get_root_dir()
+        self._session_data[
+            fws_const_file_workflow_filer.SESSION_KEY_DEST_SORT_COLUMN
+        ] = dest_sort_column
+        self._session_data[
+            fws_const_file_workflow_filer.SESSION_KEY_DEST_SORT_DESCENDING
+        ] = dest_sort_descending
+        self._session_data[
+            fws_const_file_workflow_filer.SESSION_KEY_DEST_SEARCH_QUERY
+        ] = dest_search_query
+        self._session_data[
+            fws_const_file_workflow_filer.SESSION_KEY_DEST_SEARCH_TARGET
+        ] = dest_search_target
         self._session_data[
             fws_const_file_workflow_filer.SESSION_KEY_BATCH_FILE_PATH
         ] = self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.get_batch_file_path()
@@ -3189,17 +4379,94 @@ class FwsEventFileWorkflowFiler:
                     [pane_label, pane_root],
                 )
 
+    def _apply_explorer_view_state(
+        self,
+        fws_directory_explorer_obj: fws_gui_wgt_directory_explorer.FwsDirectoryExplorer,
+        root_dir: str,
+        sort_column: Any,
+        sort_descending: Any,
+        search_query: Any,
+        search_target: Any,
+    ) -> None:
+        """
+        Summary:
+            エクスプローラのソート状態・ルートディレクトリ・検索対象・検索クエリを規定順で復元します。
+        Args:
+            fws_directory_explorer_obj: FwsDirectoryExplorer - 復元対象エクスプローラ。
+            root_dir: str - 復元するルートディレクトリパス。
+            sort_column: Any - ソート列識別子。
+            sort_descending: Any - 降順ソートフラグ。
+            search_query: Any - 検索クエリ文字列。
+            search_target: Any - 検索対象区分。
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_directory_viewer_obj: (
+            fws_gui_wgt_directory_viewer.FwsDirectoryViewer
+        ) = fws_directory_explorer_obj.fws_directory_viewer_obj
+        normalized_sort_col: str = (
+            self._fws_business_file_workflow_filer_obj.normalize_sort_column(
+                sort_column
+            )
+        )
+        normalized_search_target: str = (
+            self._fws_business_file_workflow_filer_obj.normalize_search_target(
+                search_target
+            )
+        )
+        normalized_query: str = search_query if isinstance(search_query, str) else ""
+
+        # set_root_dir() が検索欄をクリアするため「ソート → ルート → 検索対象 → 検索クエリ」の順序を厳守する
+        fws_directory_viewer_obj.set_sort_state(
+            fws_gui_wgt_directory_viewer.FwsDirectorySortColumnEnum(
+                normalized_sort_col
+            ),
+            bool(sort_descending),
+        )
+        fws_directory_explorer_obj.set_root_dir(root_dir)
+        fws_directory_viewer_obj.set_search_target(
+            fws_gui_wgt_directory_viewer.FwsDirectorySearchTargetEnum(
+                normalized_search_target
+            )
+        )
+        if normalized_query:
+            fws_directory_viewer_obj.set_search_query(normalized_query)
+
+    def _get_explorer_view_state(
+        self,
+        fws_directory_explorer_obj: fws_gui_wgt_directory_explorer.FwsDirectoryExplorer,
+    ) -> tuple[str, bool, str, str]:
+        """
+        Summary:
+            エクスプローラの現在のソート状態・検索クエリ・検索対象区分をタプルで取得します。
+        Args:
+            fws_directory_explorer_obj: FwsDirectoryExplorer - 取得対象エクスプローラ。
+        Returns:
+            tuple[str, bool, str, str] - (sort_column, sort_descending, search_query, search_target)。
+        """
+        fws_directory_viewer_obj: (
+            fws_gui_wgt_directory_viewer.FwsDirectoryViewer
+        ) = fws_directory_explorer_obj.fws_directory_viewer_obj
+        sort_column, sort_descending = fws_directory_viewer_obj.get_sort_state()
+        search_target = fws_directory_viewer_obj.get_search_target()
+        return (
+            sort_column.value,
+            sort_descending,
+            fws_directory_viewer_obj.get_search_query(),
+            search_target.value,
+        )
+
     def _execute_copy_between_panes(
         self,
-        source_selected_path: str,
+        source_selected_paths: list[str],
         fws_directory_explorer_to_obj: fws_gui_wgt_directory_explorer.FwsDirectoryExplorer,
         protected_source_roots: list[str],
     ) -> None:
         """
         Summary:
-            指定ペイン間のコピー計画検証・上書き確認・実行・コピー先ツリー更新を共通実行します。
+            指定ペイン間の複数選択コピー計画検証・常時確認・実行・コピー先ツリー更新を共通実行します。
         Args:
-            source_selected_path: str - コピー元で選択中のファイルまたはディレクトリパス。
+            source_selected_paths: list[str] - コピー元で選択中のファイルまたはディレクトリパス列。
             fws_directory_explorer_to_obj: FwsDirectoryExplorer - コピー先エクスプローラ。
             protected_source_roots: list[str] - 保護対象の参照元ルートディレクトリ一覧。
         Returns:
@@ -3210,10 +4477,10 @@ class FwsEventFileWorkflowFiler:
         ) = fws_directory_explorer_to_obj.fws_directory_viewer_obj
 
         try:
-            plan: fws_types_file_workflow_filer.FwsCopyPlan = (
-                self._fws_business_file_workflow_filer_obj.build_copy_plan(
-                    source_selected_path,
-                    fws_directory_viewer_to_obj.get_selected_path(),
+            plans: list[fws_types_file_workflow_filer.FwsCopyPlan] = (
+                self._fws_business_file_workflow_filer_obj.build_copy_plans(
+                    source_selected_paths,
+                    fws_directory_viewer_to_obj.get_primary_selected_path(),
                     fws_directory_viewer_to_obj.get_root_dir(),
                     protected_source_roots,
                 )
@@ -3222,26 +4489,27 @@ class FwsEventFileWorkflowFiler:
             self._notify_warning_text(str(err))
             return
 
-        if plan["exists"]:
-            entry_label: str = "フォルダ" if plan["is_dir"] else "ファイル"
-            confirm_message: str = fws_const_file_workflow_filer.get_message(
-                fws_const_file_workflow_filer.MSG_CONFIRM_COPY_OVERWRITE,
-                [entry_label, plan["source_path"], plan["dest_path"]],
+        confirm_message: str = self._build_transfer_confirm_message(
+            plans,
+            fws_const_file_workflow_filer.MSG_CONFIRM_COPY,
+            fws_const_file_workflow_filer.MSG_CONFIRM_COPY_OVERWRITE,
+            fws_const_file_workflow_filer.MSG_CONFIRM_COPY_MULTI,
+            fws_const_file_workflow_filer.MSG_CONFIRM_COPY_MULTI_OVERWRITE,
+        )
+        if not fws_gui_util_dialog.ask_yes_no(
+            fws_const_file_workflow_filer.WINDOW_TITLE,
+            confirm_message,
+            parent=self._fws_view_file_workflow_filer_obj,
+        ):
+            self._notify_warning(
+                fws_const_file_workflow_filer.MSG_WARN_COPY_CANCELED
             )
-            if not fws_gui_util_dialog.ask_yes_no(
-                fws_const_file_workflow_filer.WINDOW_TITLE,
-                confirm_message,
-                parent=self._fws_view_file_workflow_filer_obj,
-            ):
-                self._notify_warning(
-                    fws_const_file_workflow_filer.MSG_WARN_COPY_CANCELED
-                )
-                return
+            return
 
         try:
-            result: fws_types_file_workflow_filer.FwsCopyResult = (
-                self._fws_business_file_workflow_filer_obj.execute_copy(
-                    plan,
+            results: list[fws_types_file_workflow_filer.FwsCopyResult] = (
+                self._fws_business_file_workflow_filer_obj.execute_copy_plans(
+                    plans,
                     protected_source_roots,
                     fws_directory_viewer_to_obj.get_root_dir(),
                 )
@@ -3257,10 +4525,94 @@ class FwsEventFileWorkflowFiler:
             return
 
         fws_directory_viewer_to_obj.refresh(preserve_state=True)
-        self._notify_info(
-            fws_const_file_workflow_filer.MSG_INFO_COPY_COMPLETED,
-            [result["source_path"], result["dest_path"]],
+        if len(results) == 1:
+            self._notify_info(
+                fws_const_file_workflow_filer.MSG_INFO_COPY_COMPLETED,
+                [results[0]["source_path"], results[0]["dest_path"]],
+            )
+        else:
+            self._notify_info(
+                fws_const_file_workflow_filer.MSG_INFO_COPY_MULTI_COMPLETED,
+                [len(results), plans[0]["dest_dir"]],
+            )
+
+    def _build_transfer_confirm_message(
+        self,
+        plans: Sequence[fws_types_file_workflow_filer.FwsCopyPlan],
+        single_msg_id: str,
+        single_overwrite_msg_id: str,
+        multi_msg_id: str,
+        multi_overwrite_msg_id: str,
+    ) -> str:
+        """
+        Summary:
+            コピー／移動計画の件数および上書き有無に応じた常時確認ダイアログ本文を構築します。
+        Args:
+            plans: Sequence[fws_types_file_workflow_filer.FwsCopyPlan] - 検証済みの転送計画列（1件以上）。
+            single_msg_id: str - 単一・新規転送時の確認メッセージID。
+            single_overwrite_msg_id: str - 単一・上書き転送時の確認メッセージID。
+            multi_msg_id: str - 複数・新規転送時の確認メッセージID。
+            multi_overwrite_msg_id: str - 複数・上書き含む転送時の確認メッセージID。
+        Returns:
+            str - 解決済みの確認ダイアログ本文文字列。
+        """
+        if len(plans) == 1:
+            plan: fws_types_file_workflow_filer.FwsCopyPlan = plans[0]
+            entry_label: str = "フォルダ" if plan["is_dir"] else "ファイル"
+            msg_id: str = single_overwrite_msg_id if plan["exists"] else single_msg_id
+            return fws_const_file_workflow_filer.get_message(
+                msg_id,
+                [entry_label, plan["source_path"], plan["dest_path"]],
+            )
+
+        overwrite_count: int = sum(1 for plan in plans if plan["exists"])
+        if overwrite_count > 0:
+            return fws_const_file_workflow_filer.get_message(
+                multi_overwrite_msg_id,
+                [
+                    overwrite_count,
+                    plans[0]["dest_dir"],
+                    self._format_plan_preview_lines(plans, mark_overwrite=True),
+                ],
+            )
+        return fws_const_file_workflow_filer.get_message(
+            multi_msg_id,
+            [
+                len(plans),
+                plans[0]["dest_dir"],
+                self._format_plan_preview_lines(plans),
+            ],
         )
+
+    def _format_plan_preview_lines(
+        self,
+        plans: Sequence[fws_types_file_workflow_filer.FwsCopyPlan],
+        mark_overwrite: bool = False,
+    ) -> str:
+        """
+        Summary:
+            複数件確認ダイアログ向けの一覧プレビュー文字列を生成します。
+        Args:
+            plans: Sequence[fws_types_file_workflow_filer.FwsCopyPlan] - 確認対象の計画列。
+            mark_overwrite: bool - 上書き対象行の先頭に "[上書き] " を付与する場合は True。既定値は False。
+        Returns:
+            str - 上限件数まで整形したプレビュー文字列。
+        """
+        preview_limit: int = (
+            fws_const_file_workflow_filer.CONFIRM_DIALOG_MAX_PREVIEW_ITEMS
+        )
+        preview_lines: list[str] = [
+            (
+                f"[上書き] {plan['source_path']} -> {plan['dest_path']}"
+                if mark_overwrite and plan["exists"]
+                else f"{plan['source_path']} -> {plan['dest_path']}"
+            )
+            for plan in plans[:preview_limit]
+        ]
+        remaining_count: int = len(plans) - len(preview_lines)
+        if remaining_count > 0:
+            preview_lines.append(f"...ほか {remaining_count} 件")
+        return "\n".join(preview_lines)
 
     def _schedule_batch_poll(self) -> None:
         """
@@ -3645,7 +4997,7 @@ class FwsViewComponentFileWorkflowFilerPresetBar(ttk.Frame):
     #endregion
 #endregion
 <<<FWS_FILE_END path="views/view/component/fws_view_component_file_workflow_filer_preset_bar.py" >>>
-<<<FWS_FILE_BEGIN path="views/view/component/fws_view_component_file_workflow_filer_source_pane.py" sha256="2de915d2ca24109af0f0b12c7f245d86690053a9df174b7fa60622266fc6bb2c" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/view/component/fws_view_component_file_workflow_filer_source_pane.py" sha256="4ea8fc142a5ed9dd89d4e010d9a402706f1f82bdc46cc4b686971ab59a800b65" eof_nl="1" >>>
 """
 Summary:
     FWS 3ペインファイルワークフロー左ペイン（参照元・読み取り専用）コンポーネントモジュール。
@@ -3656,7 +5008,7 @@ Description:
 Attachment:
     なし
 Version:
-    1.5.0.0
+    1.6.0.0
 """
 
 #region imports
@@ -3668,6 +5020,7 @@ from typing import Any
 from fws_lib.gui.utils import fws_gui_util_style
 from fws_lib.gui.utils import fws_gui_util_tooltip
 from fws_lib.gui.widgets import fws_gui_wgt_directory_explorer
+from fws_lib.gui.widgets import fws_gui_wgt_directory_viewer
 from fws_lib.gui.widgets import fws_gui_wgt_frame_scrolled
 from fws_lib.gui.widgets import fws_gui_wgt_hyperlink
 from fws_lib.gui.widgets import fws_gui_wgt_resize_grip
@@ -3694,7 +5047,7 @@ class FwsViewComponentFileWorkflowFilerSourcePane(ttk.Frame):
     """
 
     EVENT_BTN_COPY_TO_WORK_CLICK: str = "btn_copy_to_work_click"
-    """str - 各ツリーブロックの「中央へコピー →」押下時に選択パスを引数で送出するイベント名"""
+    """str - 各ツリーブロックの「中央へコピー →」押下時に選択パスリストを引数で送出するイベント名"""
 
     EVENT_SOURCE_BLOCKS_CHANGE: str = "source_blocks_change"
     """str - 参照元ブロックの追加・削除・並び替え時に送出するイベント名"""
@@ -3812,8 +5165,12 @@ class FwsViewComponentFileWorkflowFilerSourcePane(ttk.Frame):
         self,
         title: str = "",
         root_dir: str = "",
-        height_lines: int = fws_const_file_workflow_filer.SOURCE_TREE_DEFAULT_HEIGHT_LINES,
+        height_lines: int | None = None,
         is_collapsed: bool = False,
+        sort_column: str = "NAME",
+        sort_descending: bool = False,
+        search_query: str = "",
+        search_target: str = "BOTH",
         notify_change: bool = False,
     ) -> "_FwsSourceDirtreeBlock":
         """
@@ -3822,8 +5179,12 @@ class FwsViewComponentFileWorkflowFilerSourcePane(ttk.Frame):
         Args:
             title: str - 任意のブロック見出し。既定値は空文字。
             root_dir: str - 初期ルートディレクトリパス。既定値は空文字。
-            height_lines: int - ツリー初期表示行数。既定値は SOURCE_TREE_DEFAULT_HEIGHT_LINES。
+            height_lines: int | None - ツリー初期表示行数。None の場合は実行時マスタ既定値を使用。既定値は None。
             is_collapsed: bool - 初期折りたたみ状態。既定値は False。
+            sort_column: str - 初期ソート対象列（NAME / MTIME / SIZE）。既定値は "NAME"。
+            sort_descending: bool - 初期降順ソートフラグ。既定値は False。
+            search_query: str - 初期検索クエリ文字列。既定値は空文字。
+            search_target: str - 初期検索対象区分（BOTH / FOLDER / FILE）。既定値は "BOTH"。
             notify_change: bool - 追加後に EVENT_SOURCE_BLOCKS_CHANGE を送出する場合は True。既定値は False。
         Returns:
             _FwsSourceDirtreeBlock - 生成・配置したツリーブロックウィジェット。
@@ -3834,12 +5195,21 @@ class FwsViewComponentFileWorkflowFilerSourcePane(ttk.Frame):
             )
             # -> <_FwsSourceDirtreeBlock object>
         """
+        resolved_height_lines: int = (
+            fws_const_file_workflow_filer.SOURCE_TREE_DEFAULT_HEIGHT_LINES
+            if height_lines is None
+            else height_lines
+        )
         block: _FwsSourceDirtreeBlock = _FwsSourceDirtreeBlock(
             self._frm_blocks,
             title=title,
             root_dir=root_dir,
-            height_lines=height_lines,
+            height_lines=resolved_height_lines,
             is_collapsed=is_collapsed,
+            sort_column=sort_column,
+            sort_descending=sort_descending,
+            search_query=search_query,
+            search_target=search_target,
             event_scope=self._event_scope,
             on_copy_to_work=self._on_block_copy_to_work,
             on_remove=self._remove_block,
@@ -3943,6 +5313,10 @@ class FwsViewComponentFileWorkflowFilerSourcePane(ttk.Frame):
                     root_dir=block_data["target_value"],
                     height_lines=block_data["height_lines"],
                     is_collapsed=block_data["is_collapsed"],
+                    sort_column=block_data["sort_column"],
+                    sort_descending=block_data["sort_descending"],
+                    search_query=block_data["search_query"],
+                    search_target=block_data["search_target"],
                     notify_change=False,
                 )
             elif block_type == hyperlink_type:
@@ -3975,6 +5349,24 @@ class FwsViewComponentFileWorkflowFilerSourcePane(ttk.Frame):
                 if root_dir:
                     root_dirs.append(root_dir)
         return root_dirs
+
+    def set_confirm_preview_limit_all(self, limit: int) -> None:
+        """
+        Summary:
+            全ディレクトリツリーブロックの確認ダイアログ最大一覧表示件数を一括更新します。
+        Args:
+            limit: int - 設定する最大一覧表示件数。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_file_workflow_filer_source_pane_obj.set_confirm_preview_limit_all(10)
+            # -> None
+        """
+        for block in self._block_widgets:
+            if isinstance(block, _FwsSourceDirtreeBlock):
+                block.fws_directory_explorer_obj.fws_directory_viewer_obj.set_confirm_preview_limit(
+                    limit
+                )
 
     def refresh_all_dirtrees(self, preserve_state: bool = True) -> list[str]:
         """
@@ -4098,19 +5490,19 @@ class FwsViewComponentFileWorkflowFilerSourcePane(ttk.Frame):
         """
         self.add_hyperlink_block(notify_change=True)
 
-    def _on_block_copy_to_work(self, source_selected_path: str) -> None:
+    def _on_block_copy_to_work(self, source_selected_paths: list[str]) -> None:
         """
         Summary:
-            各ツリーブロックのコピー要求を選択パス付きでイベントハンドラへ中継します。
+            各ツリーブロックのコピー要求を選択パスリスト付きでイベントハンドラへ中継します。
         Args:
-            source_selected_path: str - コピー元ツリーで選択中のパス。
+            source_selected_paths: list[str] - コピー元ツリーで選択中のパスリスト。
         Returns:
             None - 戻り値なし。
         """
         fws_gui_wgt_window.emit_event(
             self,
             self.EVENT_BTN_COPY_TO_WORK_CLICK,
-            source_selected_path,
+            source_selected_paths,
         )
 
     def _on_drag_start(self, block: "_FwsSourceBlockBase", event: Any) -> None:
@@ -4471,8 +5863,12 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
         root_dir: str,
         height_lines: int,
         is_collapsed: bool,
+        sort_column: str,
+        sort_descending: bool,
+        search_query: str,
+        search_target: str,
         event_scope: str,
-        on_copy_to_work: Callable[[str], None],
+        on_copy_to_work: Callable[[list[str]], None],
         on_remove: Callable[[_FwsSourceBlockBase], None],
         on_drag_start: Callable[[_FwsSourceBlockBase, Any], None],
         on_drag_motion: Callable[[_FwsSourceBlockBase, Any], None],
@@ -4488,8 +5884,12 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
             root_dir: str - 初期ルートディレクトリパス。
             height_lines: int - ツリーの初期表示行数。
             is_collapsed: bool - 初期折りたたみ状態。
+            sort_column: str - 初期ソート対象列（NAME / MTIME / SIZE）。
+            sort_descending: bool - 初期降順ソートフラグ。
+            search_query: str - 初期検索クエリ文字列。
+            search_target: str - 初期検索対象区分（BOTH / FOLDER / FILE）。
             event_scope: str - 内包 FwsDirectoryExplorer へ透過渡しするスコープ名。
-            on_copy_to_work: Callable[[str], None] - コピーボタン押下時に選択パスを受け取るコールバック。
+            on_copy_to_work: Callable[[list[str]], None] - コピーボタン押下時に選択パスリストを受け取るコールバック。
             on_remove: Callable[[_FwsSourceBlockBase], None] - 削除コールバック。
             on_drag_start: Callable[[_FwsSourceBlockBase, Any], None] - ドラッグ開始コールバック。
             on_drag_motion: Callable[[_FwsSourceBlockBase, Any], None] - ドラッグ移動コールバック。
@@ -4510,8 +5910,8 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
         )
         self._event_scope: str = event_scope
         """str - 内包 FwsDirectoryExplorer へ透過渡しするスコープ名"""
-        self._on_copy_to_work_cb: Callable[[str], None] = on_copy_to_work
-        """Callable[[str], None] - コピー要求時に選択パスを親ペインへ渡すコールバック"""
+        self._on_copy_to_work_cb: Callable[[list[str]], None] = on_copy_to_work
+        """Callable[[list[str]], None] - コピー要求時に選択パスリストを親ペインへ渡すコールバック"""
         self.fws_directory_explorer_obj: (
             fws_gui_wgt_directory_explorer.FwsDirectoryExplorer
         )
@@ -4521,16 +5921,35 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
         self.btn_copy_to_work: ttk.Button
         """ttk.Button - 自身の選択項目を作業領域へコピーするボタン"""
 
-        self._create_body_widgets(root_dir=root_dir, height_lines=height_lines)
+        self._create_body_widgets(
+            root_dir=root_dir,
+            height_lines=height_lines,
+            sort_column=sort_column,
+            sort_descending=sort_descending,
+            search_query=search_query,
+            search_target=search_target,
+        )
         self._bind_body_events()
 
-    def _create_body_widgets(self, root_dir: str, height_lines: int) -> None:
+    def _create_body_widgets(
+        self,
+        root_dir: str,
+        height_lines: int,
+        sort_column: str,
+        sort_descending: bool,
+        search_query: str,
+        search_target: str,
+    ) -> None:
         """
         Summary:
             エクスプローラ・リサイズグリップ・コピーボタンをボディ領域へ配置します。
         Args:
             root_dir: str - 初期ルートディレクトリパス。
             height_lines: int - ツリーの初期表示行数。
+            sort_column: str - 初期ソート対象列（NAME / MTIME / SIZE）。
+            sort_descending: bool - 初期降順ソートフラグ。
+            search_query: str - 初期検索クエリ文字列。
+            search_target: str - 初期検索対象区分（BOTH / FOLDER / FILE）。
         Returns:
             None - 戻り値なし。
         """
@@ -4550,6 +5969,7 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
                 enable_row_stripe=True,
                 enable_file_operations=False,
                 enable_search=True,
+                confirm_preview_limit=fws_const_file_workflow_filer.CONFIRM_DIALOG_MAX_PREVIEW_ITEMS,
                 event_scope=self._event_scope,
                 style="TFrame",
                 padding=0,
@@ -4557,12 +5977,24 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
         )
         self.fws_directory_explorer_obj.grid(row=0, column=0, sticky=tk.EW)
 
-        trv_directory: ttk.Treeview = (
-            self.fws_directory_explorer_obj.fws_directory_viewer_obj.trv_directory
+        fws_directory_viewer_obj: fws_gui_wgt_directory_viewer.FwsDirectoryViewer = (
+            self.fws_directory_explorer_obj.fws_directory_viewer_obj
         )
+        trv_directory: ttk.Treeview = fws_directory_viewer_obj.trv_directory
         trv_directory.configure(height=clamped_height)
+
+        # set_root_dir() が検索欄をクリアするため「ソート → ルート → 検索対象 → 検索クエリ」の順序を厳守する
+        fws_directory_viewer_obj.set_sort_state(
+            _parse_sort_column(sort_column),
+            bool(sort_descending),
+        )
         if root_dir:
             self.fws_directory_explorer_obj.set_root_dir(root_dir)
+        fws_directory_viewer_obj.set_search_target(
+            _parse_search_target(search_target)
+        )
+        if search_query:
+            fws_directory_viewer_obj.set_search_query(search_query)
 
         self.fws_resize_grip_obj = fws_gui_wgt_resize_grip.FwsResizeGrip(
             self._frm_body,
@@ -4577,7 +6009,7 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
             self._frm_body,
             text="中央へコピー →",
         )
-        self.btn_copy_to_work.grid(row=2, column=0, sticky=tk.EW)
+        self.btn_copy_to_work.grid(row=2, column=0, sticky=tk.E)
 
     def _bind_body_events(self) -> None:
         """
@@ -4606,15 +6038,22 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
         Returns:
             fws_types_file_workflow_filer.FwsSourceBlock - ブロック定義辞書。
         """
-        trv_directory: ttk.Treeview = (
-            self.fws_directory_explorer_obj.fws_directory_viewer_obj.trv_directory
+        fws_directory_viewer_obj: fws_gui_wgt_directory_viewer.FwsDirectoryViewer = (
+            self.fws_directory_explorer_obj.fws_directory_viewer_obj
         )
+        trv_directory: ttk.Treeview = fws_directory_viewer_obj.trv_directory
+        sort_column, sort_descending = fws_directory_viewer_obj.get_sort_state()
+        search_target = fws_directory_viewer_obj.get_search_target()
         return {
             "block_type": fws_types_file_workflow_filer.FwsSourceBlockTypeEnum.DIRTREE.value,
             "title": self._var_title.get().strip(),
             "target_value": self.fws_directory_explorer_obj.get_root_dir(),
             "height_lines": int(trv_directory.cget("height")),
             "is_collapsed": self._is_collapsed,
+            "sort_column": sort_column.value,
+            "sort_descending": sort_descending,
+            "search_query": fws_directory_viewer_obj.get_search_query(),
+            "search_target": search_target.value,
         }
     #endregion
 
@@ -4622,16 +6061,16 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
     def _on_copy_to_work_click(self) -> None:
         """
         Summary:
-            自身のツリーで選択中のパスを親ペインのコピーコールバックへ渡します。
+            自身のツリーで選択中のパスリストを親ペインのコピーコールバックへ渡します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        selected_path: str = (
-            self.fws_directory_explorer_obj.fws_directory_viewer_obj.get_selected_path()
+        selected_paths: list[str] = (
+            self.fws_directory_explorer_obj.fws_directory_viewer_obj.get_selected_paths()
         )
-        self._on_copy_to_work_cb(selected_path)
+        self._on_copy_to_work_cb(selected_paths)
 
     def _on_tree_mouse_wheel(self, event: Any) -> str | None:
         """
@@ -4782,6 +6221,10 @@ class _FwsSourceHyperlinkBlock(_FwsSourceBlockBase):
             "target_value": self._var_url.get().strip(),
             "height_lines": fws_const_file_workflow_filer.SOURCE_TREE_DEFAULT_HEIGHT_LINES,
             "is_collapsed": self._is_collapsed,
+            "sort_column": "NAME",
+            "sort_descending": False,
+            "search_query": "",
+            "search_target": "BOTH",
         }
     #endregion
 
@@ -4798,18 +6241,58 @@ class _FwsSourceHyperlinkBlock(_FwsSourceBlockBase):
         self.fws_hyperlink_obj.set_link(self._var_url.get().strip())
     #endregion
 #endregion
+
+
+#region Private Functions
+def _parse_sort_column(
+    raw_value: str,
+) -> fws_gui_wgt_directory_viewer.FwsDirectorySortColumnEnum:
+    """
+    Summary:
+        文字列のソート列識別子を FwsDirectorySortColumnEnum へ変換します。
+    Args:
+        raw_value: str - ソート列識別子文字列。
+    Returns:
+        fws_gui_wgt_directory_viewer.FwsDirectorySortColumnEnum - 変換後の列挙値（不正値は NAME）。
+    """
+    try:
+        return fws_gui_wgt_directory_viewer.FwsDirectorySortColumnEnum(
+            raw_value.strip().upper()
+        )
+    except ValueError:
+        return fws_gui_wgt_directory_viewer.FwsDirectorySortColumnEnum.NAME
+
+
+def _parse_search_target(
+    raw_value: str,
+) -> fws_gui_wgt_directory_viewer.FwsDirectorySearchTargetEnum:
+    """
+    Summary:
+        文字列の検索対象区分を FwsDirectorySearchTargetEnum へ変換します。
+    Args:
+        raw_value: str - 検索対象区分文字列。
+    Returns:
+        fws_gui_wgt_directory_viewer.FwsDirectorySearchTargetEnum - 変換後の列挙値（不正値は BOTH）。
+    """
+    try:
+        return fws_gui_wgt_directory_viewer.FwsDirectorySearchTargetEnum(
+            raw_value.strip().upper()
+        )
+    except ValueError:
+        return fws_gui_wgt_directory_viewer.FwsDirectorySearchTargetEnum.BOTH
+#endregion
 <<<FWS_FILE_END path="views/view/component/fws_view_component_file_workflow_filer_source_pane.py" >>>
-<<<FWS_FILE_BEGIN path="views/view/component/fws_view_component_file_workflow_filer_work_pane.py" sha256="e68b5bb6dda4b76822392923f6bb66331ffacbbe90590c09654cb8d41c9309d3" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/view/component/fws_view_component_file_workflow_filer_work_pane.py" sha256="e77aa77cc87746fbe68332ef89896a18418978688473db7a33e6f85d3d8186e0" eof_nl="1" >>>
 """
 Summary:
     FWS 3ペインファイルワークフロー中央ペイン（作業領域）コンポーネントモジュール。
 Description:
     fws_lib の FwsDirectoryExplorer を見出し「作業領域」・ファイル操作有効で内包し、
-    バッチファイル指定・実行行および出力先（右ペイン）へのコピーボタンを配置します。
+    バッチファイル指定・実行行および出力先（右ペイン）へのコピー・移動ボタンを配置します。
 Attachment:
     なし
 Version:
-    1.3.0.0
+    1.6.0.0
 """
 
 #region imports
@@ -4819,6 +6302,8 @@ from typing import Any
 
 from fws_lib.gui.widgets import fws_gui_wgt_directory_explorer
 from fws_lib.gui.widgets import fws_gui_wgt_window
+
+from fws_apps.tkinter.fws_file_workflow_filer.constant import fws_const_file_workflow_filer
 #endregion
 
 
@@ -4826,7 +6311,7 @@ from fws_lib.gui.widgets import fws_gui_wgt_window
 class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
     """
     Summary:
-        作業領域（中央ペイン）のエクスプローラ・バッチ操作行・右コピーボタンを提供するコンポーネント。
+        作業領域（中央ペイン）のエクスプローラ・バッチ操作行・右コピー／移動ボタンを提供するコンポーネント。
     Description:
         外枠を Border.TFrame で統一し、内包する FwsDirectoryExplorer は二重枠回避のため
         style="TFrame", padding=0 で配置します。
@@ -4846,6 +6331,9 @@ class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
     EVENT_BTN_COPY_TO_DEST_CLICK: str = "btn_copy_to_dest_click"
     """str - 「右へコピー →」ボタン押下時に送出するイベント名"""
 
+    EVENT_BTN_MOVE_TO_DEST_CLICK: str = "btn_move_to_dest_click"
+    """str - 「右へ移動 →」ボタン押下時に送出するイベント名"""
+
     #region Constructor
     def __init__(
         self,
@@ -4857,7 +6345,7 @@ class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
     ) -> None:
         """
         Summary:
-            作業領域ペインを生成し、エクスプローラ・バッチ操作行・コピーボタン・イベントを初期化します。
+            作業領域ペインを生成し、エクスプローラ・バッチ操作行・コピー／移動ボタン・イベントを初期化します。
         Args:
             parent: tk.Misc - 配置先の親ウィジェット。
             event_scope: str - 内包 FwsDirectoryExplorer へ透過渡しするスコープ名。既定値は空文字。
@@ -4889,6 +6377,8 @@ class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
         """ttk.Button - バッチ実行ボタン"""
         self.btn_copy_to_dest: ttk.Button
         """ttk.Button - 出力先（右ペイン）へコピーするボタン"""
+        self.btn_move_to_dest: ttk.Button
+        """ttk.Button - 出力先（右ペイン）へ移動するボタン"""
 
         self._create_widgets()
         self._bind_events()
@@ -4896,7 +6386,7 @@ class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
     def _create_widgets(self) -> None:
         """
         Summary:
-            作業領域ディレクトリエクスプローラ・バッチ操作行・「右へコピー →」ボタンを配置します。
+            作業領域ディレクトリエクスプローラ・バッチ操作行・「右へコピー →」／「右へ移動 →」ボタンを配置します。
         Args:
             なし
         Returns:
@@ -4913,6 +6403,7 @@ class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
                 enable_row_stripe=True,
                 enable_file_operations=True,
                 enable_search=True,
+                confirm_preview_limit=fws_const_file_workflow_filer.CONFIRM_DIALOG_MAX_PREVIEW_ITEMS,
                 event_scope=self._event_scope,
                 style="TFrame",
                 padding=0,
@@ -4944,13 +6435,19 @@ class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
         self.btn_run_batch = ttk.Button(frm_batch, text="バッチ実行")
         self.btn_run_batch.grid(row=0, column=3)
 
-        self.btn_copy_to_dest = ttk.Button(self, text="右へコピー →")
-        self.btn_copy_to_dest.grid(row=2, column=0, sticky=tk.EW, pady=(8, 0))
+        frm_dest_actions: ttk.Frame = ttk.Frame(self)
+        frm_dest_actions.grid(row=2, column=0, sticky=tk.E, pady=(8, 0))
+
+        self.btn_copy_to_dest = ttk.Button(frm_dest_actions, text="右へコピー →")
+        self.btn_copy_to_dest.grid(row=0, column=0, padx=(0, 6))
+
+        self.btn_move_to_dest = ttk.Button(frm_dest_actions, text="右へ移動 →")
+        self.btn_move_to_dest.grid(row=0, column=1)
 
     def _bind_events(self) -> None:
         """
         Summary:
-            バッチ参照・バッチ実行・右コピーの各ボタンを内部中継メソッドへ接続します。
+            バッチ参照・バッチ実行・右コピー・右移動の各ボタンを内部中継メソッドへ接続します。
         Args:
             なし
         Returns:
@@ -4959,6 +6456,7 @@ class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
         self.btn_browse_batch.configure(command=self._on_browse_batch_click)
         self.btn_run_batch.configure(command=self._on_run_batch_click)
         self.btn_copy_to_dest.configure(command=self._on_copy_to_dest_click)
+        self.btn_move_to_dest.configure(command=self._on_move_to_dest_click)
     #endregion
 
     #region Public Methods
@@ -5028,10 +6526,21 @@ class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
             None - 戻り値なし。
         """
         fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_COPY_TO_DEST_CLICK)
+
+    def _on_move_to_dest_click(self) -> None:
+        """
+        Summary:
+            「右へ移動 →」ボタン押下をイベントハンドラへ中継します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_MOVE_TO_DEST_CLICK)
     #endregion
 #endregion
 <<<FWS_FILE_END path="views/view/component/fws_view_component_file_workflow_filer_work_pane.py" >>>
-<<<FWS_FILE_BEGIN path="views/view/fws_view_file_workflow_filer.py" sha256="ad81456690c947aa409c2a577ad9b42aec9b562ae416a2dbde895ba7c6ea84ea" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/view/fws_view_file_workflow_filer.py" sha256="5f3197136ce9b556b48804428f7f83619ee4fad918e12a2fda6c7a89d7c3b272" eof_nl="1" >>>
 """
 Summary:
     FWS 3ペインファイルワークフロー メイン画面のビューモジュール。
@@ -5041,7 +6550,7 @@ Description:
 Attachment:
     なし
 Version:
-    1.4.0.0
+    1.6.0.0
 """
 
 #region imports
@@ -5246,6 +6755,7 @@ class FwsViewFileWorkflowFiler(fws_gui_wgt_window.FwsTk):
                 enable_row_stripe=True,
                 enable_file_operations=True,
                 enable_search=True,
+                confirm_preview_limit=fws_const_file_workflow_filer.CONFIRM_DIALOG_MAX_PREVIEW_ITEMS,
                 event_scope=self.SCOPE_DEST,
                 style="Border.TFrame",
                 padding=8,

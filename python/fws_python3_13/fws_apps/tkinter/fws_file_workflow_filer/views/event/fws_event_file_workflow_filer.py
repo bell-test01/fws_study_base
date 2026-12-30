@@ -5,16 +5,17 @@ Description:
     ビジネスロジックおよびメイン画面ビューを統括し、セッション復元・保存、
     ワークフロープリセットの選択・保存・削除、Ctrl+Alt+F5 全体リフレッシュ、
     3ペイン各ルート変更監視・参照元同一ルート時のファイル操作自動制御、
-    参照元の一時コピー閲覧起動、段階コピー（左→中央／中央→右）、およびバッチ実行・非同期終了監視を制御します。
+    参照元の一時コピー閲覧起動、段階コピー（左→中央／中央→右）、中央→右の移動、およびバッチ実行・非同期終了監視を制御します。
 ScreenName:
     FWS 3ペインファイルワークフロー メイン画面
 Attachment:
     なし
 Version:
-    1.5.0.0
+    1.6.0.0
 """
 
 #region imports
+from collections.abc import Sequence
 from pathlib import Path
 import tkinter as tk
 from typing import Any
@@ -159,6 +160,18 @@ class FwsEventFileWorkflowFiler:
                 fws_const_file_workflow_filer.APP_TOOL_ID,
             )
             fws_const_file_workflow_filer.reload_master_values()
+            preview_limit: int = (
+                fws_const_file_workflow_filer.CONFIRM_DIALOG_MAX_PREVIEW_ITEMS
+            )
+            self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_source_pane_obj.set_confirm_preview_limit_all(
+                preview_limit
+            )
+            self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.fws_directory_explorer_obj.fws_directory_viewer_obj.set_confirm_preview_limit(
+                preview_limit
+            )
+            self._fws_view_file_workflow_filer_obj.fws_directory_explorer_dest_obj.fws_directory_viewer_obj.set_confirm_preview_limit(
+                preview_limit
+            )
             self._fws_view_file_workflow_filer_obj.refresh_font_and_theme()
             self._reload_preset_names()
 
@@ -244,8 +257,22 @@ class FwsEventFileWorkflowFiler:
             fws_view_component_file_workflow_filer_source_pane_obj.set_source_blocks_data(
                 preset["source_blocks"]
             )
-            fws_directory_explorer_work_obj.set_root_dir(preset["work_root_dir"])
-            fws_directory_explorer_dest_obj.set_root_dir(preset["dest_root_dir"])
+            self._apply_explorer_view_state(
+                fws_directory_explorer_work_obj,
+                preset["work_root_dir"],
+                preset["work_sort_column"],
+                preset["work_sort_descending"],
+                preset["work_search_query"],
+                preset["work_search_target"],
+            )
+            self._apply_explorer_view_state(
+                fws_directory_explorer_dest_obj,
+                preset["dest_root_dir"],
+                preset["dest_sort_column"],
+                preset["dest_sort_descending"],
+                preset["dest_search_query"],
+                preset["dest_search_target"],
+            )
             self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.set_batch_file_path(
                 preset["batch_file_path"]
             )
@@ -328,12 +355,36 @@ class FwsEventFileWorkflowFiler:
                 ):
                     return
 
+            (
+                work_sort_column,
+                work_sort_descending,
+                work_search_query,
+                work_search_target,
+            ) = self._get_explorer_view_state(
+                self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.fws_directory_explorer_obj
+            )
+            (
+                dest_sort_column,
+                dest_sort_descending,
+                dest_search_query,
+                dest_search_target,
+            ) = self._get_explorer_view_state(
+                self._fws_view_file_workflow_filer_obj.fws_directory_explorer_dest_obj
+            )
             saved_name: str = self._fws_business_file_workflow_filer_obj.save_preset(
                 preset_name,
                 self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_source_pane_obj.get_source_blocks_data(),
                 self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.fws_directory_explorer_obj.get_root_dir(),
                 self._fws_view_file_workflow_filer_obj.fws_directory_explorer_dest_obj.get_root_dir(),
                 self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.get_batch_file_path(),
+                work_sort_column,
+                work_sort_descending,
+                work_search_query,
+                work_search_target,
+                dest_sort_column,
+                dest_sort_descending,
+                dest_search_query,
+                dest_search_target,
             )
             self._reload_preset_names()
             fws_view_component_file_workflow_filer_preset_bar_obj.set_preset_name(
@@ -528,16 +579,16 @@ class FwsEventFileWorkflowFiler:
     @fws_gui_wgt_window.on_event(
         fws_view_component_file_workflow_filer_source_pane.FwsViewComponentFileWorkflowFilerSourcePane.EVENT_BTN_COPY_TO_WORK_CLICK
     )
-    def btn_copy_to_work_click(self, source_selected_path: str) -> None:
+    def btn_copy_to_work_click(self, source_selected_paths: list[str]) -> None:
         """
         Summary:
             参照元（左ペイン）ブロックの選択項目を作業領域（中央ペイン）へコピーします。
         Args:
-            source_selected_path: str - コピー元ツリーブロックで選択中のパス。
+            source_selected_paths: list[str] - コピー元ツリーブロックで選択中のパスリスト。
         Returns:
             None - 戻り値なし。
         UserAction:
-            「中央へコピー →」ボタンクリック - 安全検証および必要時の上書き確認後に中央ペインへコピーされる。
+            「中央へコピー →」ボタンクリック - 安全検証および確認ダイアログ承認後に中央ペインへコピーされる。
         """
         fws_directory_explorer_work_obj: (
             fws_gui_wgt_directory_explorer.FwsDirectoryExplorer
@@ -546,7 +597,7 @@ class FwsEventFileWorkflowFiler:
             self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_source_pane_obj.get_all_dirtree_root_dirs()
         )
         self._execute_copy_between_panes(
-            source_selected_path,
+            source_selected_paths,
             fws_directory_explorer_work_obj,
             protected_source_roots,
         )
@@ -583,7 +634,7 @@ class FwsEventFileWorkflowFiler:
     def btn_browse_batch_click(self) -> None:
         """
         Summary:
-            バッチ参照ボタン押下時に .bat / .cmd / .vbs ファイル選択ダイアログを表示します。
+            バッチ参照ボタン押下時に実行対象ファイル（共通マスタ GC0002 / GC0003、既定 .bat / .cmd / .vbs / .vbe）の選択ダイアログを表示します。
         Args:
             なし
         Returns:
@@ -606,14 +657,42 @@ class FwsEventFileWorkflowFiler:
         elif work_root and Path(work_root).is_dir():
             initial_dir = work_root
 
+        filetypes_list: list[tuple[str, str]] = []
+        if fws_const_file_workflow_filer.SUPPORTED_BATCH_EXTENSIONS:
+            filetypes_list.append(
+                (
+                    "実行対象ファイル",
+                    " ".join(
+                        f"*{ext}"
+                        for ext in fws_const_file_workflow_filer.SUPPORTED_BATCH_EXTENSIONS
+                    ),
+                )
+            )
+        if fws_const_file_workflow_filer.CMD_BATCH_EXTENSIONS:
+            filetypes_list.append(
+                (
+                    "CMD バッチ",
+                    " ".join(
+                        f"*{ext}"
+                        for ext in fws_const_file_workflow_filer.CMD_BATCH_EXTENSIONS
+                    ),
+                )
+            )
+        if fws_const_file_workflow_filer.WSCRIPT_BATCH_EXTENSIONS:
+            filetypes_list.append(
+                (
+                    "WScript",
+                    " ".join(
+                        f"*{ext}"
+                        for ext in fws_const_file_workflow_filer.WSCRIPT_BATCH_EXTENSIONS
+                    ),
+                )
+            )
+        filetypes_list.append(("すべてのファイル", "*.*"))
+
         selected_file: str = fws_gui_util_dialog.ask_open_file(
             "実行バッチファイル選択",
-            filetypes=(
-                ("バッチ / VBS ファイル", "*.bat *.cmd *.vbs"),
-                ("バッチファイル", "*.bat *.cmd"),
-                ("VBScript ファイル", "*.vbs"),
-                ("すべてのファイル", "*.*"),
-            ),
+            filetypes=tuple(filetypes_list),
             initialdir=initial_dir,
             parent=self._fws_view_file_workflow_filer_obj,
         )
@@ -629,18 +708,18 @@ class FwsEventFileWorkflowFiler:
     def btn_run_batch_click(self) -> None:
         """
         Summary:
-            バッチ実行ボタン押下時に安全検証を行い、.vbs は同期実行、.bat / .cmd は非同期起動・終了監視します。
+            バッチ実行ボタン押下時に安全検証を行い、GC0003（既定 .vbs / .vbe）は同期実行、GC0002（既定 .bat / .cmd）は非同期起動・終了監視します。
         Description:
             起動計画の wait_for_exit に応じて実行方式を切り替えます。
-            .vbs の同期実行では開始通知の即時描画後に run_batch_sync() で完了まで待機し、
+            GC0003（既定 .vbs / .vbe）の同期実行では開始通知の即時描画後に run_batch_sync() で完了まで待機し、
             終了後に中央ペインを更新して結果を通知します。
-            .bat / .cmd の非同期実行では専用コンソールで起動し、after() ポーリングで終了を検知します。
+            GC0002（既定 .bat / .cmd）の非同期実行では専用コンソールで起動し、after() ポーリングで終了を検知します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         UserAction:
-            バッチ実行ボタンクリック - .vbs は完了まで待機し、.bat / .cmd は専用コンソールで起動して終了検知時に中央ペインが自動更新される。
+            バッチ実行ボタンクリック - GC0003（既定 .vbs / .vbe）は完了まで待機し、GC0002（既定 .bat / .cmd）は専用コンソールで起動して終了検知時に中央ペインが自動更新される。
         """
         fws_view_component_file_workflow_filer_work_pane_obj: (
             fws_view_component_file_workflow_filer_work_pane.FwsViewComponentFileWorkflowFilerWorkPane
@@ -722,7 +801,7 @@ class FwsEventFileWorkflowFiler:
         Returns:
             None - 戻り値なし。
         UserAction:
-            「右へコピー →」ボタンクリック - 安全検証および必要時の上書き確認後に右ペインへコピーされる。
+            「右へコピー →」ボタンクリック - 安全検証および確認ダイアログ承認後に右ペインへコピーされる。
         """
         fws_directory_explorer_work_obj: (
             fws_gui_wgt_directory_explorer.FwsDirectoryExplorer
@@ -734,10 +813,116 @@ class FwsEventFileWorkflowFiler:
             self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_source_pane_obj.get_all_dirtree_root_dirs()
         )
         self._execute_copy_between_panes(
-            fws_directory_explorer_work_obj.fws_directory_viewer_obj.get_selected_path(),
+            fws_directory_explorer_work_obj.fws_directory_viewer_obj.get_selected_paths(),
             fws_directory_explorer_dest_obj,
             protected_source_roots,
         )
+
+    @fws_gui_wgt_window.on_event(
+        fws_view_component_file_workflow_filer_work_pane.FwsViewComponentFileWorkflowFilerWorkPane.EVENT_BTN_MOVE_TO_DEST_CLICK
+    )
+    def btn_move_to_dest_click(self) -> None:
+        """
+        Summary:
+            作業領域（中央ペイン）の選択項目を出力先（右ペイン）へ移動します（コピー完了後に移動元を削除）。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        UserAction:
+            「右へ移動 →」ボタンクリック - 安全検証および確認ダイアログ承認後に右ペインへコピーし、完了後に移動元を削除する。
+        """
+        fws_directory_viewer_work_obj: (
+            fws_gui_wgt_directory_viewer.FwsDirectoryViewer
+        ) = self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.fws_directory_explorer_obj.fws_directory_viewer_obj
+        fws_directory_viewer_dest_obj: (
+            fws_gui_wgt_directory_viewer.FwsDirectoryViewer
+        ) = self._fws_view_file_workflow_filer_obj.fws_directory_explorer_dest_obj.fws_directory_viewer_obj
+        work_root: str = fws_directory_viewer_work_obj.get_root_dir()
+        dest_root: str = fws_directory_viewer_dest_obj.get_root_dir()
+        protected_source_roots: list[str] = (
+            self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_source_pane_obj.get_all_dirtree_root_dirs()
+        )
+
+        try:
+            plans: list[fws_types_file_workflow_filer.FwsCopyPlan] = (
+                self._fws_business_file_workflow_filer_obj.build_move_plans(
+                    fws_directory_viewer_work_obj.get_selected_paths(),
+                    work_root,
+                    fws_directory_viewer_dest_obj.get_primary_selected_path(),
+                    dest_root,
+                    protected_source_roots,
+                )
+            )
+        except ValueError as err:
+            self._notify_warning_text(str(err))
+            return
+
+        confirm_message: str = self._build_transfer_confirm_message(
+            plans,
+            fws_const_file_workflow_filer.MSG_CONFIRM_MOVE,
+            fws_const_file_workflow_filer.MSG_CONFIRM_MOVE_OVERWRITE,
+            fws_const_file_workflow_filer.MSG_CONFIRM_MOVE_MULTI,
+            fws_const_file_workflow_filer.MSG_CONFIRM_MOVE_MULTI_OVERWRITE,
+        )
+        if not fws_gui_util_dialog.ask_yes_no(
+            fws_const_file_workflow_filer.WINDOW_TITLE,
+            confirm_message,
+            parent=self._fws_view_file_workflow_filer_obj,
+        ):
+            self._notify_warning(
+                fws_const_file_workflow_filer.MSG_WARN_MOVE_CANCELED
+            )
+            return
+
+        # ステップ1: コピー完了まで移動元を保持するため先にコピーを実行する
+        try:
+            results: list[fws_types_file_workflow_filer.FwsCopyResult] = (
+                self._fws_business_file_workflow_filer_obj.execute_copy_plans(
+                    plans,
+                    protected_source_roots,
+                    dest_root,
+                )
+            )
+        except ValueError as err:
+            self._notify_warning_text(str(err))
+            return
+        except Exception as err:
+            self._notify_error(
+                fws_const_file_workflow_filer.MSG_ERR_MOVE_FAILED,
+                [str(err)],
+            )
+            return
+
+        # ステップ2: コピー成功後に移動元を削除する（失敗時は両ペイン更新の上で部分完了エラーを通知）
+        try:
+            self._fws_business_file_workflow_filer_obj.delete_moved_sources(
+                plans,
+                work_root,
+                protected_source_roots,
+            )
+        except Exception as err:
+            fws_directory_viewer_dest_obj.refresh(preserve_state=True)
+            fws_directory_viewer_work_obj.refresh(preserve_state=True)
+            self._notify_error(
+                fws_const_file_workflow_filer.MSG_ERR_MOVE_DELETE_FAILED,
+                [str(err)],
+            )
+            return
+
+        # ステップ3: 右ペイン・中央ペインを更新して完了通知を表示する
+        fws_directory_viewer_dest_obj.refresh(preserve_state=True)
+        fws_directory_viewer_work_obj.refresh(preserve_state=True)
+        if len(results) == 1:
+            self._notify_info(
+                fws_const_file_workflow_filer.MSG_INFO_MOVE_COMPLETED,
+                [results[0]["source_path"], results[0]["dest_path"]],
+            )
+        else:
+            self._notify_info(
+                fws_const_file_workflow_filer.MSG_INFO_MOVE_MULTI_COMPLETED,
+                [len(results), plans[0]["dest_dir"]],
+            )
 
     @fws_gui_wgt_window.on_event(
         fws_gui_wgt_directory_explorer.FwsDirectoryExplorer.EVENT_ENT_DIRECTORY_EXPLORER_ROOT_CHANGE,
@@ -852,24 +1037,59 @@ class FwsEventFileWorkflowFiler:
             # 初回起動時（キー未存在）のみ空のツリーブロックを1件用意する
             fws_view_component_file_workflow_filer_source_pane_obj.add_dirtree_block()
 
-        # 保存済みルートが実在ディレクトリの場合のみ反映し、未設定・未存在時は空欄のまま維持する
-        pane_session_pairs: tuple[
-            tuple[fws_gui_wgt_directory_explorer.FwsDirectoryExplorer, str],
+        # 保存済みルートが実在ディレクトリの場合のみ反映し、未設定・未存在時は空欄のまま表示状態を復元する
+        pane_session_specs: tuple[
+            tuple[
+                fws_gui_wgt_directory_explorer.FwsDirectoryExplorer,
+                str,
+                str,
+                str,
+                str,
+                str,
+            ],
             ...,
         ] = (
             (
                 self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.fws_directory_explorer_obj,
                 fws_const_file_workflow_filer.SESSION_KEY_WORK_ROOT_DIR,
+                fws_const_file_workflow_filer.SESSION_KEY_WORK_SORT_COLUMN,
+                fws_const_file_workflow_filer.SESSION_KEY_WORK_SORT_DESCENDING,
+                fws_const_file_workflow_filer.SESSION_KEY_WORK_SEARCH_QUERY,
+                fws_const_file_workflow_filer.SESSION_KEY_WORK_SEARCH_TARGET,
             ),
             (
                 self._fws_view_file_workflow_filer_obj.fws_directory_explorer_dest_obj,
                 fws_const_file_workflow_filer.SESSION_KEY_DEST_ROOT_DIR,
+                fws_const_file_workflow_filer.SESSION_KEY_DEST_SORT_COLUMN,
+                fws_const_file_workflow_filer.SESSION_KEY_DEST_SORT_DESCENDING,
+                fws_const_file_workflow_filer.SESSION_KEY_DEST_SEARCH_QUERY,
+                fws_const_file_workflow_filer.SESSION_KEY_DEST_SEARCH_TARGET,
             ),
         )
-        for fws_directory_explorer_obj, session_key in pane_session_pairs:
-            saved_dir: Any = self._session_data.get(session_key)
-            if isinstance(saved_dir, str) and saved_dir and Path(saved_dir).is_dir():
-                fws_directory_explorer_obj.set_root_dir(saved_dir)
+        for (
+            fws_directory_explorer_obj,
+            root_key,
+            sort_col_key,
+            sort_desc_key,
+            search_query_key,
+            search_target_key,
+        ) in pane_session_specs:
+            saved_dir: Any = self._session_data.get(root_key)
+            valid_root_dir: str = (
+                saved_dir
+                if isinstance(saved_dir, str)
+                and saved_dir
+                and Path(saved_dir).is_dir()
+                else ""
+            )
+            self._apply_explorer_view_state(
+                fws_directory_explorer_obj,
+                valid_root_dir,
+                self._session_data.get(sort_col_key, "NAME"),
+                self._session_data.get(sort_desc_key, False),
+                self._session_data.get(search_query_key, ""),
+                self._session_data.get(search_target_key, "BOTH"),
+            )
 
         saved_batch: Any = self._session_data.get(
             fws_const_file_workflow_filer.SESSION_KEY_BATCH_FILE_PATH
@@ -927,16 +1147,59 @@ class FwsEventFileWorkflowFiler:
                 fws_const_file_workflow_filer.SESSION_KEY_MAIN_SASH_POSITIONS
             ] = main_sash_positions
 
-        self._session_data.pop("source_root_dir", None)
         self._session_data[
             fws_const_file_workflow_filer.SESSION_KEY_SOURCE_BLOCKS
         ] = self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_source_pane_obj.get_source_blocks_data()
+        fws_directory_explorer_work_obj: (
+            fws_gui_wgt_directory_explorer.FwsDirectoryExplorer
+        ) = self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.fws_directory_explorer_obj
+        fws_directory_explorer_dest_obj: (
+            fws_gui_wgt_directory_explorer.FwsDirectoryExplorer
+        ) = self._fws_view_file_workflow_filer_obj.fws_directory_explorer_dest_obj
+        (
+            work_sort_column,
+            work_sort_descending,
+            work_search_query,
+            work_search_target,
+        ) = self._get_explorer_view_state(fws_directory_explorer_work_obj)
+        (
+            dest_sort_column,
+            dest_sort_descending,
+            dest_search_query,
+            dest_search_target,
+        ) = self._get_explorer_view_state(fws_directory_explorer_dest_obj)
+
         self._session_data[
             fws_const_file_workflow_filer.SESSION_KEY_WORK_ROOT_DIR
-        ] = self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.fws_directory_explorer_obj.get_root_dir()
+        ] = fws_directory_explorer_work_obj.get_root_dir()
+        self._session_data[
+            fws_const_file_workflow_filer.SESSION_KEY_WORK_SORT_COLUMN
+        ] = work_sort_column
+        self._session_data[
+            fws_const_file_workflow_filer.SESSION_KEY_WORK_SORT_DESCENDING
+        ] = work_sort_descending
+        self._session_data[
+            fws_const_file_workflow_filer.SESSION_KEY_WORK_SEARCH_QUERY
+        ] = work_search_query
+        self._session_data[
+            fws_const_file_workflow_filer.SESSION_KEY_WORK_SEARCH_TARGET
+        ] = work_search_target
+
         self._session_data[
             fws_const_file_workflow_filer.SESSION_KEY_DEST_ROOT_DIR
-        ] = self._fws_view_file_workflow_filer_obj.fws_directory_explorer_dest_obj.get_root_dir()
+        ] = fws_directory_explorer_dest_obj.get_root_dir()
+        self._session_data[
+            fws_const_file_workflow_filer.SESSION_KEY_DEST_SORT_COLUMN
+        ] = dest_sort_column
+        self._session_data[
+            fws_const_file_workflow_filer.SESSION_KEY_DEST_SORT_DESCENDING
+        ] = dest_sort_descending
+        self._session_data[
+            fws_const_file_workflow_filer.SESSION_KEY_DEST_SEARCH_QUERY
+        ] = dest_search_query
+        self._session_data[
+            fws_const_file_workflow_filer.SESSION_KEY_DEST_SEARCH_TARGET
+        ] = dest_search_target
         self._session_data[
             fws_const_file_workflow_filer.SESSION_KEY_BATCH_FILE_PATH
         ] = self._fws_view_file_workflow_filer_obj.fws_view_component_file_workflow_filer_work_pane_obj.get_batch_file_path()
@@ -1038,17 +1301,94 @@ class FwsEventFileWorkflowFiler:
                     [pane_label, pane_root],
                 )
 
+    def _apply_explorer_view_state(
+        self,
+        fws_directory_explorer_obj: fws_gui_wgt_directory_explorer.FwsDirectoryExplorer,
+        root_dir: str,
+        sort_column: Any,
+        sort_descending: Any,
+        search_query: Any,
+        search_target: Any,
+    ) -> None:
+        """
+        Summary:
+            エクスプローラのソート状態・ルートディレクトリ・検索対象・検索クエリを規定順で復元します。
+        Args:
+            fws_directory_explorer_obj: FwsDirectoryExplorer - 復元対象エクスプローラ。
+            root_dir: str - 復元するルートディレクトリパス。
+            sort_column: Any - ソート列識別子。
+            sort_descending: Any - 降順ソートフラグ。
+            search_query: Any - 検索クエリ文字列。
+            search_target: Any - 検索対象区分。
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_directory_viewer_obj: (
+            fws_gui_wgt_directory_viewer.FwsDirectoryViewer
+        ) = fws_directory_explorer_obj.fws_directory_viewer_obj
+        normalized_sort_col: str = (
+            self._fws_business_file_workflow_filer_obj.normalize_sort_column(
+                sort_column
+            )
+        )
+        normalized_search_target: str = (
+            self._fws_business_file_workflow_filer_obj.normalize_search_target(
+                search_target
+            )
+        )
+        normalized_query: str = search_query if isinstance(search_query, str) else ""
+
+        # set_root_dir() が検索欄をクリアするため「ソート → ルート → 検索対象 → 検索クエリ」の順序を厳守する
+        fws_directory_viewer_obj.set_sort_state(
+            fws_gui_wgt_directory_viewer.FwsDirectorySortColumnEnum(
+                normalized_sort_col
+            ),
+            bool(sort_descending),
+        )
+        fws_directory_explorer_obj.set_root_dir(root_dir)
+        fws_directory_viewer_obj.set_search_target(
+            fws_gui_wgt_directory_viewer.FwsDirectorySearchTargetEnum(
+                normalized_search_target
+            )
+        )
+        if normalized_query:
+            fws_directory_viewer_obj.set_search_query(normalized_query)
+
+    def _get_explorer_view_state(
+        self,
+        fws_directory_explorer_obj: fws_gui_wgt_directory_explorer.FwsDirectoryExplorer,
+    ) -> tuple[str, bool, str, str]:
+        """
+        Summary:
+            エクスプローラの現在のソート状態・検索クエリ・検索対象区分をタプルで取得します。
+        Args:
+            fws_directory_explorer_obj: FwsDirectoryExplorer - 取得対象エクスプローラ。
+        Returns:
+            tuple[str, bool, str, str] - (sort_column, sort_descending, search_query, search_target)。
+        """
+        fws_directory_viewer_obj: (
+            fws_gui_wgt_directory_viewer.FwsDirectoryViewer
+        ) = fws_directory_explorer_obj.fws_directory_viewer_obj
+        sort_column, sort_descending = fws_directory_viewer_obj.get_sort_state()
+        search_target = fws_directory_viewer_obj.get_search_target()
+        return (
+            sort_column.value,
+            sort_descending,
+            fws_directory_viewer_obj.get_search_query(),
+            search_target.value,
+        )
+
     def _execute_copy_between_panes(
         self,
-        source_selected_path: str,
+        source_selected_paths: list[str],
         fws_directory_explorer_to_obj: fws_gui_wgt_directory_explorer.FwsDirectoryExplorer,
         protected_source_roots: list[str],
     ) -> None:
         """
         Summary:
-            指定ペイン間のコピー計画検証・上書き確認・実行・コピー先ツリー更新を共通実行します。
+            指定ペイン間の複数選択コピー計画検証・常時確認・実行・コピー先ツリー更新を共通実行します。
         Args:
-            source_selected_path: str - コピー元で選択中のファイルまたはディレクトリパス。
+            source_selected_paths: list[str] - コピー元で選択中のファイルまたはディレクトリパス列。
             fws_directory_explorer_to_obj: FwsDirectoryExplorer - コピー先エクスプローラ。
             protected_source_roots: list[str] - 保護対象の参照元ルートディレクトリ一覧。
         Returns:
@@ -1059,10 +1399,10 @@ class FwsEventFileWorkflowFiler:
         ) = fws_directory_explorer_to_obj.fws_directory_viewer_obj
 
         try:
-            plan: fws_types_file_workflow_filer.FwsCopyPlan = (
-                self._fws_business_file_workflow_filer_obj.build_copy_plan(
-                    source_selected_path,
-                    fws_directory_viewer_to_obj.get_selected_path(),
+            plans: list[fws_types_file_workflow_filer.FwsCopyPlan] = (
+                self._fws_business_file_workflow_filer_obj.build_copy_plans(
+                    source_selected_paths,
+                    fws_directory_viewer_to_obj.get_primary_selected_path(),
                     fws_directory_viewer_to_obj.get_root_dir(),
                     protected_source_roots,
                 )
@@ -1071,26 +1411,27 @@ class FwsEventFileWorkflowFiler:
             self._notify_warning_text(str(err))
             return
 
-        if plan["exists"]:
-            entry_label: str = "フォルダ" if plan["is_dir"] else "ファイル"
-            confirm_message: str = fws_const_file_workflow_filer.get_message(
-                fws_const_file_workflow_filer.MSG_CONFIRM_COPY_OVERWRITE,
-                [entry_label, plan["source_path"], plan["dest_path"]],
+        confirm_message: str = self._build_transfer_confirm_message(
+            plans,
+            fws_const_file_workflow_filer.MSG_CONFIRM_COPY,
+            fws_const_file_workflow_filer.MSG_CONFIRM_COPY_OVERWRITE,
+            fws_const_file_workflow_filer.MSG_CONFIRM_COPY_MULTI,
+            fws_const_file_workflow_filer.MSG_CONFIRM_COPY_MULTI_OVERWRITE,
+        )
+        if not fws_gui_util_dialog.ask_yes_no(
+            fws_const_file_workflow_filer.WINDOW_TITLE,
+            confirm_message,
+            parent=self._fws_view_file_workflow_filer_obj,
+        ):
+            self._notify_warning(
+                fws_const_file_workflow_filer.MSG_WARN_COPY_CANCELED
             )
-            if not fws_gui_util_dialog.ask_yes_no(
-                fws_const_file_workflow_filer.WINDOW_TITLE,
-                confirm_message,
-                parent=self._fws_view_file_workflow_filer_obj,
-            ):
-                self._notify_warning(
-                    fws_const_file_workflow_filer.MSG_WARN_COPY_CANCELED
-                )
-                return
+            return
 
         try:
-            result: fws_types_file_workflow_filer.FwsCopyResult = (
-                self._fws_business_file_workflow_filer_obj.execute_copy(
-                    plan,
+            results: list[fws_types_file_workflow_filer.FwsCopyResult] = (
+                self._fws_business_file_workflow_filer_obj.execute_copy_plans(
+                    plans,
                     protected_source_roots,
                     fws_directory_viewer_to_obj.get_root_dir(),
                 )
@@ -1106,10 +1447,94 @@ class FwsEventFileWorkflowFiler:
             return
 
         fws_directory_viewer_to_obj.refresh(preserve_state=True)
-        self._notify_info(
-            fws_const_file_workflow_filer.MSG_INFO_COPY_COMPLETED,
-            [result["source_path"], result["dest_path"]],
+        if len(results) == 1:
+            self._notify_info(
+                fws_const_file_workflow_filer.MSG_INFO_COPY_COMPLETED,
+                [results[0]["source_path"], results[0]["dest_path"]],
+            )
+        else:
+            self._notify_info(
+                fws_const_file_workflow_filer.MSG_INFO_COPY_MULTI_COMPLETED,
+                [len(results), plans[0]["dest_dir"]],
+            )
+
+    def _build_transfer_confirm_message(
+        self,
+        plans: Sequence[fws_types_file_workflow_filer.FwsCopyPlan],
+        single_msg_id: str,
+        single_overwrite_msg_id: str,
+        multi_msg_id: str,
+        multi_overwrite_msg_id: str,
+    ) -> str:
+        """
+        Summary:
+            コピー／移動計画の件数および上書き有無に応じた常時確認ダイアログ本文を構築します。
+        Args:
+            plans: Sequence[fws_types_file_workflow_filer.FwsCopyPlan] - 検証済みの転送計画列（1件以上）。
+            single_msg_id: str - 単一・新規転送時の確認メッセージID。
+            single_overwrite_msg_id: str - 単一・上書き転送時の確認メッセージID。
+            multi_msg_id: str - 複数・新規転送時の確認メッセージID。
+            multi_overwrite_msg_id: str - 複数・上書き含む転送時の確認メッセージID。
+        Returns:
+            str - 解決済みの確認ダイアログ本文文字列。
+        """
+        if len(plans) == 1:
+            plan: fws_types_file_workflow_filer.FwsCopyPlan = plans[0]
+            entry_label: str = "フォルダ" if plan["is_dir"] else "ファイル"
+            msg_id: str = single_overwrite_msg_id if plan["exists"] else single_msg_id
+            return fws_const_file_workflow_filer.get_message(
+                msg_id,
+                [entry_label, plan["source_path"], plan["dest_path"]],
+            )
+
+        overwrite_count: int = sum(1 for plan in plans if plan["exists"])
+        if overwrite_count > 0:
+            return fws_const_file_workflow_filer.get_message(
+                multi_overwrite_msg_id,
+                [
+                    overwrite_count,
+                    plans[0]["dest_dir"],
+                    self._format_plan_preview_lines(plans, mark_overwrite=True),
+                ],
+            )
+        return fws_const_file_workflow_filer.get_message(
+            multi_msg_id,
+            [
+                len(plans),
+                plans[0]["dest_dir"],
+                self._format_plan_preview_lines(plans),
+            ],
         )
+
+    def _format_plan_preview_lines(
+        self,
+        plans: Sequence[fws_types_file_workflow_filer.FwsCopyPlan],
+        mark_overwrite: bool = False,
+    ) -> str:
+        """
+        Summary:
+            複数件確認ダイアログ向けの一覧プレビュー文字列を生成します。
+        Args:
+            plans: Sequence[fws_types_file_workflow_filer.FwsCopyPlan] - 確認対象の計画列。
+            mark_overwrite: bool - 上書き対象行の先頭に "[上書き] " を付与する場合は True。既定値は False。
+        Returns:
+            str - 上限件数まで整形したプレビュー文字列。
+        """
+        preview_limit: int = (
+            fws_const_file_workflow_filer.CONFIRM_DIALOG_MAX_PREVIEW_ITEMS
+        )
+        preview_lines: list[str] = [
+            (
+                f"[上書き] {plan['source_path']} -> {plan['dest_path']}"
+                if mark_overwrite and plan["exists"]
+                else f"{plan['source_path']} -> {plan['dest_path']}"
+            )
+            for plan in plans[:preview_limit]
+        ]
+        remaining_count: int = len(plans) - len(preview_lines)
+        if remaining_count > 0:
+            preview_lines.append(f"...ほか {remaining_count} 件")
+        return "\n".join(preview_lines)
 
     def _schedule_batch_poll(self) -> None:
         """

@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    1.4.0.0
+    1.6.0.0
 """
 
 #region imports
@@ -212,6 +212,7 @@ class FwsViewFileWorkflowFiler(fws_gui_wgt_window.FwsTk):
                 enable_row_stripe=True,
                 enable_file_operations=True,
                 enable_search=True,
+                confirm_preview_limit=fws_const_file_workflow_filer.CONFIRM_DIALOG_MAX_PREVIEW_ITEMS,
                 event_scope=self.SCOPE_DEST,
                 style="Border.TFrame",
                 padding=8,

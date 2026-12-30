@@ -3,15 +3,17 @@ Summary:
     fws_gui_wgt_directory_viewer 単体動作確認デモモジュール。
 Description:
     FwsDirectoryViewer の遅延展開ロード、ルートディレクトリ切替、
-    状態保持リフレッシュ（refresh・F5 キーによるツリーリフレッシュ確認）、選択パス取得（get_selected_path）、
+    状態保持リフレッシュ（refresh・F5 キーによるツリーリフレッシュ確認）、
+    複数選択パス取得（get_selected_paths / get_primary_selected_path）、
+    列ヘッダ（名前 / 更新日時 / サイズ）昇降順ソート切替および表示切替（enable_sort_header / get_sort_state）、
     交互行背景色（ストライプ表示）・ファイル操作機能（enable_file_operations）・検索欄（enable_search）の切替、
-    相対パスに対するスペース区切り AND 検索と検索対象区分（両方 / フォルダ / ファイル）切替、
-    安全な一時サンドボックス上での新規ファイル・新規フォルダ作成・F2リネーム・Delete削除・Enter起動／開閉トグル、
+    ノード単体名に対する AND（スペース）/ OR（|）/ ワイルドカード（_: 任意1文字, *: 任意0文字以上）検索と検索対象区分切替、
+    安全な一時サンドボックス上での新規ファイル・新規フォルダ作成・F2リネーム・Delete一括削除・Enter起動／開閉トグル、
     ならびに @on_event による全通知イベントを確認するデモUIを構築します。
 Attachment:
     なし
 Version:
-    1.0.0.0
+    1.1.0.0
 """
 
 #region imports
@@ -259,7 +261,7 @@ def _on_get_selected_path_click(
 ) -> None:
     """
     Summary:
-        get_selected_path() の戻り値をラベルおよびログへ出力します。
+        get_selected_paths() および get_primary_selected_path() の戻り値をラベル・ログへ出力します。
     Args:
         fws_directory_viewer_obj: fws_gui_wgt_directory_viewer.FwsDirectoryViewer - 対象ツリービューア。
         lbl_status: ttk.Label - 通知結果表示ラベル。
@@ -267,10 +269,63 @@ def _on_get_selected_path_click(
     Returns:
         None - 戻り値なし。
     """
-    selected_path: str = fws_directory_viewer_obj.get_selected_path()
-    display_text: str = selected_path if selected_path else "（未選択）"
-    lbl_status.configure(text=f"選択パス取得結果: {display_text}")
-    log_callback("FwsDirectoryViewer", f"get_selected_path(): {display_text}")
+    selected_paths: list[str] = fws_directory_viewer_obj.get_selected_paths()
+    primary_path: str = fws_directory_viewer_obj.get_primary_selected_path()
+    primary_text: str = primary_path if primary_path else "（未選択）"
+    lbl_status.configure(
+        text=f"選択取得: {len(selected_paths)}件 / 基準={primary_text}"
+    )
+    log_callback(
+        "FwsDirectoryViewer",
+        f"get_selected_paths()={selected_paths} / get_primary_selected_path()={primary_text}",
+    )
+
+
+def _on_get_sort_state_click(
+    fws_directory_viewer_obj: fws_gui_wgt_directory_viewer.FwsDirectoryViewer,
+    lbl_status: ttk.Label,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        get_sort_state() の戻り値をラベルおよびログへ出力します。
+    Args:
+        fws_directory_viewer_obj: fws_gui_wgt_directory_viewer.FwsDirectoryViewer - 対象ツリービューア。
+        lbl_status: ttk.Label - 通知結果表示ラベル。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    column, descending = fws_directory_viewer_obj.get_sort_state()
+    order_text: str = "降順" if descending else "昇順"
+    lbl_status.configure(text=f"ソート状態: column={column.value}, {order_text}")
+    log_callback(
+        "FwsDirectoryViewer",
+        f"get_sort_state(): ({column.value}, {descending})",
+    )
+
+
+def _on_toggle_sort_header_click(
+    var_sort_header: tk.BooleanVar,
+    fws_directory_viewer_obj: fws_gui_wgt_directory_viewer.FwsDirectoryViewer,
+    log_callback: Callable[[str, str], None],
+) -> None:
+    """
+    Summary:
+        チェック状態に応じて FwsDirectoryViewer の列ヘッダ表示を切り替えます。
+    Args:
+        var_sort_header: tk.BooleanVar - 列ヘッダチェック状態変数。
+        fws_directory_viewer_obj: fws_gui_wgt_directory_viewer.FwsDirectoryViewer - 対象ツリービューア。
+        log_callback: Callable[[str, str], None] - イベントログ追記コールバック。
+    Returns:
+        None - 戻り値なし。
+    """
+    enabled: bool = var_sort_header.get()
+    fws_directory_viewer_obj.set_sort_header_enabled(enabled)
+    log_callback(
+        "FwsDirectoryViewer",
+        f"set_sort_header_enabled({enabled}) -> get_sort_header_enabled()={fws_directory_viewer_obj.get_sort_header_enabled()}",
+    )
 
 
 def _on_toggle_row_stripe_click(
@@ -435,10 +490,14 @@ def build_demo(
 
     frm_toolbar: ttk.Frame = ttk.Frame(frm_root)
     frm_toolbar.grid(row=1, column=0, columnspan=3, pady=(0, 8), sticky=tk.EW)
+    frm_toolbar_row1: ttk.Frame = ttk.Frame(frm_toolbar)
+    frm_toolbar_row1.pack(fill=tk.X)
+    frm_toolbar_row2: ttk.Frame = ttk.Frame(frm_toolbar)
+    frm_toolbar_row2.pack(fill=tk.X, pady=(4, 0))
 
     lbl_status: ttk.Label = ttk.Label(
         frm_root,
-        text="作成・F2リネーム・Delete削除・Enter起動/開閉・右クリックメニューで @on_event 通知を確認できます（外部起動は抑止済み）。",
+        text="検索構文: スペース=AND / |=OR / _=任意1文字 / *=任意0文字以上。複数選択Delete一括削除・列ヘッダソート対応。",
     )
     lbl_status.grid(row=3, column=0, columnspan=3, pady=(6, 0), sticky=tk.W)
 
@@ -460,6 +519,7 @@ def build_demo(
             enable_row_stripe=True,
             enable_file_operations=True,
             enable_search=True,
+            enable_sort_header=True,
         )
     )
     fws_directory_viewer_obj.grid(row=2, column=0, columnspan=3, sticky=tk.NSEW)
@@ -476,7 +536,7 @@ def build_demo(
     var_file_operations: tk.BooleanVar = tk.BooleanVar(value=True)
 
     btn_preset_sandbox: ttk.Button = ttk.Button(
-        frm_toolbar,
+        frm_toolbar_row1,
         text="一時テストフォルダ",
         command=partial(
             _on_preset_root_click,
@@ -492,7 +552,7 @@ def build_demo(
     btn_preset_sandbox.pack(side=tk.LEFT, padx=(0, 6))
 
     btn_preset_widgets: ttk.Button = ttk.Button(
-        frm_toolbar,
+        frm_toolbar_row1,
         text="demos/gui/widgets",
         command=partial(
             _on_preset_root_click,
@@ -508,14 +568,14 @@ def build_demo(
     btn_preset_widgets.pack(side=tk.LEFT, padx=(0, 6))
 
     btn_refresh: ttk.Button = ttk.Button(
-        frm_toolbar,
+        frm_toolbar_row1,
         text="再読込 (refresh)",
         command=partial(_on_refresh_click, fws_directory_viewer_obj, log_callback),
     )
     btn_refresh.pack(side=tk.LEFT, padx=(0, 6))
 
     btn_selected_path: ttk.Button = ttk.Button(
-        frm_toolbar,
+        frm_toolbar_row1,
         text="選択パス取得",
         command=partial(
             _on_get_selected_path_click,
@@ -526,9 +586,21 @@ def build_demo(
     )
     btn_selected_path.pack(side=tk.LEFT, padx=(0, 6))
 
+    btn_sort_state: ttk.Button = ttk.Button(
+        frm_toolbar_row1,
+        text="ソート状態取得",
+        command=partial(
+            _on_get_sort_state_click,
+            fws_directory_viewer_obj,
+            lbl_status,
+            log_callback,
+        ),
+    )
+    btn_sort_state.pack(side=tk.LEFT)
+
     var_row_stripe: tk.BooleanVar = tk.BooleanVar(value=True)
     chk_row_stripe: ttk.Checkbutton = ttk.Checkbutton(
-        frm_toolbar,
+        frm_toolbar_row2,
         text="交互背景色",
         variable=var_row_stripe,
         command=partial(
@@ -538,10 +610,10 @@ def build_demo(
             log_callback,
         ),
     )
-    chk_row_stripe.pack(side=tk.LEFT, padx=(0, 6))
+    chk_row_stripe.pack(side=tk.LEFT, padx=(0, 8))
 
     chk_file_operations: ttk.Checkbutton = ttk.Checkbutton(
-        frm_toolbar,
+        frm_toolbar_row2,
         text="ファイル操作",
         variable=var_file_operations,
         command=partial(
@@ -551,11 +623,11 @@ def build_demo(
             log_callback,
         ),
     )
-    chk_file_operations.pack(side=tk.LEFT, padx=(0, 6))
+    chk_file_operations.pack(side=tk.LEFT, padx=(0, 8))
 
     var_search_enabled: tk.BooleanVar = tk.BooleanVar(value=True)
     chk_search_enabled: ttk.Checkbutton = ttk.Checkbutton(
-        frm_toolbar,
+        frm_toolbar_row2,
         text="検索欄",
         variable=var_search_enabled,
         command=partial(
@@ -565,5 +637,19 @@ def build_demo(
             log_callback,
         ),
     )
-    chk_search_enabled.pack(side=tk.LEFT)
+    chk_search_enabled.pack(side=tk.LEFT, padx=(0, 8))
+
+    var_sort_header: tk.BooleanVar = tk.BooleanVar(value=True)
+    chk_sort_header: ttk.Checkbutton = ttk.Checkbutton(
+        frm_toolbar_row2,
+        text="ソートヘッダ",
+        variable=var_sort_header,
+        command=partial(
+            _on_toggle_sort_header_click,
+            var_sort_header,
+            fws_directory_viewer_obj,
+            log_callback,
+        ),
+    )
+    chk_sort_header.pack(side=tk.LEFT)
 #endregion

@@ -8,7 +8,7 @@ Description:
 Attachment:
     なし
 Version:
-    1.5.0.0
+    1.6.0.0
 """
 
 #region imports
@@ -20,6 +20,7 @@ from typing import Any
 from fws_lib.gui.utils import fws_gui_util_style
 from fws_lib.gui.utils import fws_gui_util_tooltip
 from fws_lib.gui.widgets import fws_gui_wgt_directory_explorer
+from fws_lib.gui.widgets import fws_gui_wgt_directory_viewer
 from fws_lib.gui.widgets import fws_gui_wgt_frame_scrolled
 from fws_lib.gui.widgets import fws_gui_wgt_hyperlink
 from fws_lib.gui.widgets import fws_gui_wgt_resize_grip
@@ -46,7 +47,7 @@ class FwsViewComponentFileWorkflowFilerSourcePane(ttk.Frame):
     """
 
     EVENT_BTN_COPY_TO_WORK_CLICK: str = "btn_copy_to_work_click"
-    """str - 各ツリーブロックの「中央へコピー →」押下時に選択パスを引数で送出するイベント名"""
+    """str - 各ツリーブロックの「中央へコピー →」押下時に選択パスリストを引数で送出するイベント名"""
 
     EVENT_SOURCE_BLOCKS_CHANGE: str = "source_blocks_change"
     """str - 参照元ブロックの追加・削除・並び替え時に送出するイベント名"""
@@ -164,8 +165,12 @@ class FwsViewComponentFileWorkflowFilerSourcePane(ttk.Frame):
         self,
         title: str = "",
         root_dir: str = "",
-        height_lines: int = fws_const_file_workflow_filer.SOURCE_TREE_DEFAULT_HEIGHT_LINES,
+        height_lines: int | None = None,
         is_collapsed: bool = False,
+        sort_column: str = "NAME",
+        sort_descending: bool = False,
+        search_query: str = "",
+        search_target: str = "BOTH",
         notify_change: bool = False,
     ) -> "_FwsSourceDirtreeBlock":
         """
@@ -174,8 +179,12 @@ class FwsViewComponentFileWorkflowFilerSourcePane(ttk.Frame):
         Args:
             title: str - 任意のブロック見出し。既定値は空文字。
             root_dir: str - 初期ルートディレクトリパス。既定値は空文字。
-            height_lines: int - ツリー初期表示行数。既定値は SOURCE_TREE_DEFAULT_HEIGHT_LINES。
+            height_lines: int | None - ツリー初期表示行数。None の場合は実行時マスタ既定値を使用。既定値は None。
             is_collapsed: bool - 初期折りたたみ状態。既定値は False。
+            sort_column: str - 初期ソート対象列（NAME / MTIME / SIZE）。既定値は "NAME"。
+            sort_descending: bool - 初期降順ソートフラグ。既定値は False。
+            search_query: str - 初期検索クエリ文字列。既定値は空文字。
+            search_target: str - 初期検索対象区分（BOTH / FOLDER / FILE）。既定値は "BOTH"。
             notify_change: bool - 追加後に EVENT_SOURCE_BLOCKS_CHANGE を送出する場合は True。既定値は False。
         Returns:
             _FwsSourceDirtreeBlock - 生成・配置したツリーブロックウィジェット。
@@ -186,12 +195,21 @@ class FwsViewComponentFileWorkflowFilerSourcePane(ttk.Frame):
             )
             # -> <_FwsSourceDirtreeBlock object>
         """
+        resolved_height_lines: int = (
+            fws_const_file_workflow_filer.SOURCE_TREE_DEFAULT_HEIGHT_LINES
+            if height_lines is None
+            else height_lines
+        )
         block: _FwsSourceDirtreeBlock = _FwsSourceDirtreeBlock(
             self._frm_blocks,
             title=title,
             root_dir=root_dir,
-            height_lines=height_lines,
+            height_lines=resolved_height_lines,
             is_collapsed=is_collapsed,
+            sort_column=sort_column,
+            sort_descending=sort_descending,
+            search_query=search_query,
+            search_target=search_target,
             event_scope=self._event_scope,
             on_copy_to_work=self._on_block_copy_to_work,
             on_remove=self._remove_block,
@@ -295,6 +313,10 @@ class FwsViewComponentFileWorkflowFilerSourcePane(ttk.Frame):
                     root_dir=block_data["target_value"],
                     height_lines=block_data["height_lines"],
                     is_collapsed=block_data["is_collapsed"],
+                    sort_column=block_data["sort_column"],
+                    sort_descending=block_data["sort_descending"],
+                    search_query=block_data["search_query"],
+                    search_target=block_data["search_target"],
                     notify_change=False,
                 )
             elif block_type == hyperlink_type:
@@ -327,6 +349,24 @@ class FwsViewComponentFileWorkflowFilerSourcePane(ttk.Frame):
                 if root_dir:
                     root_dirs.append(root_dir)
         return root_dirs
+
+    def set_confirm_preview_limit_all(self, limit: int) -> None:
+        """
+        Summary:
+            全ディレクトリツリーブロックの確認ダイアログ最大一覧表示件数を一括更新します。
+        Args:
+            limit: int - 設定する最大一覧表示件数。
+        Returns:
+            None - 戻り値なし。
+        Example:
+            fws_view_component_file_workflow_filer_source_pane_obj.set_confirm_preview_limit_all(10)
+            # -> None
+        """
+        for block in self._block_widgets:
+            if isinstance(block, _FwsSourceDirtreeBlock):
+                block.fws_directory_explorer_obj.fws_directory_viewer_obj.set_confirm_preview_limit(
+                    limit
+                )
 
     def refresh_all_dirtrees(self, preserve_state: bool = True) -> list[str]:
         """
@@ -450,19 +490,19 @@ class FwsViewComponentFileWorkflowFilerSourcePane(ttk.Frame):
         """
         self.add_hyperlink_block(notify_change=True)
 
-    def _on_block_copy_to_work(self, source_selected_path: str) -> None:
+    def _on_block_copy_to_work(self, source_selected_paths: list[str]) -> None:
         """
         Summary:
-            各ツリーブロックのコピー要求を選択パス付きでイベントハンドラへ中継します。
+            各ツリーブロックのコピー要求を選択パスリスト付きでイベントハンドラへ中継します。
         Args:
-            source_selected_path: str - コピー元ツリーで選択中のパス。
+            source_selected_paths: list[str] - コピー元ツリーで選択中のパスリスト。
         Returns:
             None - 戻り値なし。
         """
         fws_gui_wgt_window.emit_event(
             self,
             self.EVENT_BTN_COPY_TO_WORK_CLICK,
-            source_selected_path,
+            source_selected_paths,
         )
 
     def _on_drag_start(self, block: "_FwsSourceBlockBase", event: Any) -> None:
@@ -823,8 +863,12 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
         root_dir: str,
         height_lines: int,
         is_collapsed: bool,
+        sort_column: str,
+        sort_descending: bool,
+        search_query: str,
+        search_target: str,
         event_scope: str,
-        on_copy_to_work: Callable[[str], None],
+        on_copy_to_work: Callable[[list[str]], None],
         on_remove: Callable[[_FwsSourceBlockBase], None],
         on_drag_start: Callable[[_FwsSourceBlockBase, Any], None],
         on_drag_motion: Callable[[_FwsSourceBlockBase, Any], None],
@@ -840,8 +884,12 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
             root_dir: str - 初期ルートディレクトリパス。
             height_lines: int - ツリーの初期表示行数。
             is_collapsed: bool - 初期折りたたみ状態。
+            sort_column: str - 初期ソート対象列（NAME / MTIME / SIZE）。
+            sort_descending: bool - 初期降順ソートフラグ。
+            search_query: str - 初期検索クエリ文字列。
+            search_target: str - 初期検索対象区分（BOTH / FOLDER / FILE）。
             event_scope: str - 内包 FwsDirectoryExplorer へ透過渡しするスコープ名。
-            on_copy_to_work: Callable[[str], None] - コピーボタン押下時に選択パスを受け取るコールバック。
+            on_copy_to_work: Callable[[list[str]], None] - コピーボタン押下時に選択パスリストを受け取るコールバック。
             on_remove: Callable[[_FwsSourceBlockBase], None] - 削除コールバック。
             on_drag_start: Callable[[_FwsSourceBlockBase, Any], None] - ドラッグ開始コールバック。
             on_drag_motion: Callable[[_FwsSourceBlockBase, Any], None] - ドラッグ移動コールバック。
@@ -862,8 +910,8 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
         )
         self._event_scope: str = event_scope
         """str - 内包 FwsDirectoryExplorer へ透過渡しするスコープ名"""
-        self._on_copy_to_work_cb: Callable[[str], None] = on_copy_to_work
-        """Callable[[str], None] - コピー要求時に選択パスを親ペインへ渡すコールバック"""
+        self._on_copy_to_work_cb: Callable[[list[str]], None] = on_copy_to_work
+        """Callable[[list[str]], None] - コピー要求時に選択パスリストを親ペインへ渡すコールバック"""
         self.fws_directory_explorer_obj: (
             fws_gui_wgt_directory_explorer.FwsDirectoryExplorer
         )
@@ -873,16 +921,35 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
         self.btn_copy_to_work: ttk.Button
         """ttk.Button - 自身の選択項目を作業領域へコピーするボタン"""
 
-        self._create_body_widgets(root_dir=root_dir, height_lines=height_lines)
+        self._create_body_widgets(
+            root_dir=root_dir,
+            height_lines=height_lines,
+            sort_column=sort_column,
+            sort_descending=sort_descending,
+            search_query=search_query,
+            search_target=search_target,
+        )
         self._bind_body_events()
 
-    def _create_body_widgets(self, root_dir: str, height_lines: int) -> None:
+    def _create_body_widgets(
+        self,
+        root_dir: str,
+        height_lines: int,
+        sort_column: str,
+        sort_descending: bool,
+        search_query: str,
+        search_target: str,
+    ) -> None:
         """
         Summary:
             エクスプローラ・リサイズグリップ・コピーボタンをボディ領域へ配置します。
         Args:
             root_dir: str - 初期ルートディレクトリパス。
             height_lines: int - ツリーの初期表示行数。
+            sort_column: str - 初期ソート対象列（NAME / MTIME / SIZE）。
+            sort_descending: bool - 初期降順ソートフラグ。
+            search_query: str - 初期検索クエリ文字列。
+            search_target: str - 初期検索対象区分（BOTH / FOLDER / FILE）。
         Returns:
             None - 戻り値なし。
         """
@@ -902,6 +969,7 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
                 enable_row_stripe=True,
                 enable_file_operations=False,
                 enable_search=True,
+                confirm_preview_limit=fws_const_file_workflow_filer.CONFIRM_DIALOG_MAX_PREVIEW_ITEMS,
                 event_scope=self._event_scope,
                 style="TFrame",
                 padding=0,
@@ -909,12 +977,24 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
         )
         self.fws_directory_explorer_obj.grid(row=0, column=0, sticky=tk.EW)
 
-        trv_directory: ttk.Treeview = (
-            self.fws_directory_explorer_obj.fws_directory_viewer_obj.trv_directory
+        fws_directory_viewer_obj: fws_gui_wgt_directory_viewer.FwsDirectoryViewer = (
+            self.fws_directory_explorer_obj.fws_directory_viewer_obj
         )
+        trv_directory: ttk.Treeview = fws_directory_viewer_obj.trv_directory
         trv_directory.configure(height=clamped_height)
+
+        # set_root_dir() が検索欄をクリアするため「ソート → ルート → 検索対象 → 検索クエリ」の順序を厳守する
+        fws_directory_viewer_obj.set_sort_state(
+            _parse_sort_column(sort_column),
+            bool(sort_descending),
+        )
         if root_dir:
             self.fws_directory_explorer_obj.set_root_dir(root_dir)
+        fws_directory_viewer_obj.set_search_target(
+            _parse_search_target(search_target)
+        )
+        if search_query:
+            fws_directory_viewer_obj.set_search_query(search_query)
 
         self.fws_resize_grip_obj = fws_gui_wgt_resize_grip.FwsResizeGrip(
             self._frm_body,
@@ -929,7 +1009,7 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
             self._frm_body,
             text="中央へコピー →",
         )
-        self.btn_copy_to_work.grid(row=2, column=0, sticky=tk.EW)
+        self.btn_copy_to_work.grid(row=2, column=0, sticky=tk.E)
 
     def _bind_body_events(self) -> None:
         """
@@ -958,15 +1038,22 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
         Returns:
             fws_types_file_workflow_filer.FwsSourceBlock - ブロック定義辞書。
         """
-        trv_directory: ttk.Treeview = (
-            self.fws_directory_explorer_obj.fws_directory_viewer_obj.trv_directory
+        fws_directory_viewer_obj: fws_gui_wgt_directory_viewer.FwsDirectoryViewer = (
+            self.fws_directory_explorer_obj.fws_directory_viewer_obj
         )
+        trv_directory: ttk.Treeview = fws_directory_viewer_obj.trv_directory
+        sort_column, sort_descending = fws_directory_viewer_obj.get_sort_state()
+        search_target = fws_directory_viewer_obj.get_search_target()
         return {
             "block_type": fws_types_file_workflow_filer.FwsSourceBlockTypeEnum.DIRTREE.value,
             "title": self._var_title.get().strip(),
             "target_value": self.fws_directory_explorer_obj.get_root_dir(),
             "height_lines": int(trv_directory.cget("height")),
             "is_collapsed": self._is_collapsed,
+            "sort_column": sort_column.value,
+            "sort_descending": sort_descending,
+            "search_query": fws_directory_viewer_obj.get_search_query(),
+            "search_target": search_target.value,
         }
     #endregion
 
@@ -974,16 +1061,16 @@ class _FwsSourceDirtreeBlock(_FwsSourceBlockBase):
     def _on_copy_to_work_click(self) -> None:
         """
         Summary:
-            自身のツリーで選択中のパスを親ペインのコピーコールバックへ渡します。
+            自身のツリーで選択中のパスリストを親ペインのコピーコールバックへ渡します。
         Args:
             なし
         Returns:
             None - 戻り値なし。
         """
-        selected_path: str = (
-            self.fws_directory_explorer_obj.fws_directory_viewer_obj.get_selected_path()
+        selected_paths: list[str] = (
+            self.fws_directory_explorer_obj.fws_directory_viewer_obj.get_selected_paths()
         )
-        self._on_copy_to_work_cb(selected_path)
+        self._on_copy_to_work_cb(selected_paths)
 
     def _on_tree_mouse_wheel(self, event: Any) -> str | None:
         """
@@ -1134,6 +1221,10 @@ class _FwsSourceHyperlinkBlock(_FwsSourceBlockBase):
             "target_value": self._var_url.get().strip(),
             "height_lines": fws_const_file_workflow_filer.SOURCE_TREE_DEFAULT_HEIGHT_LINES,
             "is_collapsed": self._is_collapsed,
+            "sort_column": "NAME",
+            "sort_descending": False,
+            "search_query": "",
+            "search_target": "BOTH",
         }
     #endregion
 
@@ -1149,4 +1240,44 @@ class _FwsSourceHyperlinkBlock(_FwsSourceBlockBase):
         """
         self.fws_hyperlink_obj.set_link(self._var_url.get().strip())
     #endregion
+#endregion
+
+
+#region Private Functions
+def _parse_sort_column(
+    raw_value: str,
+) -> fws_gui_wgt_directory_viewer.FwsDirectorySortColumnEnum:
+    """
+    Summary:
+        文字列のソート列識別子を FwsDirectorySortColumnEnum へ変換します。
+    Args:
+        raw_value: str - ソート列識別子文字列。
+    Returns:
+        fws_gui_wgt_directory_viewer.FwsDirectorySortColumnEnum - 変換後の列挙値（不正値は NAME）。
+    """
+    try:
+        return fws_gui_wgt_directory_viewer.FwsDirectorySortColumnEnum(
+            raw_value.strip().upper()
+        )
+    except ValueError:
+        return fws_gui_wgt_directory_viewer.FwsDirectorySortColumnEnum.NAME
+
+
+def _parse_search_target(
+    raw_value: str,
+) -> fws_gui_wgt_directory_viewer.FwsDirectorySearchTargetEnum:
+    """
+    Summary:
+        文字列の検索対象区分を FwsDirectorySearchTargetEnum へ変換します。
+    Args:
+        raw_value: str - 検索対象区分文字列。
+    Returns:
+        fws_gui_wgt_directory_viewer.FwsDirectorySearchTargetEnum - 変換後の列挙値（不正値は BOTH）。
+    """
+    try:
+        return fws_gui_wgt_directory_viewer.FwsDirectorySearchTargetEnum(
+            raw_value.strip().upper()
+        )
+    except ValueError:
+        return fws_gui_wgt_directory_viewer.FwsDirectorySearchTargetEnum.BOTH
 #endregion

@@ -11,7 +11,7 @@ ScreenName:
 Attachment:
     なし
 Version:
-    1.1.0.0
+    1.2.0.0
 """
 #region imports
 from typing import Any
@@ -164,7 +164,7 @@ class FwsEventWorkLog:
     def txt_memo_insert_date_key_press(self) -> None:
         """
         Summary:
-            左ペインのメモ欄で Ctrl+; が押下された際にカーソル位置へ現在日付を挿入します。
+            左下ペインのメモ欄で Ctrl+; が押下された際にカーソル位置へ現在日付を挿入します。
         Args:
             なし
         Returns:
@@ -183,7 +183,7 @@ class FwsEventWorkLog:
     def txt_memo_insert_time_key_press(self) -> None:
         """
         Summary:
-            左ペインのメモ欄で Ctrl+:（US配列は Ctrl+Shift+;）が押下された際にカーソル位置へ現在時刻を挿入します。
+            左下ペインのメモ欄で Ctrl+:（US配列は Ctrl+Shift+;）が押下された際にカーソル位置へ現在時刻を挿入します。
         Args:
             なし
         Returns:
@@ -430,13 +430,13 @@ class FwsEventWorkLog:
     def trv_work_logs_select(self, log_id: str) -> None:
         """
         Summary:
-            行動記録一覧テーブルで行が選択された際に該当レコードを左フォームへ読み込みます。
+            行動記録一覧テーブルで行が選択された際に該当レコードを左下フォームへ読み込みます。
         Args:
             log_id: str - 選択された行動記録ID。
         Returns:
             None - 戻り値なし。
         UserAction:
-            行動記録一覧の行選択 - 選択した行動記録の内容が左フォームへ編集モードで読み込まれる。
+            行動記録一覧の行選択 - 選択した行動記録の内容が左下フォームへ編集モードで読み込まれる。
         """
         try:
             record: fws_types_work_log.FwsWorkLogRecord = (
@@ -647,13 +647,13 @@ class FwsEventWorkLog:
     def trv_glossary_select(self, entry_id: str) -> None:
         """
         Summary:
-            用語一覧テーブルで行が選択された際に該当レコードを左フォームへ読み込みます。
+            用語一覧テーブルで行が選択された際に該当レコードを右下フォームへ読み込みます。
         Args:
             entry_id: str - 選択された用語レコードID。
         Returns:
             None - 戻り値なし。
         UserAction:
-            用語一覧の行選択 - 選択した用語の内容が左フォームへ編集モードで読み込まれる。
+            用語一覧の行選択 - 選択した用語の内容が右下フォームへ編集モードで読み込まれる。
         """
         try:
             record: fws_types_work_log.FwsGlossaryRecord = (
@@ -681,7 +681,7 @@ class FwsEventWorkLog:
         Summary:
             Ctrl+Alt+F5 キー押下時に共通マスタ・フォント・テーマ・両タブの候補と一覧を再読み込みします。
         Description:
-            未保存フォーム入力を保護するため、各左フォーム内容は上書きせず候補と一覧のみ再取得します。
+            未保存フォーム入力を保護するため、各下段フォーム内容は上書きせず候補と一覧のみ再取得します。
         Args:
             なし
         Returns:
@@ -754,8 +754,16 @@ class FwsEventWorkLog:
             alpha=self._session_data.get(fws_const_work_log.SESSION_KEY_ALPHA),
             font_size=self._session_data.get(fws_const_work_log.SESSION_KEY_FONT_SIZE),
         )
-        self._fws_view_work_log_obj.fws_paned_window_obj.set_sash_positions(
-            self._session_data.get(fws_const_work_log.SESSION_KEY_MAIN_SASH_POSITIONS),
+        # 旧横3ペイン構成の2要素サッシュ位置が残存している場合に左ペインが極端に狭く復元されるのを防ぐ
+        saved_main_sash: Any = self._session_data.get(
+            fws_const_work_log.SESSION_KEY_MAIN_SASH_POSITIONS
+        )
+        if isinstance(saved_main_sash, list) and len(saved_main_sash) == 1:
+            self._fws_view_work_log_obj.fws_paned_window_obj.set_sash_positions(
+                saved_main_sash
+            )
+        self._fws_view_work_log_obj.fws_paned_window_work_log_obj.set_sash_positions(
+            self._session_data.get(fws_const_work_log.SESSION_KEY_WORK_LOG_SASH_POSITIONS),
         )
         self._fws_view_work_log_obj.fws_paned_window_glossary_obj.set_sash_positions(
             self._session_data.get(fws_const_work_log.SESSION_KEY_GLOSSARY_SASH_POSITIONS),
@@ -764,7 +772,7 @@ class FwsEventWorkLog:
     def _save_session(self) -> None:
         """
         Summary:
-            現在の通常ウィンドウサイズ・制御バー状態・横3分割および右ペイン上下サッシュ位置をセッション JSON へ保存します。
+            現在の通常ウィンドウサイズ・制御バー状態・横2分割・左右ペイン上下サッシュ位置をセッション JSON へ保存します。
         Args:
             なし
         Returns:
@@ -792,6 +800,10 @@ class FwsEventWorkLog:
             (
                 fws_const_work_log.SESSION_KEY_MAIN_SASH_POSITIONS,
                 self._fws_view_work_log_obj.fws_paned_window_obj.get_sash_positions(),
+            ),
+            (
+                fws_const_work_log.SESSION_KEY_WORK_LOG_SASH_POSITIONS,
+                self._fws_view_work_log_obj.fws_paned_window_work_log_obj.get_sash_positions(),
             ),
             (
                 fws_const_work_log.SESSION_KEY_GLOSSARY_SASH_POSITIONS,

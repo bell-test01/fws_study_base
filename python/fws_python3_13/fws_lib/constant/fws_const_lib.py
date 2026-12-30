@@ -7,7 +7,7 @@ Description:
 Attachment:
     なし
 Version:
-    1.0.1.0
+    1.1.0.0
 """
 
 #region imports
@@ -15,7 +15,7 @@ from typing import Final
 #endregion
 
 #region constants
-APP_VERSION: str = "1.0.1.0"
+APP_VERSION: str = "1.1.0.0"
 """str - アプリケーション/ライブラリバージョン"""
 
 ENCODING_TYPE_UTF_8: Final = "utf-8"

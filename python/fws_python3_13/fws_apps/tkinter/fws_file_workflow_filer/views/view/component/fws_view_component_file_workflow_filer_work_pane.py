@@ -3,11 +3,11 @@ Summary:
     FWS 3ペインファイルワークフロー中央ペイン（作業領域）コンポーネントモジュール。
 Description:
     fws_lib の FwsDirectoryExplorer を見出し「作業領域」・ファイル操作有効で内包し、
-    バッチファイル指定・実行行および出力先（右ペイン）へのコピーボタンを配置します。
+    バッチファイル指定・実行行および出力先（右ペイン）へのコピー・移動ボタンを配置します。
 Attachment:
     なし
 Version:
-    1.3.0.0
+    1.6.0.0
 """
 
 #region imports
@@ -17,6 +17,8 @@ from typing import Any
 
 from fws_lib.gui.widgets import fws_gui_wgt_directory_explorer
 from fws_lib.gui.widgets import fws_gui_wgt_window
+
+from fws_apps.tkinter.fws_file_workflow_filer.constant import fws_const_file_workflow_filer
 #endregion
 
 
@@ -24,7 +26,7 @@ from fws_lib.gui.widgets import fws_gui_wgt_window
 class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
     """
     Summary:
-        作業領域（中央ペイン）のエクスプローラ・バッチ操作行・右コピーボタンを提供するコンポーネント。
+        作業領域（中央ペイン）のエクスプローラ・バッチ操作行・右コピー／移動ボタンを提供するコンポーネント。
     Description:
         外枠を Border.TFrame で統一し、内包する FwsDirectoryExplorer は二重枠回避のため
         style="TFrame", padding=0 で配置します。
@@ -44,6 +46,9 @@ class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
     EVENT_BTN_COPY_TO_DEST_CLICK: str = "btn_copy_to_dest_click"
     """str - 「右へコピー →」ボタン押下時に送出するイベント名"""
 
+    EVENT_BTN_MOVE_TO_DEST_CLICK: str = "btn_move_to_dest_click"
+    """str - 「右へ移動 →」ボタン押下時に送出するイベント名"""
+
     #region Constructor
     def __init__(
         self,
@@ -55,7 +60,7 @@ class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
     ) -> None:
         """
         Summary:
-            作業領域ペインを生成し、エクスプローラ・バッチ操作行・コピーボタン・イベントを初期化します。
+            作業領域ペインを生成し、エクスプローラ・バッチ操作行・コピー／移動ボタン・イベントを初期化します。
         Args:
             parent: tk.Misc - 配置先の親ウィジェット。
             event_scope: str - 内包 FwsDirectoryExplorer へ透過渡しするスコープ名。既定値は空文字。
@@ -87,6 +92,8 @@ class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
         """ttk.Button - バッチ実行ボタン"""
         self.btn_copy_to_dest: ttk.Button
         """ttk.Button - 出力先（右ペイン）へコピーするボタン"""
+        self.btn_move_to_dest: ttk.Button
+        """ttk.Button - 出力先（右ペイン）へ移動するボタン"""
 
         self._create_widgets()
         self._bind_events()
@@ -94,7 +101,7 @@ class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
     def _create_widgets(self) -> None:
         """
         Summary:
-            作業領域ディレクトリエクスプローラ・バッチ操作行・「右へコピー →」ボタンを配置します。
+            作業領域ディレクトリエクスプローラ・バッチ操作行・「右へコピー →」／「右へ移動 →」ボタンを配置します。
         Args:
             なし
         Returns:
@@ -111,6 +118,7 @@ class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
                 enable_row_stripe=True,
                 enable_file_operations=True,
                 enable_search=True,
+                confirm_preview_limit=fws_const_file_workflow_filer.CONFIRM_DIALOG_MAX_PREVIEW_ITEMS,
                 event_scope=self._event_scope,
                 style="TFrame",
                 padding=0,
@@ -142,13 +150,19 @@ class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
         self.btn_run_batch = ttk.Button(frm_batch, text="バッチ実行")
         self.btn_run_batch.grid(row=0, column=3)
 
-        self.btn_copy_to_dest = ttk.Button(self, text="右へコピー →")
-        self.btn_copy_to_dest.grid(row=2, column=0, sticky=tk.EW, pady=(8, 0))
+        frm_dest_actions: ttk.Frame = ttk.Frame(self)
+        frm_dest_actions.grid(row=2, column=0, sticky=tk.E, pady=(8, 0))
+
+        self.btn_copy_to_dest = ttk.Button(frm_dest_actions, text="右へコピー →")
+        self.btn_copy_to_dest.grid(row=0, column=0, padx=(0, 6))
+
+        self.btn_move_to_dest = ttk.Button(frm_dest_actions, text="右へ移動 →")
+        self.btn_move_to_dest.grid(row=0, column=1)
 
     def _bind_events(self) -> None:
         """
         Summary:
-            バッチ参照・バッチ実行・右コピーの各ボタンを内部中継メソッドへ接続します。
+            バッチ参照・バッチ実行・右コピー・右移動の各ボタンを内部中継メソッドへ接続します。
         Args:
             なし
         Returns:
@@ -157,6 +171,7 @@ class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
         self.btn_browse_batch.configure(command=self._on_browse_batch_click)
         self.btn_run_batch.configure(command=self._on_run_batch_click)
         self.btn_copy_to_dest.configure(command=self._on_copy_to_dest_click)
+        self.btn_move_to_dest.configure(command=self._on_move_to_dest_click)
     #endregion
 
     #region Public Methods
@@ -226,5 +241,16 @@ class FwsViewComponentFileWorkflowFilerWorkPane(ttk.Frame):
             None - 戻り値なし。
         """
         fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_COPY_TO_DEST_CLICK)
+
+    def _on_move_to_dest_click(self) -> None:
+        """
+        Summary:
+            「右へ移動 →」ボタン押下をイベントハンドラへ中継します。
+        Args:
+            なし
+        Returns:
+            None - 戻り値なし。
+        """
+        fws_gui_wgt_window.emit_event(self, self.EVENT_BTN_MOVE_TO_DEST_CLICK)
     #endregion
 #endregion

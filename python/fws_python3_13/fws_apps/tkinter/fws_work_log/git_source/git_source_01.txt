@@ -1,10 +1,10 @@
 <<<FWS_BUNDLE_META app="fws_work_log" part="1/1" files="15" >>>
-<<<FWS_FILE_BEGIN path="README.md" sha256="c3f13b247c427aad24c58d4f4191b1278053b49029cd193d063368677ea03879" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="README.md" sha256="d7d4674bac5187a300fcecf8ab77020980f3b5afa73d03dfb311f75687de1181" eof_nl="1" >>>
 # fws_work_log
 
 ## 概要
 
-仕事中の行動記録（行動タグ・日付・時間・メモ）と、業務でよく使う用語・言葉（業務・タイミング・用語・説明/メモ）を **横 3 ペインの 1 画面完結レイアウト** で一元管理・検索できる Tkinter デスクトップアプリケーションです。
+仕事中の行動記録（行動タグ・日付・時間・メモ）と、業務でよく使う用語・言葉（業務・タイミング・用語・説明/メモ）を 横 2 ペイン（各ペイン上下分割：上段 検索・一覧 / 下段 登録・編集フォーム）の 1 画面完結レイアウト で一元管理・検索できる Tkinter デスクトップアプリケーションです。
 
 ## 前提環境
 
@@ -50,14 +50,10 @@ fws_work_log/
 ## 主な画面構成と機能
 
 1. 上部ウィンドウ制御バー（最前面固定・透過度調整・ダークモード・文字サイズ切替）
-1. **左ペイン（行動記録 登録・編集フォーム）**
-    1. 行動タグ（共通マスタ既定タグ＋過去登録タグの部分一致絞り込みコンボボックス、自由入力対応）
-    1. 日付（`YYYY-MM-DD`・「今日」ボタン）、時間（`HH:MM`・「今」ボタン）
-    1. メモ（複数行・Undo/Redo対応、入力中に Excel 互換の **`Ctrl+;` で現在日付挿入 / `Ctrl+:`（US配列は `Ctrl+Shift+;`）で現在時刻挿入**に対応）
-1. **中央ペイン（行動記録 検索・一覧）**
-    1. 行動タグ・日付期間（開始日〜終了日、「今日」ボタン・「クリア」ボタン）による絞り込み
-    1. 行動タグ・日付・時間・メモの 4 列一覧テーブル（列ソート・行選択で左フォームへ読込）
-1. **右ペイン（用語集 上下分割：上段 検索・一覧 / 下段 登録・編集フォーム）**
+1. 左ペイン（行動記録 上下分割：上段 検索・一覧 / 下段 登録・編集フォーム）
+    1. 上段: 行動タグ・日付期間（開始日〜終了日、「今日」ボタン・「クリア」ボタン）による絞り込み、および行動タグ・日付・時間・メモの 4 列一覧テーブル（列ソート・行選択で下段フォームへ読込）
+    1. 下段: 行動タグ（共通マスタ既定タグ＋過去登録タグの部分一致絞り込みコンボボックス、自由入力対応）、日付（`YYYY-MM-DD`・「今日」ボタン）と時間（`HH:MM`・「今」ボタン）の横並び入力欄、およびメモ（複数行・Undo/Redo対応、入力中に Excel 互換の `Ctrl+;` で現在日付挿入 / `Ctrl+:`（US配列は `Ctrl+Shift+;`）で現在時刻挿入に対応）
+1. 右ペイン（用語集 上下分割：上段 検索・一覧 / 下段 登録・編集フォーム）
     1. 上段: 半角・全角スペース区切りの横断 AND キーワード検索（インクリメンタル検索＋Enter即時検索）・業務絞り込み・タイミング絞り込み・4 列一覧テーブル
     1. 下段: 業務・タイミング（過去登録候補補完コンボボックス）・用語・よく使う言葉（必須）・説明・メモの 4 項目登録・編集フォーム
 1. 下部ステータスバー（登録・更新・削除・検索件数・警告の通知）
@@ -65,9 +61,9 @@ fws_work_log/
     1. `Ctrl+S`: フォーカス中のペイン（行動記録／用語集）の登録／更新
     1. `Ctrl+Alt+N`: フォーカス中のペイン（行動記録／用語集）の新規入力切替
     1. `Ctrl+Alt+F5`: 共通マスタ・テーマ・フォント・全ペインの候補および一覧の再読み込み
-    1. `Ctrl+;`（左ペイン メモ欄）: カーソル位置へ現在日付（`YYYY-MM-DD`）を挿入
-    1. `Ctrl+:` / `Ctrl+Shift+;`（左ペイン メモ欄）: カーソル位置へ現在時刻（`HH:MM`）を挿入
-1. ウィンドウサイズ・制御バー状態・横 3 分割および右ペイン上下サッシュ位置の `data/session.json` 自動保存・復元
+    1. `Ctrl+;`（左下ペイン メモ欄）: カーソル位置へ現在日付（`YYYY-MM-DD`）を挿入
+    1. `Ctrl+:` / `Ctrl+Shift+;`（左下ペイン メモ欄）: カーソル位置へ現在時刻（`HH:MM`）を挿入
+1. ウィンドウサイズ・制御バー状態・横 2 分割および左右ペイン上下サッシュ位置の `data/session.json` 自動保存・復元
 
 ## データベース構成
 
@@ -1291,7 +1287,7 @@ class FwsDatabaseAccessWorkLogGlossary:
     #endregion
 #endregion
 <<<FWS_FILE_END path="businesses/database_access/fws_database_access_work_log_glossary.py" >>>
-<<<FWS_FILE_BEGIN path="constant/fws_const_work_log.py" sha256="91acb5a319541b84a05836de916beac5a8aeafa744ba10e2e0799eb4af10ca0a" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="constant/fws_const_work_log.py" sha256="a76a03c45042cbd94817d24daa9a61fc30117056161c0b4d522b1453d6c0b523" eof_nl="1" >>>
 """
 Summary:
     行動記録ツールの定数および初期化処理モジュール。
@@ -1302,7 +1298,7 @@ Description:
 Attachment:
     なし
 Version:
-    1.1.0.0
+    1.2.0.0
 """
 #region imports
 from pathlib import Path
@@ -1317,7 +1313,7 @@ from fws_lib.gui.utils import fws_gui_util_exception_handler
 
 
 #region constants
-APP_VERSION: str = "1.1.0.0"
+APP_VERSION: str = "1.2.0.0"
 """str - アプリケーションバージョン"""
 
 APP_TOOL_ID: str = "T0009"
@@ -1357,7 +1353,10 @@ SESSION_KEY_FONT_SIZE: str = "font_size"
 """str - セッションJSON上のフォントサイズキー"""
 
 SESSION_KEY_MAIN_SASH_POSITIONS: str = "main_sash_positions"
-"""str - セッションJSON上のメイン横3分割サッシュ位置キー"""
+"""str - セッションJSON上のメイン横2分割サッシュ位置キー"""
+
+SESSION_KEY_WORK_LOG_SASH_POSITIONS: str = "work_log_vertical_sash_positions"
+"""str - セッションJSON上の左ペイン行動記録上下分割サッシュ位置キー"""
 
 SESSION_KEY_GLOSSARY_SASH_POSITIONS: str = "glossary_vertical_sash_positions"
 """str - セッションJSON上の右ペイン用語集上下分割サッシュ位置キー"""
@@ -1386,11 +1385,11 @@ CODE_ID_MIN_WINDOW_WIDTH: str = "C0003"
 CODE_ID_MIN_WINDOW_HEIGHT: str = "C0004"
 """str - メインウィンドウ最小高さの固定値ID"""
 
-CODE_ID_DEFAULT_MAIN_SASH_RATIO_1: str = "C0005"
-"""str - 横3分割メインペイン第1サッシュ初期比率の固定値ID"""
+CODE_ID_DEFAULT_MAIN_SASH_RATIO: str = "C0008"
+"""str - 横2分割メインペインサッシュ初期比率の固定値ID"""
 
-CODE_ID_DEFAULT_MAIN_SASH_RATIO_2: str = "C0006"
-"""str - 横3分割メインペイン第2サッシュ初期比率の固定値ID"""
+CODE_ID_DEFAULT_WORK_LOG_SASH_RATIO: str = "C0009"
+"""str - 左ペイン行動記録上下分割初期比率の固定値ID"""
 
 CODE_ID_DEFAULT_GLOSSARY_SASH_RATIO: str = "C0007"
 """str - 右ペイン用語集上下分割初期比率の固定値ID"""
@@ -1485,11 +1484,11 @@ MIN_WINDOW_WIDTH: int
 MIN_WINDOW_HEIGHT: int
 """int - メインウィンドウの最小高さ（px）（共通マスタから読込）"""
 
-DEFAULT_MAIN_SASH_RATIO_1: float
-"""float - 横3分割メインペイン第1サッシュ初期比率（共通マスタから読込）"""
+DEFAULT_MAIN_SASH_RATIO: float
+"""float - 横2分割メインペインサッシュ初期比率（共通マスタから読込）"""
 
-DEFAULT_MAIN_SASH_RATIO_2: float
-"""float - 横3分割メインペイン第2サッシュ初期比率（共通マスタから読込）"""
+DEFAULT_WORK_LOG_SASH_RATIO: float
+"""float - 左ペイン行動記録上下分割初期比率（共通マスタから読込）"""
 
 DEFAULT_GLOSSARY_SASH_RATIO: float
 """float - 右ペイン用語集上下分割初期比率（共通マスタから読込）"""
@@ -1559,7 +1558,7 @@ def reload_master_values() -> None:
     global APP_FONT_NAME, APP_FONT_SIZE
     global DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT
     global MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT
-    global DEFAULT_MAIN_SASH_RATIO_1, DEFAULT_MAIN_SASH_RATIO_2
+    global DEFAULT_MAIN_SASH_RATIO, DEFAULT_WORK_LOG_SASH_RATIO
     global DEFAULT_GLOSSARY_SASH_RATIO, DEFAULT_ACTION_TAGS
 
     APP_FONT_NAME = fws_common_master.get_code_value(
@@ -1586,13 +1585,13 @@ def reload_master_values() -> None:
         CODE_GROUP_WINDOW_SETTINGS,
         CODE_ID_MIN_WINDOW_HEIGHT,
     )
-    DEFAULT_MAIN_SASH_RATIO_1 = fws_common_master.get_code_value(
+    DEFAULT_MAIN_SASH_RATIO = fws_common_master.get_code_value(
         CODE_GROUP_WINDOW_SETTINGS,
-        CODE_ID_DEFAULT_MAIN_SASH_RATIO_1,
+        CODE_ID_DEFAULT_MAIN_SASH_RATIO,
     )
-    DEFAULT_MAIN_SASH_RATIO_2 = fws_common_master.get_code_value(
+    DEFAULT_WORK_LOG_SASH_RATIO = fws_common_master.get_code_value(
         CODE_GROUP_WINDOW_SETTINGS,
-        CODE_ID_DEFAULT_MAIN_SASH_RATIO_2,
+        CODE_ID_DEFAULT_WORK_LOG_SASH_RATIO,
     )
     DEFAULT_GLOSSARY_SASH_RATIO = fws_common_master.get_code_value(
         CODE_GROUP_WINDOW_SETTINGS,
@@ -1944,7 +1943,7 @@ class FwsGlossaryUpdateRecord(TypedDict):
     """str - 更新日時（ISO 8601 形式）"""
 #endregion
 <<<FWS_FILE_END path="constant/fws_types_work_log.py" >>>
-<<<FWS_FILE_BEGIN path="data/init_db.sql" sha256="45ed755d613debbfc1db0ca662091c8417009da2850d027b0cc49c517055bcf7" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="data/init_db.sql" sha256="b50d577d9e39839357395c0635c75384db3eba45bfa2bdc0ad1e32fa3ac3b56f" eof_nl="1" >>>
 -- fws_work_log 自アプリDBスキーマ初期化SQL（fws_master_common ATTACH 実行用）
 -- FOREIGN KEY は使用せず、整合性は CHECK 制約と Business / DAO 層で担保する
 CREATE TABLE IF NOT EXISTS work_logs (
@@ -2102,26 +2101,26 @@ INSERT OR IGNORE INTO fws_master_common.master_code_value (
 (
     'T0009',
     'GC0001',
-    'C0005',
+    'C0008',
     '2026-01-01',
     '9999-12-31',
     5,
     'float',
-    '0.26',
-    '横3分割第1サッシュ初期比率',
-    'メイン画面横3分割ペインの第1サッシュ初期位置比率（0.0〜1.0）'
+    '0.50',
+    '横2分割サッシュ初期比率',
+    'メイン画面横2分割ペインのサッシュ初期位置比率（0.0〜1.0）'
 ),
 (
     'T0009',
     'GC0001',
-    'C0006',
+    'C0009',
     '2026-01-01',
     '9999-12-31',
     6,
     'float',
-    '0.63',
-    '横3分割第2サッシュ初期比率',
-    'メイン画面横3分割ペインの第2サッシュ初期位置比率（0.0〜1.0）'
+    '0.55',
+    '行動記録ペイン上下分割初期比率',
+    '左ペイン行動記録の上下分割ペイン初期サッシュ位置比率（0.0〜1.0）'
 ),
 (
     'T0009',
@@ -2499,7 +2498,7 @@ def main() -> None:
 if __name__ == "__main__":
     main()
 <<<FWS_FILE_END path="fws_work_log.pyw" >>>
-<<<FWS_FILE_BEGIN path="views/event/fws_event_work_log.py" sha256="7e06d5608700c1b5e96e4da360f22039c07676e2a14de90df1a7fa5af2dc5e8e" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/event/fws_event_work_log.py" sha256="6777a3823ee5534210a0825fcd78434b175050ec1cc19f343ce1be43cda3e359" eof_nl="1" >>>
 """
 Summary:
     行動記録ツールのメイン画面イベント制御モジュール。
@@ -2513,7 +2512,7 @@ ScreenName:
 Attachment:
     なし
 Version:
-    1.1.0.0
+    1.2.0.0
 """
 #region imports
 from typing import Any
@@ -2666,7 +2665,7 @@ class FwsEventWorkLog:
     def txt_memo_insert_date_key_press(self) -> None:
         """
         Summary:
-            左ペインのメモ欄で Ctrl+; が押下された際にカーソル位置へ現在日付を挿入します。
+            左下ペインのメモ欄で Ctrl+; が押下された際にカーソル位置へ現在日付を挿入します。
         Args:
             なし
         Returns:
@@ -2685,7 +2684,7 @@ class FwsEventWorkLog:
     def txt_memo_insert_time_key_press(self) -> None:
         """
         Summary:
-            左ペインのメモ欄で Ctrl+:（US配列は Ctrl+Shift+;）が押下された際にカーソル位置へ現在時刻を挿入します。
+            左下ペインのメモ欄で Ctrl+:（US配列は Ctrl+Shift+;）が押下された際にカーソル位置へ現在時刻を挿入します。
         Args:
             なし
         Returns:
@@ -2932,13 +2931,13 @@ class FwsEventWorkLog:
     def trv_work_logs_select(self, log_id: str) -> None:
         """
         Summary:
-            行動記録一覧テーブルで行が選択された際に該当レコードを左フォームへ読み込みます。
+            行動記録一覧テーブルで行が選択された際に該当レコードを左下フォームへ読み込みます。
         Args:
             log_id: str - 選択された行動記録ID。
         Returns:
             None - 戻り値なし。
         UserAction:
-            行動記録一覧の行選択 - 選択した行動記録の内容が左フォームへ編集モードで読み込まれる。
+            行動記録一覧の行選択 - 選択した行動記録の内容が左下フォームへ編集モードで読み込まれる。
         """
         try:
             record: fws_types_work_log.FwsWorkLogRecord = (
@@ -3149,13 +3148,13 @@ class FwsEventWorkLog:
     def trv_glossary_select(self, entry_id: str) -> None:
         """
         Summary:
-            用語一覧テーブルで行が選択された際に該当レコードを左フォームへ読み込みます。
+            用語一覧テーブルで行が選択された際に該当レコードを右下フォームへ読み込みます。
         Args:
             entry_id: str - 選択された用語レコードID。
         Returns:
             None - 戻り値なし。
         UserAction:
-            用語一覧の行選択 - 選択した用語の内容が左フォームへ編集モードで読み込まれる。
+            用語一覧の行選択 - 選択した用語の内容が右下フォームへ編集モードで読み込まれる。
         """
         try:
             record: fws_types_work_log.FwsGlossaryRecord = (
@@ -3183,7 +3182,7 @@ class FwsEventWorkLog:
         Summary:
             Ctrl+Alt+F5 キー押下時に共通マスタ・フォント・テーマ・両タブの候補と一覧を再読み込みします。
         Description:
-            未保存フォーム入力を保護するため、各左フォーム内容は上書きせず候補と一覧のみ再取得します。
+            未保存フォーム入力を保護するため、各下段フォーム内容は上書きせず候補と一覧のみ再取得します。
         Args:
             なし
         Returns:
@@ -3256,8 +3255,16 @@ class FwsEventWorkLog:
             alpha=self._session_data.get(fws_const_work_log.SESSION_KEY_ALPHA),
             font_size=self._session_data.get(fws_const_work_log.SESSION_KEY_FONT_SIZE),
         )
-        self._fws_view_work_log_obj.fws_paned_window_obj.set_sash_positions(
-            self._session_data.get(fws_const_work_log.SESSION_KEY_MAIN_SASH_POSITIONS),
+        # 旧横3ペイン構成の2要素サッシュ位置が残存している場合に左ペインが極端に狭く復元されるのを防ぐ
+        saved_main_sash: Any = self._session_data.get(
+            fws_const_work_log.SESSION_KEY_MAIN_SASH_POSITIONS
+        )
+        if isinstance(saved_main_sash, list) and len(saved_main_sash) == 1:
+            self._fws_view_work_log_obj.fws_paned_window_obj.set_sash_positions(
+                saved_main_sash
+            )
+        self._fws_view_work_log_obj.fws_paned_window_work_log_obj.set_sash_positions(
+            self._session_data.get(fws_const_work_log.SESSION_KEY_WORK_LOG_SASH_POSITIONS),
         )
         self._fws_view_work_log_obj.fws_paned_window_glossary_obj.set_sash_positions(
             self._session_data.get(fws_const_work_log.SESSION_KEY_GLOSSARY_SASH_POSITIONS),
@@ -3266,7 +3273,7 @@ class FwsEventWorkLog:
     def _save_session(self) -> None:
         """
         Summary:
-            現在の通常ウィンドウサイズ・制御バー状態・横3分割および右ペイン上下サッシュ位置をセッション JSON へ保存します。
+            現在の通常ウィンドウサイズ・制御バー状態・横2分割・左右ペイン上下サッシュ位置をセッション JSON へ保存します。
         Args:
             なし
         Returns:
@@ -3294,6 +3301,10 @@ class FwsEventWorkLog:
             (
                 fws_const_work_log.SESSION_KEY_MAIN_SASH_POSITIONS,
                 self._fws_view_work_log_obj.fws_paned_window_obj.get_sash_positions(),
+            ),
+            (
+                fws_const_work_log.SESSION_KEY_WORK_LOG_SASH_POSITIONS,
+                self._fws_view_work_log_obj.fws_paned_window_work_log_obj.get_sash_positions(),
             ),
             (
                 fws_const_work_log.SESSION_KEY_GLOSSARY_SASH_POSITIONS,
@@ -3548,18 +3559,18 @@ class FwsEventWorkLog:
     #endregion
 #endregion
 <<<FWS_FILE_END path="views/event/fws_event_work_log.py" >>>
-<<<FWS_FILE_BEGIN path="views/view/component/fws_view_component_work_log_form_pane.py" sha256="f077e8d74ab256274c88038e66123547b31b92157f3b74d3d95760540c05a0c9" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/view/component/fws_view_component_work_log_form_pane.py" sha256="aed7c29fe31d65e301db9f51e3e29285806871bdb9d6957d5d7b319eadefc98b" eof_nl="1" >>>
 """
 Summary:
-    行動記録ツールの左ペイン（登録・編集フォーム）コンポーネントモジュール。
+    行動記録ツールの左下ペイン（登録・編集フォーム）コンポーネントモジュール。
 Description:
     行動タグ（部分一致絞り込みコンボボックス）・日付・時間・複数行メモの入力欄、
     今日／今クイック入力ボタン、および新規・登録／更新・削除・クリア操作ボタンをまとめた
-    左ペイン用フレームコンポーネントを提供します。
+    左下ペイン用フレームコンポーネントを提供します。
 Attachment:
     なし
 Version:
-    1.0.0.0
+    1.2.0.0
 """
 #region imports
 import tkinter as tk
@@ -3579,7 +3590,7 @@ from fws_apps.tkinter.fws_work_log.constant import fws_types_work_log
 class FwsViewComponentWorkLogFormPane(ttk.Frame):
     """
     Summary:
-        行動記録の新規登録・編集入力欄をまとめた左ペインコンポーネントクラス。
+        行動記録の新規登録・編集入力欄をまとめた左下ペインコンポーネントクラス。
     Description:
         ttk.Frame を継承し、モード表示、行動タグコンボボックス、日付・時間入力欄、
         スクロール付きメモ欄（FwsTextScrolled）、および各種操作ボタンを配置します。
@@ -3683,7 +3694,7 @@ class FwsViewComponentWorkLogFormPane(ttk.Frame):
         self.columnconfigure(0, weight=1)
 
         frm_header: ttk.Frame = ttk.Frame(self)
-        frm_header.grid(row=0, column=0, sticky=tk.EW, pady=(0, 8))
+        frm_header.grid(row=0, column=0, sticky=tk.EW, pady=(0, 6))
         frm_header.columnconfigure(0, weight=1)
 
         self._lbl_mode = ttk.Label(frm_header, text="行動記録 [新規登録]")
@@ -3696,13 +3707,22 @@ class FwsViewComponentWorkLogFormPane(ttk.Frame):
         lbl_tag.grid(row=1, column=0, sticky=tk.W)
 
         self._cmb_action_tag = ttk.Combobox(self)
-        self._cmb_action_tag.grid(row=2, column=0, sticky=tk.EW, pady=(2, 8))
+        self._cmb_action_tag.grid(row=2, column=0, sticky=tk.EW, pady=(2, 6))
 
-        lbl_date: ttk.Label = ttk.Label(self, text="日付（YYYY-MM-DD）")
-        lbl_date.grid(row=3, column=0, sticky=tk.W)
+        # 左ペイン下段の縦スペースを有効活用するため、日付と時間を横並びに配置する
+        frm_datetime: ttk.Frame = ttk.Frame(self)
+        frm_datetime.grid(row=3, column=0, sticky=tk.EW, pady=(0, 6))
+        frm_datetime.columnconfigure(0, weight=1)
+        frm_datetime.columnconfigure(1, weight=1)
 
-        frm_date: ttk.Frame = ttk.Frame(self)
-        frm_date.grid(row=4, column=0, sticky=tk.EW, pady=(2, 8))
+        lbl_date: ttk.Label = ttk.Label(frm_datetime, text="日付（YYYY-MM-DD）")
+        lbl_date.grid(row=0, column=0, sticky=tk.W, padx=(0, 4))
+
+        lbl_time: ttk.Label = ttk.Label(frm_datetime, text="時間（HH:MM）")
+        lbl_time.grid(row=0, column=1, sticky=tk.W, padx=(4, 0))
+
+        frm_date: ttk.Frame = ttk.Frame(frm_datetime)
+        frm_date.grid(row=1, column=0, sticky=tk.EW, padx=(0, 4), pady=(2, 0))
         frm_date.columnconfigure(0, weight=1)
 
         self._ent_action_date = ttk.Entry(frm_date)
@@ -3711,11 +3731,8 @@ class FwsViewComponentWorkLogFormPane(ttk.Frame):
         self._btn_today = ttk.Button(frm_date, text="今日", width=6)
         self._btn_today.grid(row=0, column=1, sticky=tk.E)
 
-        lbl_time: ttk.Label = ttk.Label(self, text="時間（HH:MM）")
-        lbl_time.grid(row=5, column=0, sticky=tk.W)
-
-        frm_time: ttk.Frame = ttk.Frame(self)
-        frm_time.grid(row=6, column=0, sticky=tk.EW, pady=(2, 8))
+        frm_time: ttk.Frame = ttk.Frame(frm_datetime)
+        frm_time.grid(row=1, column=1, sticky=tk.EW, padx=(4, 0), pady=(2, 0))
         frm_time.columnconfigure(0, weight=1)
 
         self._ent_action_time = ttk.Entry(frm_time)
@@ -3725,20 +3742,20 @@ class FwsViewComponentWorkLogFormPane(ttk.Frame):
         self._btn_now.grid(row=0, column=1, sticky=tk.E)
 
         lbl_memo: ttk.Label = ttk.Label(self, text="メモ（日付: Ctrl+; / 時間: Ctrl+:）")
-        lbl_memo.grid(row=7, column=0, sticky=tk.W)
+        lbl_memo.grid(row=4, column=0, sticky=tk.W)
 
         # メモ入力欄をペインの余剰高さに合わせて伸縮させる
-        self.rowconfigure(8, weight=1)
+        self.rowconfigure(5, weight=1)
         self._fws_text_scrolled_memo_obj = fws_gui_wgt_text_scrolled.FwsTextScrolled(
             self,
             undo=True,
             wrap=tk.WORD,
-            height=8,
+            height=4,
         )
-        self._fws_text_scrolled_memo_obj.grid(row=8, column=0, sticky=tk.NSEW, pady=(2, 8))
+        self._fws_text_scrolled_memo_obj.grid(row=5, column=0, sticky=tk.NSEW, pady=(2, 6))
 
         frm_actions: ttk.Frame = ttk.Frame(self)
-        frm_actions.grid(row=9, column=0, sticky=tk.EW)
+        frm_actions.grid(row=6, column=0, sticky=tk.EW)
         frm_actions.columnconfigure(0, weight=2)
         frm_actions.columnconfigure(1, weight=1)
         frm_actions.columnconfigure(2, weight=1)
@@ -5424,20 +5441,20 @@ class FwsViewComponentWorkLogListPane(ttk.Frame):
     #endregion
 #endregion
 <<<FWS_FILE_END path="views/view/component/fws_view_component_work_log_list_pane.py" >>>
-<<<FWS_FILE_BEGIN path="views/view/fws_view_work_log.py" sha256="4b31702a004814d7068aa5bce62fcc4bf21d394c09ffaacb6103237f27938fb2" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="views/view/fws_view_work_log.py" sha256="bcda27c0b05336248717ffbf98433e7c23ba2fe3d42ab6b427ae8b0019a5a021" eof_nl="1" >>>
 """
 Summary:
     行動記録ツールのメイン画面ビューモジュール。
 Description:
     fws_gui_wgt_window.FwsTk を継承したメインウィンドウクラスを定義し、
     ウィンドウタイトル、サイズ、最小サイズ、共通フォント・初期テーマの設定、
-    最上部のウィンドウ制御バー、中央横3ペイン構成（左: 行動記録フォーム / 中央: 行動記録検索・一覧 /
-    右: 用語集検索・一覧＋用語集登録フォームの上下分割）、最下部のステータスバーの骨格配置、
+    最上部のウィンドウ制御バー、中央横2ペイン構成（左: 行動記録［上: 検索・一覧 / 下: 登録・編集フォーム］、
+    右: 用語集［上: 検索・一覧 / 下: 登録・編集フォーム］）、最下部のステータスバーの骨格配置、
     および閉じる・ショートカットキー操作のイベント通知を行います。
 Attachment:
     なし
 Version:
-    1.1.0.0
+    1.2.0.0
 """
 #region imports
 import tkinter as tk
@@ -5474,7 +5491,7 @@ class FwsViewWorkLog(fws_gui_wgt_window.FwsTk):
     Summary:
         行動記録ツールのメインウィンドウビュークラス。
     Description:
-        上部ウィンドウ制御バー、中央横3分割（左: 行動記録フォーム / 中央: 行動記録検索・一覧 /
+        上部ウィンドウ制御バー、中央横2分割（左: 行動記録の上下分割［上: 検索・一覧 / 下: 登録・編集フォーム］、
         右: 用語集の上下分割［上: 検索・一覧 / 下: 登録・編集フォーム］）、下部ステータスバーの
         骨格配置と共通フォント・テーマ適用、および各種ショートカットの中継を担います。
         インスタンス化時点で画面基本設定・初期ウィジェット配置・イベントバインドが完了します。
@@ -5517,15 +5534,17 @@ class FwsViewWorkLog(fws_gui_wgt_window.FwsTk):
         self.fws_window_control_bar_obj: fws_gui_wgt_window_control_bar.FwsWindowControlBar
         """fws_gui_wgt_window_control_bar.FwsWindowControlBar - ウィンドウ制御バー"""
         self.fws_paned_window_obj: fws_gui_wgt_paned_window.FwsPanedWindow
-        """fws_gui_wgt_paned_window.FwsPanedWindow - メイン横3分割ペイン"""
-        self.fws_view_component_work_log_form_pane_obj: (
-            fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane
-        )
-        """fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane - 左ペイン行動記録登録・編集フォーム"""
+        """fws_gui_wgt_paned_window.FwsPanedWindow - メイン横2分割ペイン"""
+        self.fws_paned_window_work_log_obj: fws_gui_wgt_paned_window.FwsPanedWindow
+        """fws_gui_wgt_paned_window.FwsPanedWindow - 左ペイン行動記録上下分割ペイン"""
         self.fws_view_component_work_log_list_pane_obj: (
             fws_view_component_work_log_list_pane.FwsViewComponentWorkLogListPane
         )
-        """fws_view_component_work_log_list_pane.FwsViewComponentWorkLogListPane - 中央ペイン行動記録検索・一覧"""
+        """fws_view_component_work_log_list_pane.FwsViewComponentWorkLogListPane - 左上ペイン行動記録検索・一覧"""
+        self.fws_view_component_work_log_form_pane_obj: (
+            fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane
+        )
+        """fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane - 左下ペイン行動記録登録・編集フォーム"""
         self.fws_paned_window_glossary_obj: fws_gui_wgt_paned_window.FwsPanedWindow
         """fws_gui_wgt_paned_window.FwsPanedWindow - 右ペイン用語集上下分割ペイン"""
         self.fws_view_component_work_log_glossary_list_pane_obj: (
@@ -5577,9 +5596,9 @@ class FwsViewWorkLog(fws_gui_wgt_window.FwsTk):
     def _create_widgets(self) -> None:
         """
         Summary:
-            制御バー・横3分割メインペイン（行動記録フォーム／行動記録一覧／用語集上下分割）・ステータスバーを配置します。
+            制御バー・横2分割メインペイン（行動記録上下分割／用語集上下分割）・ステータスバーを配置します。
         Description:
-            row=0 にウィンドウ制御バー、row=1 に伸縮する横3分割メインペイン、
+            row=0 にウィンドウ制御バー、row=1 に伸縮する横2分割メインペイン、
             row=2 にステータスバーを配置し、タブ切替なしで全機能を1画面完結させます。
         Args:
             なし
@@ -5616,18 +5635,33 @@ class FwsViewWorkLog(fws_gui_wgt_window.FwsTk):
             pady=(4, 4),
         )
 
-        # 左ペイン: 行動記録フォーム
-        self.fws_view_component_work_log_form_pane_obj = (
-            fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane(
-                self.fws_paned_window_obj
-            )
+        # 左ペイン: 行動記録（上: 検索・一覧 / 下: 登録・編集フォーム）
+        self.fws_paned_window_work_log_obj = fws_gui_wgt_paned_window.FwsPanedWindow(
+            self.fws_paned_window_obj,
+            orient=tk.VERTICAL,
         )
-        # 中央ペイン: 行動記録検索・一覧
         self.fws_view_component_work_log_list_pane_obj = (
             fws_view_component_work_log_list_pane.FwsViewComponentWorkLogListPane(
-                self.fws_paned_window_obj
+                self.fws_paned_window_work_log_obj
             )
         )
+        self.fws_view_component_work_log_form_pane_obj = (
+            fws_view_component_work_log_form_pane.FwsViewComponentWorkLogFormPane(
+                self.fws_paned_window_work_log_obj
+            )
+        )
+        self.fws_paned_window_work_log_obj.add(
+            self.fws_view_component_work_log_list_pane_obj,
+            weight=1,
+        )
+        self.fws_paned_window_work_log_obj.add(
+            self.fws_view_component_work_log_form_pane_obj,
+            weight=0,
+        )
+        self.fws_paned_window_work_log_obj.set_sash_positions(
+            (fws_const_work_log.DEFAULT_WORK_LOG_SASH_RATIO,)
+        )
+
         # 右ペイン: 用語集（上: 検索・一覧 / 下: 登録・編集フォーム）
         self.fws_paned_window_glossary_obj = fws_gui_wgt_paned_window.FwsPanedWindow(
             self.fws_paned_window_obj,
@@ -5655,15 +5689,11 @@ class FwsViewWorkLog(fws_gui_wgt_window.FwsTk):
             (fws_const_work_log.DEFAULT_GLOSSARY_SASH_RATIO,)
         )
 
-        # 左ペインはフォーム幅基準とし、中央（行動記録一覧）と右（用語集）をウィンドウ伸縮主体にする
-        self.fws_paned_window_obj.add(self.fws_view_component_work_log_form_pane_obj, weight=0)
-        self.fws_paned_window_obj.add(self.fws_view_component_work_log_list_pane_obj, weight=1)
+        # 左（行動記録）と右（用語集）の2ペインを均等に伸縮させる
+        self.fws_paned_window_obj.add(self.fws_paned_window_work_log_obj, weight=1)
         self.fws_paned_window_obj.add(self.fws_paned_window_glossary_obj, weight=1)
         self.fws_paned_window_obj.set_sash_positions(
-            (
-                fws_const_work_log.DEFAULT_MAIN_SASH_RATIO_1,
-                fws_const_work_log.DEFAULT_MAIN_SASH_RATIO_2,
-            )
+            (fws_const_work_log.DEFAULT_MAIN_SASH_RATIO,)
         )
 
         self.fws_status_bar_obj = fws_gui_wgt_status_bar.FwsStatusBar(
