@@ -98,7 +98,7 @@ fws_lib/
 
 1. `fws_tools/tkinter/fws_dev_preview/fws_dev_preview.pyw` を起動すると、各公開モジュールの AST 仕様情報と `demos/` のライブデモをプレビューできます。
 <<<FWS_FILE_END path="README.md" >>>
-<<<FWS_FILE_BEGIN path="constant/fws_const_lib.py" sha256="2ecd1d06fec994e09a863cabcdeffba696d0b50eb068f7509f372cb320df23e3" eof_nl="1" >>>
+<<<FWS_FILE_BEGIN path="constant/fws_const_lib.py" sha256="d436f78ff087f78bb8e5444929b6c829a11ad04516538ade9c172c1a480ee27d" eof_nl="1" >>>
 """
 Summary:
     fws_lib パッケージ全体の定数モジュール。
@@ -108,7 +108,7 @@ Description:
 Attachment:
     なし
 Version:
-    1.0.0.0
+    1.0.1.0
 """
 
 #region imports
@@ -116,7 +116,7 @@ from typing import Final
 #endregion
 
 #region constants
-APP_VERSION: str = "1.0.0.0"
+APP_VERSION: str = "1.0.1.0"
 """str - アプリケーション/ライブラリバージョン"""
 
 ENCODING_TYPE_UTF_8: Final = "utf-8"

@@ -10,7 +10,7 @@ Description:
 Attachment:
     なし
 Version:
-    1.0.0.0
+    1.0.1.0
 """
 
 from collections.abc import Callable, Sequence
@@ -638,6 +638,7 @@ def _on_mousewheel(event: Any) -> str | None:
     Description:
         ポインタ直下のウィジェットから祖先方向を探索し、tk.Text を優先してスクロールします。
         tk.Text が端に到達している場合や配下に無い場合は、祖先Canvasへ多段バブリングしてスクロールを実行します。
+        Combobox ポップダウン等の Python 未登録な Tcl 内部ウィジェット（event.widget が tk.Misc でない場合や winfo_containing が KeyError となる場合）は対象外として何もしません。
     Args:
         event: Any - Tkinter の MouseWheel イベントオブジェクト。
     Returns:
@@ -645,16 +646,21 @@ def _on_mousewheel(event: Any) -> str | None:
     """
     if not hasattr(event, "delta") or event.delta == 0:
         return None
+    # Combobox ポップダウン等の Tcl 内部ウィジェットは Python 未登録のため event.widget が str で渡される
+    if not isinstance(event.widget, tk.Misc):
+        return None
     # 1ノッチ=120基準の単位変換と、高精度トラックパッド等の微小delta(0丸め)に対する ±1 補正
     scroll_units: int = int(-1 * (event.delta / 120))
     if scroll_units == 0:
         scroll_units = -1 if event.delta > 0 else 1
-    target_widget: Any = None
     try:
         # フォーカス先ではなくマウスカーソル直下のホバー中ウィジェットを探索起点とする
-        target_widget = event.widget.winfo_containing(event.x_root, event.y_root)
-    except (tk.TclError, KeyError):
-        target_widget = getattr(event, "widget", None)
+        target_widget: tk.Misc | None = event.widget.winfo_containing(event.x_root, event.y_root)
+    except KeyError:
+        # カーソル直下が Tcl 内部ウィジェット（Combobox ポップダウン等）の場合は背面スクロールを抑止する
+        return None
+    except tk.TclError:
+        target_widget = event.widget
     if target_widget is None:
         return None
 
